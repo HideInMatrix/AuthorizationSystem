@@ -22,7 +22,7 @@ function DeleteApplication({app,cancel,onDeleted}:{app:App;cancel:()=>void;onDel
     </Form>
   </Panel>
 }
-function PolicyFields({app}:{app?:App}){return <><Field label="注册策略"><Select name="registrationPolicy" defaultValue={app?.registrationPolicy??'closed'}><option value="closed">关闭注册</option><option value="open">开放注册</option></Select></Field><Field label="应用准入"><Select name="accessPolicy" defaultValue={app?.accessPolicy??'authorized'}><option value="authorized">需要授权</option><option value="authenticated">认证后访问</option></Select></Field></>}
+function PolicyFields({app}:{app?:App}){return <><Field label="注册策略" help="开放注册后，已验证的未绑定第三方用户可创建并激活账号；应用准入仍独立校验。"><Select name="registrationPolicy" defaultValue={app?.registrationPolicy??'closed'}><option value="closed">关闭注册</option><option value="open">开放注册</option></Select></Field><Field label="应用准入"><Select name="accessPolicy" defaultValue={app?.accessPolicy??'authorized'}><option value="authorized">需要授权</option><option value="authenticated">认证后访问</option></Select></Field></>}
 function ApplicationDetail({id,me,close,onChange,onDelete}:{id:string;me:Me;close:()=>void;onChange:()=>void;onDelete:(app:App)=>void}){
   const load=useData<AppDetail>('/admin/applications/'+id),[tab,setTab]=useState('basic'),actions=useActions()
   const path='/admin/applications/'+id

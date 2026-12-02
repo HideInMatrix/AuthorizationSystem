@@ -79,6 +79,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       interactions:{url:(_ctx,interaction)=>'/oidc/interaction/'+interaction.uid},
       clientBasedCORS:(_ctx,origin,client)=>(client.redirectUris??[]).some(uri=>new URL(uri).origin===origin),
       findAccount:async(ctx,sub,token)=>{
+        // An initial forced enterprise login must identify the current platform
+        // member, not reject based on an unrelated browser's prior SSO account.
+        // Resume, token and UserInfo paths always enforce the real account's admission.
+        if(!token&&ctx.oidc.route==='authorization'&&ctx.oidc.params?.prompt==='login'&&(ctx.oidc.params.authsys_workbench==='1'||ctx.oidc.params.authsys_bind==='wecom'))return {accountId:sub,claims:async()=>({sub})}
         try{
           const account=await this.accounts.get(parseId(sub))
           const person=await this.persons.get(parseId(account.personId))
@@ -235,10 +239,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   }
   private async registrationForm(appId:bigint){
     const app=await this.access.getApp(appId)
-    if(app.registrationPolicy!=='open')return ''
+    if(app.registrationPolicy!=='open')return null
     const allowed=await this.access.fieldCodes(appId,'write')
     const rules=(await this.persons.listFields()).filter(f=>f.enabled)
-    if(rules.some(f=>f.required&&!allowed.has(f.code)))return '<p>注册字段尚未配置完整，请联系管理员。</p>'
+    if(rules.some(f=>f.required&&!allowed.has(f.code)))return null
     return rules.filter(f=>allowed.has(f.code)).map(f=>{
       const label=escape(f.name),name='field_'+escape(f.code),required=f.required?' required':''
       const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
@@ -371,7 +375,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const appId=parseId(client.clientId)
         const app=await this.access.getApp(appId)
         const form=await this.registrationForm(appId)
-        const register=!hosted&&!bindingOnly&&app.registrationPolicy==='open'?'<hr><p>没有统一账号？注册新的人员档案及登录账号。已有档案须独立核验，不能凭联系方式认领。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册</button></form>':''
+        const register=app.registrationPolicy==='open'?(form===null?'<hr><p>注册字段尚未配置完整，请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>填写资料后将创建并激活统一账号，同时绑定已验证的第三方身份。已有人员档案请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册并绑定</button></form></details>'):''
         return response(res,200,intro+message+'<p>第三方身份已验证。可登录已有账号确认绑定。</p><p>首次绑定完成后自动进入应用，后续无需再次绑定。</p><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form>'+register,formOrigins)
       }
       const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&p.kind!=='wechat_mini'):[]
@@ -427,10 +431,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const pending=await this.pending(uid)
         const mode=data.get('mode')
         if(hosted){
-          if(!pending||mode!=='bind'||data.has('provider'))throw new Error('Workbench requires verified platform identity')
+          if(!pending||(mode!=='bind'&&mode!=='register')||data.has('provider'))throw new Error('Workbench requires verified platform identity')
           await this.requireHostedBinding(details,pending)
         }
-        if((pending&&mode!=='bind'&&mode!=='register')||(bindingOnly&&!pending&&(!data.has('provider')||data.get('provider')!=='wecom_web'))||(bindingOnly&&pending&&mode!=='bind'))throw new Error('Verified binding required')
+        if((pending&&mode!=='bind'&&mode!=='register')||(bindingOnly&&!pending&&(!data.has('provider')||data.get('provider')!=='wecom_web'))||(bindingOnly&&pending&&mode!=='bind'&&mode!=='register'))throw new Error('Verified binding required')
         const provider=data.get('provider') as ProviderKind|null
         if(provider){
           if(pending||clientId===ADMIN_CLIENT||!PROVIDERS.includes(provider)||provider==='wechat_mini')throw new Error('Invalid provider')
@@ -442,16 +446,24 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
         }
         if(mode==='register'){
-          if(!pending||pending.clientId!==clientId)throw new Error('Invalid registration')
-          await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
+          if(!pending||pending.clientId!==clientId||data.has('provider'))throw new Error('Invalid registration')
+          const appId=parseId(clientId)
+          if((await this.access.getApp(appId)).registrationPolicy!=='open'){await this.render(req,res,uid,'当前应用已关闭注册。');return}
+          if(await this.registrationForm(appId)===null){await this.render(req,res,uid,'注册字段尚未配置完整，请联系管理员。');return}
+          let account
           try{
-            const input=await this.registrationValues(parseId(clientId),data)
-            const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId:parseId(clientId)})
-            const account=await this.accounts.registerExternal(source,this.persons,input,pending.identity)
-            await this.redis.del(this.pendingKey(uid))
-            if(!await this.allowed(parseId(account.personId),clientId)){await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Registration complete; application access requires authorization'},{mergeWithLastSubmission:false});return}
-            await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
-          }catch{await this.render(req,res,uid,'无法注册。已有档案请联系应用管理员进行身份核验，或登录已有账号。');return}
+            const input=await this.registrationValues(appId,data)
+            if(hosted)await this.requireHostedBinding(details,pending)
+            await this.external.requireBinding(appId,pending.kind,pending.stamp)
+            const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
+            account=await this.accounts.registerExternal(source,this.persons,input,pending.identity)
+          }catch{await this.render(req,res,uid,'无法注册。请检查填写资料；已有档案请联系管理员核验，或登录已有账号。');return}
+          await this.redis.del(this.pendingKey(uid))
+          if(!await this.allowed(parseId(account.personId),clientId)){
+            if(hosted||bindingOnly)return response(res,403,'<h1>统一认证中心</h1><p>注册成功，统一账号已激活并绑定第三方身份。</p><p>当前应用需要管理员授权。请获得访问权限后重新打开应用，无需再次注册。</p>')
+            await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Registration complete; application access requires authorization'},{mergeWithLastSubmission:false});return
+          }
+          await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
         }
         const username=data.get('username')??'',password=data.get('password')??''
         if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+username.toLowerCase(),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
