@@ -4,14 +4,14 @@
 
 ## 线上部署
 
-先将授权中心升级至 v0.1.3，登记测试应用，启用机密客户端并登记 https://demo.example.com/callback，保存 Client ID/Secret。关联企业微信提供方并授权测试人员访问。将工作台登录发起地址设置为 https://demo.example.com/auth/wecom/start。
+先将授权中心升级至 v0.1.3 或更高版本，登记测试应用，启用机密客户端并登记 https://demo.example.com/callback，保存 Client ID/Secret。关联企业微信提供方并授权测试人员访问。将工作台登录发起地址设置为 https://demo.example.com/auth/wecom/start。
 
-使用独立 HTTPS 域名（例 demo.example.com），配置反向代理到业务示例容器 5180，保留实际 Host。不要把它与授权中心或 CRM 的根路径混在同一个站点。以下示例采用 1Panel 宿主机反向代理 + 仅回环端口映射：
+使用独立 HTTPS 域名（例 demo.example.com），配置反向代理到业务示例容器 5180，保留实际 Host。根路径部署适用于独立域名；同域名测试可使用下文的独立路径前缀。以下示例采用 1Panel 宿主机反向代理 + 仅回环端口映射：
 
 ```yaml
 services:
   authsys-workbench-demo:
-    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.3
+    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.4
     container_name: authsys-workbench-demo
     restart: unless-stopped
     env_file:
@@ -35,6 +35,46 @@ CLIENT_SECRET=实际应用ClientSecret
 ```
 
 确保业务示例容器能够访问授权中心 HTTPS discovery/JWKS/token/UserInfo；启动时读取 discovery，DNS、证书必须有效。若新 GHCR 包为私有，需要在部署端登录 registry 或由仓库所有者设置包可见性。可自行从仓库根目录构建：docker build -f examples/workbench-client/Dockerfile -t authsys-workbench-demo:local .。
+
+## 同域名子路径部署（v0.1.4 新增 APP_BASE_PATH）
+
+仅限受信任的只读测试应用。同源路径不是浏览器安全隔离边界，正式第三方业务仍应使用独立 HTTPS Origin。保持授权中心 issuer 和管理后台配置不变。
+
+以现有授权中心域名 `https://crm.shenquanedu.com` 为例：
+
+- 应用 URL：`https://crm.shenquanedu.com/workbench-demo/`
+- 精确 OIDC 回调：`https://crm.shenquanedu.com/workbench-demo/callback`
+- 工作台登录发起地址：`https://crm.shenquanedu.com/workbench-demo/auth/wecom/start`
+- 企业微信应用主页：授权中心生成的 `/oidc/wecom/workbench/entry?client_id=应用ID`。
+
+测试应用环境文件：
+
+```dotenv
+OIDC_ISSUER=https://crm.shenquanedu.com/oidc
+APP_ORIGIN=https://crm.shenquanedu.com
+APP_BASE_PATH=/workbench-demo
+CLIENT_ID=实际应用ID
+CLIENT_SECRET=实际应用ClientSecret
+```
+
+`APP_ORIGIN` 不含路径，`APP_BASE_PATH` 以 `/` 开头、不以 `/` 结尾。不设置前缀时继续使用独立域名根路径模式。
+
+在现有 HTTPS 站点的 server 块加入以下路径代理（不另建同域名站点；OpenResty 与测试容器均在 1panel-network 时无需端口映射）：
+
+```nginx
+location = /workbench-demo {
+    return 308 /workbench-demo/;
+}
+location ^~ /workbench-demo/ {
+    proxy_pass http://authsys-workbench-demo:5180;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+`proxy_pass` 不带尾部斜杠，必须保留原始路径与查询参数。不要覆盖现有 `/`、`/api/`、`/oidc/`、`/callback` 等路由。新增 location 后先检查配置，再重载 OpenResty。
 
 ## 验收
 

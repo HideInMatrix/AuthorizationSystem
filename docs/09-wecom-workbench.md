@@ -67,3 +67,5 @@ pnpm test:oidc 覆盖真实 start HTTP、精确授权 URL、未认证、非法�
 examples/workbench-client 为独立部署的机密客户端，使用 openid-client 验证标准授权响应、ID Token 和 UserInfo，服务端保存 Access Token，网页只展示人员 sub 和已授权 UserInfo。提供普通 OIDC 登录入口用于初次扫码绑定。只读测试，不访问中心数据库，不管理业务数据。部署见该目录 README。示例采用内存会话，单实例演示，重启失效，不作为生产业务会话存储方案。
 
 配置使用现有 application.auth_config JSON 字段，不新增数据库表或迁移。已有应用默认未启用托管入口。老版主动调用接口与普通 OIDC 保持兼容。HTTPS 集成测试使用真实独立业务服务和签名验证，模拟企业微信 code 交换；真实平台、企业微信客户端及部署域名须线上验证。额外验证浏览器已有不同人员的 SSO 时切换至经企微校验的人员；协议适配器按令牌模型撤销旧 grant，避免误删账号切换中的 Interaction。
+
+同域名测试部署：参考应用支持 `APP_BASE_PATH=/workbench-demo`，将业务登录入口、回调、首页及退出路径统一置于该前缀，代理必须保留原始路径。授权中心 issuer 不变。同源不是安全隔离边界，仅建议受信任的演示应用使用；生产第三方应用仍应使用独立 Origin。

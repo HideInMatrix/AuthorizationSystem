@@ -2,6 +2,7 @@ import {createWorkbenchClient} from './server.mjs'
 const server=await createWorkbenchClient({
   issuer:process.env.OIDC_ISSUER,
   origin:process.env.APP_ORIGIN,
+  basePath:process.env.APP_BASE_PATH??'',
   clientId:process.env.CLIENT_ID,
   clientSecret:process.env.CLIENT_SECRET,
 })
