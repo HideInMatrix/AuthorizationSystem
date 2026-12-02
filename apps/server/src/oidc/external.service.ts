@@ -1,0 +1,186 @@
+import {Injectable} from '@nestjs/common'
+import {DatabaseService} from '../prisma/database.module.js'
+import {AuditService,type Transaction} from '../common/audit.service.js'
+import {OperationSource} from '../common/operation-source.js'
+import {serializeId} from '../common/id.js'
+import {lockAccess} from '../access/lock.js'
+import {ProtocolSecrets,digest} from './secrets.js'
+import {SnowflakeService} from '../common/snowflake.service.js'
+import {AccessError} from '../access/access.service.js'
+
+export const PROVIDERS=['wechat_web','wechat_mini','wecom_web'] as const
+export type ProviderKind=typeof PROVIDERS[number]
+type ProviderConfig={kind:ProviderKind;appId:string;secret:string;agentId?:string}
+type ProviderIdentity={provider:string;namespace:string;subject:string}
+function text(input:unknown,max=512){if(typeof input!=='string'||!input||input.length>max||input.includes('\u0000'))throw new AccessError('INVALID_REQUEST');return input}
+function configOf(value:ProviderConfig):ProviderConfig {
+  if(!value||!PROVIDERS.includes(value.kind)||typeof value.appId!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(value.appId))throw new AccessError('INVALID_CONFIG')
+  const secret=text(value.secret)
+  if(value.kind==='wecom_web'&&(typeof value.agentId!=='string'||!/^\d{1,15}$/.test(value.agentId)))throw new AccessError('INVALID_CONFIG')
+  return {kind:value.kind,appId:value.appId,secret,...(value.kind==='wecom_web'?{agentId:value.agentId}:{})}
+}
+async function request(endpoint:string,params:Record<string,string>,transport:typeof fetch){
+  const url=new URL(endpoint);url.search=new URLSearchParams(params).toString()
+  try{
+    const response=await transport(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'application/json'}})
+    if(!response.ok)throw new Error('upstream')
+    const result=await response.json() as Record<string,unknown>
+    if(!result||typeof result!=='object'||Array.isArray(result)||(result.errcode!==undefined&&result.errcode!==0))throw new Error('upstream')
+    return result
+  }catch{throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')}
+}
+/** Code exchange is server-to-server, with fixed endpoints; no caller-supplied identity or URL. */
+export async function exchangeExternal(config:ProviderConfig,code:string,transport:typeof fetch=fetch):Promise<ProviderIdentity>{
+  config=configOf(config);text(code)
+  if(config.kind==='wecom_web'){
+    const token=await request('https://qyapi.weixin.qq.com/cgi-bin/gettoken',{corpid:config.appId,corpsecret:config.secret},transport)
+    const response=await request('https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo',{access_token:text(token.access_token,4096),code},transport)
+    const subject=response.userid??response.UserId
+    // Only internal enterprise members; do not treat visitor OpenId as employee identity.
+    if(typeof subject!=='string'||!subject||subject.length>512)throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')
+    return {provider:'wecom',namespace:config.appId,subject}
+  }
+  const response=config.kind==='wechat_mini'
+    ?await request('https://api.weixin.qq.com/sns/jscode2session',{appid:config.appId,secret:config.secret,js_code:code,grant_type:'authorization_code'},transport)
+    :await request('https://api.weixin.qq.com/sns/oauth2/access_token',{appid:config.appId,secret:config.secret,code,grant_type:'authorization_code'},transport)
+  const subject=response.openid
+  if(typeof subject!=='string'||!subject||subject.length>512)throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')
+  // OpenID is app-scoped. No automatic UnionID/phone-based cross-app account merge.
+  return {provider:'wechat',namespace:config.appId,subject}
+}
+@Injectable()
+export class ExternalLoginService{
+  private readonly secrets=new ProtocolSecrets()
+  constructor(private readonly db:DatabaseService,private readonly audit:AuditService,private readonly ids:SnowflakeService){}
+  private dto(row:{id:bigint;name:string;kind:string;appId:string;agentId:string|null;enabled:boolean}){
+    return {id:String(row.id),name:row.name,kind:row.kind,appId:row.appId,agentId:row.agentId,enabled:row.enabled}
+  }
+  async catalog(){
+    const rows=await this.db.client.orm.public.AuthProvider.orderBy(r=>r.id.asc()).all()
+    const links=await this.db.client.orm.public.ApplicationAuthProvider.all()
+    return rows.map(row=>({...this.dto(row),applicationIds:links.filter(l=>l.providerId===row.id).map(l=>String(l.appId))}))
+  }
+  private name(value:unknown){if(typeof value!=='string'||!value.trim()||value.trim().length>100)throw new AccessError('INVALID_NAME');return value.trim()}
+  async create(source:OperationSource,input:{name:unknown;kind:ProviderKind;appId:string;agentId?:string;secret:string}){
+    const name=this.name(input.name),config=configOf(input),id=await this.ids.next()
+    return this.audit.mutate(source,{action:'auth_provider.create',resourceType:'auth_provider',resourceId:id},async tx=>{
+      await lockAccess(tx)
+      const now=new Date()
+      const row=await tx.orm.public.AuthProvider.create({id,name,kind:config.kind,appId:config.appId,agentId:config.agentId??null,secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id),enabled:true,createdAt:now,updatedAt:now})
+      return this.dto(row)
+    })
+  }
+  async update(source:OperationSource,id:bigint,input:{name?:unknown;enabled?:unknown;secret?:unknown}){
+    const name=input.name===undefined?undefined:this.name(input.name)
+    if(input.enabled!==undefined&&typeof input.enabled!=='boolean')throw new AccessError('INVALID_REQUEST')
+    const secret=input.secret===undefined?undefined:text(input.secret)
+    await this.audit.mutate(source,{action:'auth_provider.update',resourceType:'auth_provider',resourceId:id},async tx=>{
+      await lockAccess(tx)
+      if(!await tx.orm.public.AuthProvider.where({id}).first())throw new AccessError('NOT_FOUND')
+      await tx.orm.public.AuthProvider.where({id}).update({...name===undefined?{}:{name},...input.enabled===undefined?{}:{enabled:input.enabled as boolean},...secret===undefined?{}:{secretCipher:this.secrets.seal(secret,'auth-provider:'+id)},updatedAt:new Date()})
+    })
+  }
+  async remove(source:OperationSource,id:bigint){
+    await this.audit.mutate(source,{action:'auth_provider.remove',resourceType:'auth_provider',resourceId:id},async tx=>{
+      await lockAccess(tx)
+      if(!await tx.orm.public.AuthProvider.where({id}).first())throw new AccessError('NOT_FOUND')
+      if(await tx.orm.public.ApplicationAuthProvider.where({providerId:id}).first())throw new AccessError('REFERENCE_CONFLICT')
+      await tx.orm.public.AuthProvider.where({id}).delete()
+    })
+  }
+  async list(appId:bigint){
+    const links=await this.db.client.orm.public.ApplicationAuthProvider.where({appId}).all()
+    const result=[]
+    for(const link of links){const row=await this.db.client.orm.public.AuthProvider.where({id:link.providerId}).first();if(row)result.push(this.dto(row))}
+    return result
+  }
+  private async link(tx:Transaction,appId:bigint,providerId:bigint){
+    const row=await tx.orm.public.AuthProvider.where({id:providerId}).first()
+    if(!row)throw new AccessError('NOT_FOUND')
+    const links=await tx.orm.public.ApplicationAuthProvider.where({appId}).all()
+    if(links.some(l=>l.providerId===providerId))return
+    if(!row.enabled)throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+    for(const l of links){
+      if((await tx.orm.public.AuthProvider.where({id:l.providerId}).first())?.kind===row.kind)throw new AccessError('PROVIDER_CHANNEL_CONFLICT')
+    }
+    await tx.orm.public.ApplicationAuthProvider.create({appId,providerId,createdAt:new Date()})
+  }
+  async associate(source:OperationSource,appId:bigint,providerId:bigint,allowed:boolean){
+    if(typeof allowed!=='boolean')throw new AccessError('INVALID_REQUEST')
+    await this.audit.mutate(source,{action:'application.auth_provider.associate',resourceType:'application',resourceId:appId,relatedResourceId:providerId},async tx=>{
+      await lockAccess(tx)
+      if(!await tx.orm.public.OidcClientConfig.where({appId}).first())throw new AccessError('NOT_FOUND')
+      if(allowed)await this.link(tx,appId,providerId)
+      else if(await tx.orm.public.ApplicationAuthProvider.where({appId,providerId}).first())await tx.orm.public.ApplicationAuthProvider.where({appId,providerId}).delete()
+    })
+  }
+  /** One-time encrypted legacy import. Idempotent; commit all links before clearing old ciphertext. */
+  async migrateLegacy(){
+    const candidates=await this.db.client.orm.public.OidcClientConfig.all()
+    if(!candidates.some(r=>r.providersCipher))return 0
+    return this.audit.mutate(OperationSource.system(),{action:'auth_provider.migrate',resourceType:'auth_provider'},async tx=>{
+      await lockAccess(tx)
+      let count=0
+      for(const old of await tx.orm.public.OidcClientConfig.all()){
+        if(!old.providersCipher)continue
+        const configs=this.secrets.open<ProviderConfig[]>(old.providersCipher,'providers:'+old.appId)
+        if(!Array.isArray(configs)||new Set(configs.map(c=>c.kind)).size!==configs.length)throw new Error('Invalid legacy provider configuration')
+        const app=await tx.orm.public.Application.where({id:old.appId}).first()
+        if(!app)throw new Error('Missing legacy application')
+        for(const raw of configs){
+          const config=configOf(raw)
+          const matches=await tx.orm.public.AuthProvider.where({kind:config.kind,appId:config.appId,agentId:config.agentId??null}).all()
+          let row=matches.find(r=>r.enabled&&this.secrets.open<string>(r.secretCipher,'auth-provider:'+r.id)===config.secret)
+          if(!row){
+            const id=await this.ids.next(),now=new Date()
+            row=await tx.orm.public.AuthProvider.create({id,name:(app.name+' · '+config.kind).slice(0,100),kind:config.kind,appId:config.appId,agentId:config.agentId??null,secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id),enabled:true,createdAt:now,updatedAt:now})
+          }
+          await this.link(tx,old.appId,row.id);count++
+        }
+        await tx.orm.public.OidcClientConfig.where({appId:old.appId}).update({providersCipher:null})
+      }
+      return count
+    })
+  }
+  private async binding(appId:bigint,kind:ProviderKind){
+    serializeId(appId)
+    if((await this.db.client.orm.public.Application.where({id:appId}).first())?.status!=='active')throw new AccessError('FORBIDDEN')
+    const links=await this.db.client.orm.public.ApplicationAuthProvider.where({appId}).all()
+    for(const l of links){
+      const row=await this.db.client.orm.public.AuthProvider.where({id:l.providerId}).first()
+      if(row?.enabled&&row.kind===kind)return {...row,linkedAt:l.createdAt}
+    }
+    throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+  }
+  async bindingStamp(appId:bigint,kind:ProviderKind){
+    const row=await this.binding(appId,kind)
+    return digest(row.id+':'+row.linkedAt.toISOString()+':'+row.updatedAt.toISOString()+':'+row.secretCipher)
+  }
+  async requireBinding(appId:bigint,kind:ProviderKind,stamp:string){
+    if(await this.bindingStamp(appId,kind)!==stamp)throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+  }
+  async verify(appId:bigint,kind:ProviderKind,code:string){
+    const row=await this.binding(appId,kind),stamp=digest(row.id+':'+row.linkedAt.toISOString()+':'+row.updatedAt.toISOString()+':'+row.secretCipher)
+    const config=configOf({kind,appId:row.appId,agentId:row.agentId??undefined,secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+row.id)})
+    const identity=await exchangeExternal(config,code)
+    await this.requireBinding(appId,kind,stamp)
+    return identity
+  }
+  async authorizationUrl(appId:bigint,kind:ProviderKind,callback:string,state:string,workbench=false){
+    const row=await this.binding(appId,kind)
+    const config={appId:row.appId,agentId:row.agentId}
+    if(kind==='wechat_mini')throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+    if(new URL(callback).protocol!=='https:')throw new AccessError('EXTERNAL_HTTPS_REQUIRED')
+    if(workbench){
+      if(kind!=='wecom_web')throw new AccessError('INVALID_CONFIG')
+      const url=new URL('https://open.weixin.qq.com/connect/oauth2/authorize')
+      url.search=new URLSearchParams({appid:config.appId,redirect_uri:callback,response_type:'code',scope:'snsapi_base',agentid:config.agentId!,state}).toString()
+      url.hash='wechat_redirect'
+      return url.href
+    }
+    const url=new URL(kind==='wechat_web'?'https://open.weixin.qq.com/connect/qrconnect':'https://login.work.weixin.qq.com/wwlogin/sso/login')
+    url.search=new URLSearchParams(kind==='wechat_web'?{appid:config.appId,redirect_uri:callback,response_type:'code',scope:'snsapi_login',state}:{login_type:'CorpApp',appid:config.appId,agentid:config.agentId!,redirect_uri:callback,state}).toString()
+    if(kind==='wechat_web')url.hash='wechat_redirect'
+    return url.href
+  }
+}

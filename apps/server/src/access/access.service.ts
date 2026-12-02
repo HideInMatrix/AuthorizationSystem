@@ -1,0 +1,190 @@
+import { Injectable } from '@nestjs/common'
+import { DatabaseService } from '../prisma/database.module.js'
+import { AuditService, type Transaction } from '../common/audit.service.js'
+import { SnowflakeService } from '../common/snowflake.service.js'
+import type { OperationSource } from '../common/operation-source.js'
+import { serializeId } from '../common/id.js'
+import { lockAccess } from './lock.js'
+export class AccessError extends Error {constructor(readonly code:string){super(code)}}
+export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','membership.add','membership.remove','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove','account.register'] as const
+export const ADMIN_CAPABILITIES=['organization.read','organization.write','person.read','person.write','membership.write','identity.write','relation.write','account.read','account.write','audit.read','session.revoke'] as const
+function nameOf(value:string){if(typeof value!=='string'||!value.trim()||value.length>200||value.includes('\u0000'))throw new AccessError('INVALID_NAME');return value.trim()}
+function urlOf(value:unknown):string|null{
+  if(value===undefined||value===null||value==='')return null
+  if(typeof value!=='string'||value.length>2048||value!==value.trim())throw new AccessError('INVALID_APP_URL')
+  let url:URL
+  try{url=new URL(value)}catch{throw new AccessError('INVALID_APP_URL')}
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new AccessError('INVALID_APP_URL')
+  return url.href
+}
+async function requireApp(tx:Transaction,id:bigint){serializeId(id);const r=await tx.orm.public.Application.where({id}).first();if(!r)throw new AccessError('NOT_FOUND');return r}
+async function requirePerson(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Person.where({id}).first())throw new AccessError('NOT_FOUND')}
+async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Organization.where({id}).first())throw new AccessError('NOT_FOUND')}
+type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
+function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:row.authConfig}}
+type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'}
+function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
+/** Only public settings. Never accept client secrets via authConfig. */
+function configOf(input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities'].includes(k)))throw new AccessError('INVALID_CONFIG')
+  const cfg=input as {returnIdentities?:boolean}
+  if(cfg.returnIdentities!==undefined&&typeof cfg.returnIdentities!=='boolean')throw new AccessError('INVALID_CONFIG')
+  return {returnIdentities:cfg.returnIdentities??false}
+}
+@Injectable()
+export class AccessService {
+  constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
+  async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean}){
+    const id=await this.ids.next(),name=nameOf(input.name),url=urlOf(input.url)
+    const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'authorized'})
+    const authConfig=configOf({returnIdentities:input.returnIdentities??false})
+    return this.audit.mutate(source,{action:'application.create',resourceType:'application',resourceId:id},async tx=>{
+      await lockAccess(tx)
+      const now=new Date()
+      return appDto(await tx.orm.public.Application.create({id,name,url,status:'active',...policy,authConfig,createdAt:now,updatedAt:now}))
+    })
+  }
+  async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).map(appDto)}
+  async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r)throw new AccessError('NOT_FOUND');return appDto(r)}
+  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean}){
+    await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
+      await lockAccess(tx);const row=await requireApp(tx,id)
+      const status=patch.status??row.status
+      if(!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
+      const authConfig=patch.returnIdentities===undefined?configOf(row.authConfig):configOf({returnIdentities:patch.returnIdentities})
+      const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
+      await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
+    })
+  }
+  async setOrgGrant(source:OperationSource,appId:bigint,organizationId:bigint,allowed:boolean){
+    if(typeof allowed!=='boolean')throw new AccessError('INVALID_REQUEST')
+    await this.audit.mutate(source,{action:'application.organization.grant',resourceType:'application',resourceId:appId,relatedResourceId:organizationId},async tx=>{
+      await lockAccess(tx);await requireApp(tx,appId);await requireOrg(tx,organizationId)
+      if(allowed)await tx.execute(tx.raw.sql`INSERT INTO public.application_org_grant(app_id,organization_id,created_at) VALUES (${appId},${organizationId},now()) ON CONFLICT DO NOTHING`.affectedCount().build())
+      else await tx.execute(tx.raw.sql`DELETE FROM public.application_org_grant WHERE app_id=${appId} AND organization_id=${organizationId}`.affectedCount().build())
+    })
+  }
+  async setPersonGrant(source:OperationSource,appId:bigint,personId:bigint,decision:'allow'|'deny'|'default'){
+    if(!['allow','deny','default'].includes(decision))throw new AccessError('INVALID_REQUEST')
+    await this.audit.mutate(source,{action:'application.person.grant',resourceType:'application',resourceId:appId,relatedResourceId:personId},async tx=>{
+      await lockAccess(tx);await requireApp(tx,appId);await requirePerson(tx,personId)
+      if(decision==='default')await tx.execute(tx.raw.sql`DELETE FROM public.application_person_grant WHERE app_id=${appId} AND person_id=${personId}`.affectedCount().build())
+      else await tx.execute(tx.raw.sql`INSERT INTO public.application_person_grant(app_id,person_id,decision,created_at,updated_at) VALUES (${appId},${personId},${decision},now(),now()) ON CONFLICT(app_id,person_id) DO UPDATE SET decision=excluded.decision,updated_at=now()`.affectedCount().build())
+    })
+  }
+  async admission(accountId:bigint,appId:bigint){
+    serializeId(accountId);serializeId(appId)
+    const rows=await this.db.client.query(this.db.client.raw.sql`
+      WITH RECURSIVE member_nodes(id) AS (
+        SELECT m.organization_id FROM public.person_organization m JOIN public.account a ON a.person_id=m.person_id WHERE a.person_id=${accountId}
+        UNION SELECT o.parent_id FROM public.organization o JOIN member_nodes n ON o.id=n.id WHERE o.parent_id IS NOT NULL
+      )
+      SELECT CASE WHEN a.status<>'active' OR p.status<>'active' OR app.status<>'active' THEN 'disabled'
+        WHEN g.decision='deny' THEN 'denied'
+        WHEN g.decision='allow' THEN 'allowed'
+        WHEN app.access_policy='authenticated' THEN 'allowed'
+        WHEN app.access_policy='authorized' AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN member_nodes n ON n.id=x.organization_id WHERE x.app_id=app.id) THEN 'allowed'
+        ELSE 'denied' END AS decision
+      FROM public.account a JOIN public.person p ON p.id=a.person_id CROSS JOIN public.application app
+      LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
+      WHERE a.person_id=${accountId} AND app.id=${appId}
+    `.returnsRow({decision:'pg/text@1'}).build())
+    return rows[0]?.decision==='allowed'
+  }
+  async setApiGrants(source:OperationSource,appId:bigint,codes:string[]){
+    if(!Array.isArray(codes)||codes.some(c=>!OPERATIONS.some(o=>o===c))||new Set(codes).size!==codes.length)throw new AccessError('INVALID_OPERATION')
+    await this.audit.mutate(source,{action:'application.api.grants',resourceType:'application',resourceId:appId},async tx=>{
+      await lockAccess(tx);await requireApp(tx,appId)
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_api_grant WHERE app_id=${appId}`.affectedCount().build())
+      for(const operationCode of codes)await tx.orm.public.ApplicationApiGrant.create({appId,operationCode,createdAt:new Date()})
+    })
+  }
+  async setFieldGrants(source:OperationSource,appId:bigint,grants:{fieldId:bigint;canRead:boolean;canWrite:boolean}[]){
+    if(!Array.isArray(grants)||new Set(grants.map(x=>serializeId(x.fieldId))).size!==grants.length||grants.some(x=>typeof x.canRead!=='boolean'||typeof x.canWrite!=='boolean'))throw new AccessError('INVALID_REQUEST')
+    await this.audit.mutate(source,{action:'application.field.grants',resourceType:'application',resourceId:appId},async tx=>{
+      await lockAccess(tx);await requireApp(tx,appId)
+      for(const grant of grants)if(!await tx.orm.public.PersonField.where({id:grant.fieldId}).first())throw new AccessError('NOT_FOUND')
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_field_grant WHERE app_id=${appId}`.affectedCount().build())
+      const now=new Date()
+      for(const grant of grants)if(grant.canRead||grant.canWrite)await tx.orm.public.ApplicationFieldGrant.create({appId,fieldId:grant.fieldId,canRead:grant.canRead,canWrite:grant.canWrite,createdAt:now,updatedAt:now})
+    })
+  }
+  async grants(appId:bigint){
+    await this.getApp(appId)
+    return {operations:(await this.db.client.orm.public.ApplicationApiGrant.where({appId}).all()).map(r=>r.operationCode),
+      fields:(await this.db.client.orm.public.ApplicationFieldGrant.where({appId}).all()).map(r=>({fieldId:String(r.fieldId),canRead:r.canRead,canWrite:r.canWrite})),
+      organizations:(await this.db.client.orm.public.ApplicationOrgGrant.where({appId}).all()).map(r=>String(r.organizationId)),
+      persons:(await this.db.client.orm.public.ApplicationPersonGrant.where({appId}).all()).map(r=>({personId:String(r.personId),decision:r.decision}))}
+  }
+  async requireOperation(appId:bigint,operation:string,accountId?:bigint){
+    const app=await this.getApp(appId)
+    if(app.status!=='active'||!await this.db.client.orm.public.ApplicationApiGrant.where({appId,operationCode:operation}).first()||(accountId!==undefined&&!await this.admission(accountId,appId)))throw new AccessError('FORBIDDEN')
+  }
+  async fieldCodes(appId:bigint,mode:'read'|'write'){
+    const rows=await this.db.client.query(this.db.client.raw.sql`SELECT f.code FROM public.application_field_grant g JOIN public.person_field f ON f.id=g.field_id JOIN public.application a ON a.id=g.app_id WHERE g.app_id=${appId} AND a.status='active' AND f.enabled AND CASE WHEN ${mode}='read' THEN g.can_read ELSE g.can_write END`.returnsRow({code:'pg/text@1'}).build())
+    return new Set(rows.map(r=>r.code))
+  }
+  async requireWriteFields(appId:bigint,input:unknown){
+    if(!input||typeof input!=='object'||Array.isArray(input))throw new AccessError('INVALID_REQUEST')
+    const codes=await this.fieldCodes(appId,'write')
+    for(const [key,value] of Object.entries(input)){
+      if(key==='extraFields'){
+        if(!value||typeof value!=='object'||Array.isArray(value))throw new AccessError('INVALID_REQUEST')
+        if(Object.keys(value).some(k=>!codes.has(k)))throw new AccessError('FORBIDDEN')
+      }else if(!codes.has(key))throw new AccessError('FORBIDDEN')
+    }
+  }
+  async projectPerson(appId:bigint,row:{personId:string;name:unknown;mobile:unknown;idCard:unknown;extraFields:unknown}){
+    const codes=await this.fieldCodes(appId,'read'),out:Record<string,unknown>={personId:row.personId}
+    for(const key of ['name','mobile','idCard'] as const)if(codes.has(key))out[key]=row[key]
+    const extras=Object.fromEntries(Object.entries(row.extraFields as Record<string,unknown>).filter(([key])=>codes.has(key)))
+    if(Object.keys(extras).length)out.extraFields=extras
+    return out
+  }
+  async setAdministrator(source:OperationSource,accountId:bigint,input:{kind:'super'|'normal';enabled:boolean;capabilities:string[];organizationIds:bigint[]}){
+    serializeId(accountId)
+    if(!['super','normal'].includes(input.kind)||typeof input.enabled!=='boolean'||!Array.isArray(input.capabilities)||input.capabilities.some(c=>!ADMIN_CAPABILITIES.some(x=>x===c))||!Array.isArray(input.organizationIds))throw new AccessError('INVALID_REQUEST')
+    const capabilities=[...new Set(input.capabilities)],organizations=[...new Set(input.organizationIds)]
+    await this.audit.mutate(source,{action:'administrator.set',resourceType:'account',resourceId:accountId},async tx=>{
+      await lockAccess(tx)
+      const account=await tx.orm.public.Account.where({personId:accountId}).first()
+      if(!account)throw new AccessError('NOT_FOUND')
+      if(input.enabled&&(account.status!=='active'||(await tx.orm.public.Person.where({id:account.personId}).first())?.status!=='active'))throw new AccessError('PERSON_UNAVAILABLE')
+      const existing=await tx.orm.public.Administrator.where({accountId}).first()
+      if(existing?.kind==='super'&&existing.enabled&&(input.kind!=='super'||!input.enabled))throw new AccessError('SUPER_ADMIN_PROTECTED')
+      for(const id of organizations)await requireOrg(tx,id)
+      const now=new Date()
+      if(existing)await tx.orm.public.Administrator.where({accountId}).update({kind:input.kind,enabled:input.enabled,capabilities,updatedAt:now})
+      else await tx.orm.public.Administrator.create({accountId,kind:input.kind,enabled:input.enabled,capabilities,createdAt:now,updatedAt:now})
+      await tx.execute(tx.raw.sql`DELETE FROM public.administrator_org WHERE account_id=${accountId}`.affectedCount().build())
+      if(input.kind==='normal')for(const organizationId of organizations)await tx.orm.public.AdministratorOrg.create({accountId,organizationId,createdAt:now})
+    })
+  }
+  async administrator(accountId:bigint){
+    serializeId(accountId)
+    const a=await this.db.client.orm.public.Account.where({personId:accountId}).first()
+    const row=await this.db.client.orm.public.Administrator.where({accountId}).first()
+    if(!a||a.status!=='active'||!row?.enabled)return null
+    const p=await this.db.client.orm.public.Person.where({id:a.personId}).first()
+    if(p?.status!=='active')return null
+    return {personId:String(accountId),kind:row.kind,capabilities:row.capabilities,organizationIds:(await this.db.client.orm.public.AdministratorOrg.where({accountId}).all()).map(r=>String(r.organizationId))}
+  }
+  async requireAdministrator(accountId:bigint,capability?:string,target?:{organizationId?:bigint;personId?:bigint}){
+    const admin=await this.administrator(accountId)
+    if(!admin)throw new AccessError('FORBIDDEN')
+    if(admin.kind==='super')return admin
+    if(!capability||!Array.isArray(admin.capabilities)||!admin.capabilities.includes(capability)||!target||(!target.organizationId&&!target.personId))throw new AccessError('FORBIDDEN')
+    const org=target.organizationId??0n,person=target.personId??0n
+    const rows=await this.db.client.query(this.db.client.raw.sql`
+      WITH RECURSIVE scope(id) AS (
+        SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
+        UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id
+      ) SELECT 1 AS allowed WHERE (${org}::bigint=0 OR EXISTS(SELECT 1 FROM scope WHERE id=${org}))
+        AND (${person}::bigint=0 OR EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=${person}))
+    `.returnsRow({allowed:'pg/int4@1'}).build())
+    if(!rows.length)throw new AccessError('FORBIDDEN')
+    return admin
+  }
+  async listAdministrators(){const rows=await this.db.client.orm.public.Administrator.all(),scopes=await this.db.client.orm.public.AdministratorOrg.all();return rows.map(r=>({personId:String(r.accountId),kind:r.kind,enabled:r.enabled,capabilities:r.capabilities,organizationIds:scopes.filter(s=>s.accountId===r.accountId).map(s=>String(s.organizationId))}))}
+  async auditLogs(page=1,size=20){return (await this.db.client.orm.public.AuditLog.orderBy(r=>r.id.desc()).offset((page-1)*size).limit(size).all()).map(r=>({id:String(r.id),appId:r.appId?.toString()??null,actorAccountId:r.actorAccountId?.toString()??null,action:r.action,resourceType:r.resourceType,resourceId:r.resourceId?.toString()??null,occurredAt:r.occurredAt.toISOString(),result:r.result,detail:r.detail}))}
+}

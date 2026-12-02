@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - tests/test-app
+allowBuilds:
+  '@scarf/scarf': false
+  esbuild: true
+minimumReleaseAgeExclude:
+  - lucide-react@1.85.0

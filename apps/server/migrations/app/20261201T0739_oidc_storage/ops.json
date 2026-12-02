@@ -1,0 +1,488 @@
+[
+  {
+    "id": "table.oidc_client_config",
+    "label": "Create table \"oidc_client_config\"",
+    "summary": "Creates table \"oidc_client_config\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "oidc_client_config"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"oidc_client_config\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_client_config\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"oidc_client_config\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"oidc_client_config\"",
+        "sql": "CREATE TABLE \"public\".\"oidc_client_config\" (\n  \"app_id\" int8 NOT NULL,\n  \"mode\" text NOT NULL,\n  \"redirect_uris\" jsonb NOT NULL,\n  \"secret_cipher\" text,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"app_id\"),\n  CONSTRAINT \"oidc_client_mode_513a6a24\" CHECK (mode IN ('public', 'confidential'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"oidc_client_config\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_client_config\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"oidc_client_config\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.oidc_record",
+    "label": "Create table \"oidc_record\"",
+    "summary": "Creates table \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"oidc_record\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"oidc_record\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"oidc_record\"",
+        "sql": "CREATE TABLE \"public\".\"oidc_record\" (\n  \"account_id\" text,\n  \"cipher\" text NOT NULL,\n  \"client_id\" text,\n  \"consumed\" bool NOT NULL,\n  \"expires_at\" timestamptz(3) NOT NULL,\n  \"grant_id\" text,\n  \"key_hash\" text NOT NULL,\n  \"model\" text NOT NULL,\n  \"session_uid\" text,\n  \"uid\" text,\n  \"user_code\" text,\n  PRIMARY KEY (\"model\", \"key_hash\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"oidc_record\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"oidc_record\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_account_id_model_idx_e7cbbae0",
+    "label": "Create index \"oidc_record_account_id_model_idx_e7cbbae0\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_account_id_model_idx_e7cbbae0",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_account_id_model_idx_e7cbbae0\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_account_id_model_idx_e7cbbae0\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_account_id_model_idx_e7cbbae0\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_account_id_model_idx_e7cbbae0\"",
+        "sql": "CREATE INDEX \"oidc_record_account_id_model_idx_e7cbbae0\" ON \"public\".\"oidc_record\" (\"account_id\", \"model\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_account_id_model_idx_e7cbbae0\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_account_id_model_idx_e7cbbae0\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"account_id\",\"model\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_client_id_model_idx_cd6e6738",
+    "label": "Create index \"oidc_record_client_id_model_idx_cd6e6738\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_client_id_model_idx_cd6e6738",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_client_id_model_idx_cd6e6738\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_client_id_model_idx_cd6e6738\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_client_id_model_idx_cd6e6738\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_client_id_model_idx_cd6e6738\"",
+        "sql": "CREATE INDEX \"oidc_record_client_id_model_idx_cd6e6738\" ON \"public\".\"oidc_record\" (\"client_id\", \"model\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_client_id_model_idx_cd6e6738\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_client_id_model_idx_cd6e6738\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"client_id\",\"model\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_expires_at_idx_35365ada",
+    "label": "Create index \"oidc_record_expires_at_idx_35365ada\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_expires_at_idx_35365ada",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_expires_at_idx_35365ada\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_expires_at_idx_35365ada\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_expires_at_idx_35365ada\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_expires_at_idx_35365ada\"",
+        "sql": "CREATE INDEX \"oidc_record_expires_at_idx_35365ada\" ON \"public\".\"oidc_record\" (\"expires_at\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_expires_at_idx_35365ada\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_expires_at_idx_35365ada\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"expires_at\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_grant_id_idx_9ec986d5",
+    "label": "Create index \"oidc_record_grant_id_idx_9ec986d5\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_grant_id_idx_9ec986d5",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_grant_id_idx_9ec986d5\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_grant_id_idx_9ec986d5\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_grant_id_idx_9ec986d5\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_grant_id_idx_9ec986d5\"",
+        "sql": "CREATE INDEX \"oidc_record_grant_id_idx_9ec986d5\" ON \"public\".\"oidc_record\" (\"grant_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_grant_id_idx_9ec986d5\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_grant_id_idx_9ec986d5\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"grant_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_session_uid_idx_651902b3",
+    "label": "Create index \"oidc_record_session_uid_idx_651902b3\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_session_uid_idx_651902b3",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_session_uid_idx_651902b3\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_session_uid_idx_651902b3\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_session_uid_idx_651902b3\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_session_uid_idx_651902b3\"",
+        "sql": "CREATE INDEX \"oidc_record_session_uid_idx_651902b3\" ON \"public\".\"oidc_record\" (\"session_uid\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_session_uid_idx_651902b3\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_session_uid_idx_651902b3\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"session_uid\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_uid_idx_47f7925b",
+    "label": "Create index \"oidc_record_uid_idx_47f7925b\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_uid_idx_47f7925b",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_uid_idx_47f7925b\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_uid_idx_47f7925b\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_uid_idx_47f7925b\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_uid_idx_47f7925b\"",
+        "sql": "CREATE INDEX \"oidc_record_uid_idx_47f7925b\" ON \"public\".\"oidc_record\" (\"uid\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_uid_idx_47f7925b\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_uid_idx_47f7925b\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"uid\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_user_code_idx_8c7cd94c",
+    "label": "Create index \"oidc_record_user_code_idx_8c7cd94c\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_user_code_idx_8c7cd94c",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_user_code_idx_8c7cd94c\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_user_code_idx_8c7cd94c\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_user_code_idx_8c7cd94c\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_user_code_idx_8c7cd94c\"",
+        "sql": "CREATE INDEX \"oidc_record_user_code_idx_8c7cd94c\" ON \"public\".\"oidc_record\" (\"user_code\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_user_code_idx_8c7cd94c\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_user_code_idx_8c7cd94c\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"user_code\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.oidc_client_config.oidc_client_config_app_id_fkey",
+    "label": "Add foreign key \"oidc_client_config_app_id_fkey\" on \"oidc_client_config\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "oidc_client_config_app_id_fkey",
+        "table": "oidc_client_config"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"oidc_client_config_app_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "oidc_client_config_app_id_fkey",
+          "public",
+          "\"public\".\"oidc_client_config\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"oidc_client_config_app_id_fkey\" on \"oidc_client_config\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"oidc_client_config_app_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"oidc_client_config\"\nADD CONSTRAINT \"oidc_client_config_app_id_fkey\"\nFOREIGN KEY (\"app_id\")\nREFERENCES \"public\".\"application\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"oidc_client_config_app_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "oidc_client_config_app_id_fkey",
+          "public",
+          "\"public\".\"oidc_client_config\"",
+          "f",
+          "[\"app_id\"]",
+          "\"public\".\"application\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  }
+]

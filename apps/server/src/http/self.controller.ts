@@ -1,0 +1,29 @@
+import {Controller,Get,Post,Headers,Body} from '@nestjs/common'
+import {HttpAuthorization,only} from './http-authorization.js'
+import {AccessError} from '../access/access.service.js'
+import {OidcStorage} from '../oidc/storage.js'
+import {AccountService} from '../account/account.service.js'
+@Controller('v1/me')
+export class SelfController{
+  constructor(private readonly auth:HttpAuthorization,private readonly storage:OidcStorage,private readonly accounts:AccountService){}
+  @Get('sessions')
+  async sessions(@Headers('authorization') h:string){const p=await this.auth.principal(h);if(p.kind==='application')throw new AccessError('FORBIDDEN');return this.storage.sessions(p.accountId)}
+  @Post('sessions/revoke')
+  async revoke(@Headers('authorization') h:string,@Body() input:unknown){
+    const p=await this.auth.principal(h);if(p.kind==='application')throw new AccessError('FORBIDDEN')
+    const body=only(input,['sessionId'])
+    return {revoked:await this.storage.revoke(this.auth.runtime.source(p),p.accountId,body.sessionId as string|undefined)}
+  }
+  @Post('logout')
+  async logout(@Headers('authorization') h:string){
+    const {principal,sessionId}=await this.auth.runtime.currentSession(h)
+    return {revoked:await this.storage.revoke(this.auth.runtime.source(principal),principal.accountId,sessionId)}
+  }
+  @Post('password')
+  async change(@Headers('authorization') h:string,@Body() input:unknown){
+    const p=await this.auth.principal(h);if(p.kind==='application')throw new AccessError('FORBIDDEN')
+    const body=only(input,['oldPassword','newPassword']),source=this.auth.runtime.source(p)
+    await this.accounts.changePassword(source,p.accountId,body.oldPassword as string,body.newPassword as string)
+    await this.storage.revoke(source,p.accountId);return {ok:true}
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "authorization-system",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24.11.0 <25"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "test:prisma": "node tests/server/scripts/prisma-compat.mjs",
+    "db:generate": "pnpm --filter @authsys/server exec prisma contract emit --no-interactive",
+    "db:migrate": "pnpm --filter @authsys/server exec prisma db migrate --no-interactive",
+    "db:verify": "pnpm --filter @authsys/server exec prisma db verify --no-interactive",
+    "test:db": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs && node tests/server/scripts/core-schema-test.mjs --enrollment && node tests/server/scripts/core-schema-test.mjs --access && node tests/server/scripts/core-schema-test.mjs --oidc && node tests/server/external/unit.mjs && node tests/server/scripts/core-schema-test.mjs --security",
+    "test:enrollment": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --enrollment",
+    "keys:init": "node apps/server/scripts/oidc-keys.mjs",
+    "init:admin": "pnpm --filter @authsys/server build && node apps/server/scripts/bootstrap.mjs",
+    "test:access": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --access",
+    "test:oidc": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --oidc",
+    "test:browser": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --browser",
+    "test:security": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --security",
+    "test:backup-load": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --backup-load",
+    "test:https": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --https",
+    "test:openapi": "pnpm --filter @authsys/server build && node tests/server/openapi/contract.mjs",
+    "test:all": "pnpm typecheck && pnpm build && pnpm test:db && pnpm test:vo && pnpm test:openapi && pnpm test:browser && pnpm test:backup-load && pnpm test:https && pnpm test:app && pnpm test:shared-id && pnpm db:verify",
+    "test:app": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --test-app",
+    "dev:test-app": "pnpm --filter @authsys/test-app dev",
+    "test:shared-id": "pnpm --filter @authsys/server build && node tests/server/migrations/shared-account-id.mjs",
+    "test:vo": "pnpm --filter @authsys/server build && node tests/server/vo/result.mjs"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0",
+    "playwright-core": "1.65.1"
+  }
+}

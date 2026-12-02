@@ -1,0 +1,411 @@
+import { Injectable, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common'
+import Provider, { errors, type Configuration,type TokenEndpointGrantContext } from 'oidc-provider'
+import { createClient } from 'redis'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import {isIP} from 'node:net'
+import { AccountService } from '../account/account.service.js'
+import { AccessService,AccessError } from '../access/access.service.js'
+import { PersonService } from '../person/person.service.js'
+import { AffiliationService } from '../affiliation/affiliation.service.js'
+import { OperationSource } from '../common/operation-source.js'
+import { parseId } from '../common/id.js'
+import { OidcStorage } from './storage.js'
+import { ADMIN_CLIENT } from './registry.service.js'
+import { digest,ProtocolSecrets } from './secrets.js'
+import {ExternalLoginService,PROVIDERS,type ProviderKind} from './external.service.js'
+import {MINI_GRANT,WECOM_WORKBENCH_GRANT} from './mini-grant.js'
+import {isBase} from '../person/person-fields.js'
+
+function env(name:string){const value=process.env[name];if(!value)throw new Error(name+' is required');return value}
+const escape=(value:unknown)=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
+function response(res:ServerResponse,status:number,html:string,formOrigins:string[]=[]){
+  res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+formOrigins.join(" ")+"; frame-ancestors 'none'; base-uri 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'})
+  res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>统一认证中心</title><style>body{font:16px system-ui,sans-serif;background:#f6f7f9;color:#17202a;margin:0}main{max-width:360px;margin:12vh auto;padding:32px;border:1px solid #ddd;border-radius:14px;background:white}label{display:block;margin:16px 0}input:not([type=hidden]){display:block;padding:12px;margin-top:6px;width:100%;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}button{padding:12px 18px;background:#17202a;color:white;border:0;border-radius:6px;font:inherit}p{line-height:1.6}</style><main>'+html+'</main></html>')
+}
+async function form(req:IncomingMessage){
+  if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))throw new Error('INVALID_FORM')
+  let body=''
+  for await(const chunk of req){body+=chunk.toString();if(Buffer.byteLength(body)>8192)throw new Error('INVALID_FORM')}
+  const data=new URLSearchParams(body)
+  if([...new Set(data.keys())].some(k=>data.getAll(k).length!==1))throw new Error('INVALID_FORM')
+  return data
+}
+export type BearerPrincipal={kind:'administrator';accountId:bigint}|{kind:'user';accountId:bigint;appId:bigint}|{kind:'application';appId:bigint}
+@Injectable()
+export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
+  readonly issuer=env('OIDC_ISSUER')
+  readonly adminOrigin=new URL(env('ADMIN_WEB_URL')).origin
+  private readonly trustProxy=process.env.OIDC_TRUST_PROXY==='loopback'
+  readonly provider:Provider
+  private readonly redis=createClient({url:env('REDIS_URL'),socket:{connectTimeout:3000,reconnectStrategy:false}})
+  private readonly prefix='authsys:oidc:'+digest(env('DATABASE_URL')).slice(0,16)+':'
+  private cleanupTimer?:ReturnType<typeof setInterval>
+  private readonly callback:ReturnType<Provider['callback']>
+  private readonly secrets=new ProtocolSecrets()
+  constructor(private readonly storage:OidcStorage,private readonly accounts:AccountService,private readonly access:AccessService,private readonly persons:PersonService,private readonly affiliation:AffiliationService,private readonly external:ExternalLoginService){
+    this.redis.on('error',()=>{/* Dependency failure is handled fail-closed by the operation. */})
+    const issuer=new URL(this.issuer)
+    if(issuer.pathname!=='/oidc'||issuer.search||issuer.hash||(!['127.0.0.1','localhost','[::1]'].includes(issuer.hostname)&&issuer.protocol!=='https:'))throw new Error('Invalid OIDC issuer')
+    if(issuer.protocol==='https:'&&(!this.trustProxy||new URL(this.adminOrigin).protocol!=='https:'))throw new Error('HTTPS issuer requires a trusted loopback TLS proxy and HTTPS admin origin')
+    const jwk=JSON.parse(Buffer.from(env('OIDC_SIGNING_JWK'),'base64url').toString())
+    const previousJwks=(process.env.OIDC_SIGNING_PREVIOUS_JWKS??'').split(',').filter(Boolean).map(v=>JSON.parse(Buffer.from(v,'base64url').toString()))
+    const cookieKey=env('OIDC_COOKIE_KEY')
+    const cookieKeys=[cookieKey,...(process.env.OIDC_COOKIE_PREVIOUS_KEYS??'').split(',').filter(Boolean)]
+    if(cookieKeys.some(key=>!(/^[0-9a-f]{64}$/i.test(key))))throw new Error('Invalid OIDC_COOKIE_KEY')
+    const storageRef=this.storage
+    const config:Configuration={
+      adapter:class {constructor(name:string){return storageRef.adapter(name)} } as unknown as Configuration['adapter'],
+      clients:[{client_id:ADMIN_CLIENT,client_name:'统一授权管理后台',redirect_uris:[this.adminOrigin+'/callback'],post_logout_redirect_uris:[this.adminOrigin+'/'],grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'none',scope:'openid profile'}],
+      jwks:{keys:[jwk,...previousJwks]},
+      cookies:{keys:cookieKeys,long:{secure:issuer.protocol==='https:',httpOnly:true,sameSite:'lax'},short:{secure:issuer.protocol==='https:',httpOnly:true,sameSite:'lax'}},
+      features:{devInteractions:{enabled:false},clientCredentials:{enabled:true},revocation:{enabled:true},introspection:{enabled:false},registration:{enabled:false}},
+      pkce:{required:()=>true},
+      scopes:['openid','profile'],
+      claims:{openid:['sub'],profile:['name','mobile','idCard','extraFields','identities']},
+      conformIdTokenClaims:true,
+      // No offline_access scope or refresh grant: the provider's default
+      // issuance policy will not issue Refresh Tokens.
+      ttl:{AccessToken:600,ClientCredentials:600,AuthorizationCode:90,Interaction:600,Session:86400,Grant:86400,IdToken:600},
+      interactions:{url:(_ctx,interaction)=>'/oidc/interaction/'+interaction.uid},
+      clientBasedCORS:(_ctx,origin,client)=>(client.redirectUris??[]).some(uri=>new URL(uri).origin===origin),
+      findAccount:async(ctx,sub,token)=>{
+        try{
+          const account=await this.accounts.get(parseId(sub))
+          const person=await this.persons.get(parseId(account.personId))
+          if(account.status!=='active'||person.status!=='active'){if(!token)throw new errors.AccessDenied('Account unavailable');return undefined}
+          const clientId=ctx.oidc.client?.clientId??token?.clientId
+          if(clientId&&!await this.allowed(parseId(sub),clientId)){if(!token)throw new errors.AccessDenied('Application access denied');return undefined}
+          return {accountId:sub,claims:async(use)=>{
+            if(use!=='userinfo'||!clientId)return {sub}
+            if(clientId===ADMIN_CLIENT)return {sub,name:person.name}
+            if(!await this.allowed(parseId(sub),clientId))throw new Error('Access denied')
+            const appId=parseId(clientId)
+            const {personId: _personId,...projected}=await this.access.projectPerson(appId,person)
+            const app=await this.access.getApp(appId)
+            const identities=(app.authConfig as {returnIdentities?:boolean}).returnIdentities?await this.affiliation.loginIdentities(parseId(person.personId)):undefined
+            return {sub,...projected,...(identities===undefined?{}:{identities})}
+          }}
+        }catch(error){if(error instanceof errors.AccessDenied)throw error;return undefined}
+      },
+    }
+    this.provider=new Provider(this.issuer,config)
+    this.provider.proxy=this.trustProxy
+    this.provider.registerGrantType(MINI_GRANT,ctx=>this.miniLogin(ctx),['wechat_code','nonce','registration'])
+    this.provider.registerGrantType(WECOM_WORKBENCH_GRANT,ctx=>this.workbenchLogin(ctx),['wecom_code','wecom_state','nonce'])
+    this.callback=this.provider.callback()
+  }
+  async onModuleInit(){
+    await this.redis.connect()
+    await this.storage.removeLegacyRefreshTokens()
+    await this.storage.cleanup()
+    await this.external.migrateLegacy()
+    await this.storage.rotateEncryption()
+    this.cleanupTimer=setInterval(()=>{void this.storage.cleanup().catch(()=>{})},60000)
+    this.cleanupTimer.unref()
+  }
+  async onModuleDestroy(){if(this.cleanupTimer)clearInterval(this.cleanupTimer);if(this.redis.isOpen)await this.redis.close()}
+  private async miniLogin(ctx:TokenEndpointGrantContext){
+    const client=ctx.oidc.client,params=ctx.oidc.params
+    if(client.clientId===ADMIN_CLIENT||client.clientAuthMethod!=='none')throw new errors.UnauthorizedClient('Mini program requires an explicitly configured public client')
+    const code=params.wechat_code,nonce=params.nonce,registration=params.registration
+    if(typeof code!=='string'||!code||code.length>512||typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw new errors.InvalidRequest('wechat_code and random nonce required')
+    const appId=parseId(client.clientId)
+    if(!await this.limit('mini:'+this.requestIp(ctx.req)+':'+client.clientId,30,60))throw new errors.InvalidGrant('Too many attempts')
+    // Reserve before the upstream request. A failed request requires a new wx.login code.
+    if(await this.redis.set(this.prefix+'mini-used:'+digest(client.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Code already used')
+    let account
+    try{
+      const identity=await this.external.verify(appId,'wechat_mini',code)
+      account=await this.accounts.resolveVerified(identity)
+      if(!account){
+        if(typeof registration!=='string')throw new errors.InvalidGrant('registration_required')
+        if(Buffer.byteLength(registration)>8192)throw new errors.InvalidRequest('Registration payload too large')
+        let input:unknown
+        try{input=JSON.parse(registration)}catch{throw new errors.InvalidRequest('Invalid registration JSON')}
+        await this.access.requireWriteFields(appId,input)
+        const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
+        account=await this.accounts.registerExternal(source,this.persons,input,identity)
+      }
+      if(!await this.allowed(parseId(account.personId),client.clientId))throw new errors.AccessDenied('Application access denied')
+    }catch(error){
+      if(error instanceof errors.InvalidGrant||error instanceof errors.InvalidRequest||error instanceof errors.AccessDenied)throw error
+      throw new errors.InvalidGrant('External login or registration failed')
+    }
+    return this.issueExternalSession(ctx,account.personId,nonce,MINI_GRANT)
+  }
+
+  /** Explicit third-party back-end flow. The caller owns the browser and its state cookie. */
+  async startWorkbench(appId:bigint,redirectUri:unknown,nonce:unknown){
+    if(typeof redirectUri!=='string'||redirectUri.length>2048||typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw new AccessError('INVALID_REQUEST')
+    const client=await this.provider.Client.find(String(appId))
+    if(!client||client.clientAuthMethod!=='client_secret_basic')throw new AccessError('FORBIDDEN')
+    if(!(client.redirectUris??[]).includes(redirectUri))throw new AccessError('INVALID_REDIRECT_URI')
+    if(!await this.limit('wecom-start:'+appId,120,60))throw new AccessError('RATE_LIMITED')
+    const state=randomBytes(32).toString('base64url')
+    const stamp=await this.external.bindingStamp(appId,'wecom_web')
+    const authorizationUrl=await this.external.authorizationUrl(appId,'wecom_web',redirectUri,state,true)
+    await this.external.requireBinding(appId,'wecom_web',stamp)
+    await this.redis.set(this.prefix+'wecom-state:'+digest(appId+':'+state),JSON.stringify({redirectUri,nonce,authorizationUrl,stamp}),{EX:600})
+    return {authorizationUrl,state,expiresIn:600}
+  }
+
+  private async workbenchLogin(ctx:TokenEndpointGrantContext){
+    const client=ctx.oidc.client,params=ctx.oidc.params
+    if(client.clientId===ADMIN_CLIENT||client.clientAuthMethod!=='client_secret_basic')throw new errors.UnauthorizedClient('Confidential application required')
+    const code=params.wecom_code,state=params.wecom_state,nonce=params.nonce
+    if(typeof code!=='string'||!code||code.length>512||typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state)||typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw new errors.InvalidRequest('wecom_code, wecom_state and nonce required')
+    const appId=parseId(client.clientId)
+    if(!await this.limit('wecom-code:'+client.clientId+':'+this.requestIp(ctx.req),60,60))throw new errors.InvalidGrant('Too many attempts')
+    const stored=await this.redis.getDel(this.prefix+'wecom-state:'+digest(appId+':'+state))
+    if(!stored)throw new errors.InvalidGrant('Invalid or expired authorization state')
+    const pending=JSON.parse(stored) as {redirectUri:string;nonce:string;authorizationUrl:string;stamp:string}
+    if(pending.nonce!==nonce||!(client.redirectUris??[]).includes(pending.redirectUri))throw new errors.InvalidGrant('Authorization state mismatch')
+    let account
+    try{
+      await this.external.requireBinding(appId,'wecom_web',pending.stamp)
+      if(await this.external.authorizationUrl(appId,'wecom_web',pending.redirectUri,state,true)!==pending.authorizationUrl)throw new errors.InvalidGrant('Authorization configuration changed')
+      if(await this.redis.set(this.prefix+'wecom-used:'+digest(client.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Code already used')
+      const identity=await this.external.verify(appId,'wecom_web',code)
+      await this.external.requireBinding(appId,'wecom_web',pending.stamp)
+      account=await this.accounts.resolveVerified(identity)
+      if(!account)throw new errors.InvalidGrant('identity_not_bound')
+      if(!await this.allowed(parseId(account.personId),client.clientId))throw new errors.AccessDenied('Application access denied')
+    }catch(error){
+      if(error instanceof errors.InvalidGrant||error instanceof errors.AccessDenied)throw error
+      throw new errors.InvalidGrant('External login failed')
+    }
+    return this.issueExternalSession(ctx,account.personId,nonce,WECOM_WORKBENCH_GRANT)
+  }
+
+  private async issueExternalSession(ctx:TokenEndpointGrantContext,accountId:string,nonce:string,grantType:string){
+    const client=ctx.oidc.client,scope='openid profile'
+    const grant=new this.provider.Grant({clientId:client.clientId,accountId})
+    grant.addOIDCScope(scope)
+    const grantId=await grant.save()
+    // Native session has no browser cookie. It is still a real provider Session so
+    // existing session listing, per-device logout, and revocation work uniformly.
+    const session=new this.provider.Session()
+    const authTime=Math.floor(Date.now()/1000),sid=randomBytes(24).toString('base64url')
+    session.loginAccount({accountId,amr:['federated'],loginTs:authTime})
+    session.ensureClientContainer(client.clientId)
+    session.grantIdFor(client.clientId,grantId)
+    session.sidFor(client.clientId,sid)
+    try{
+      await session.save(86400)
+      const token=new this.provider.AccessToken({client,accountId,grantId,scope,gty:grantType,sid,sessionUid:session.uid,expiresWithSession:true})
+      ctx.oidc.entity('Grant',grant)
+      ctx.oidc.entity('AccessToken',token)
+      const accessToken=await token.save()
+      const idToken=new this.provider.IdToken({sub:accountId},{ctx})
+      idToken.set('sub',accountId);idToken.set('nonce',nonce);idToken.set('auth_time',authTime);idToken.set('amr',['federated']);idToken.set('sid',sid)
+      ctx.body={access_token:accessToken,token_type:'Bearer',expires_in:token.expiration,scope,id_token:await idToken.issue({use:'idtoken'})}
+    }catch(error){
+      await this.storage.revoke(OperationSource.system(),parseId(accountId),session.uid).catch(()=>{})
+      await grant.destroy().catch(()=>{})
+      throw error
+    }
+  }
+  private async allowed(accountId:bigint,clientId:string){
+    return clientId===ADMIN_CLIENT?!!await this.access.administrator(accountId):await this.access.admission(accountId,parseId(clientId))
+  }
+  private requestIp(req:IncomingMessage){
+    const remote=req.socket.remoteAddress??'unknown'
+    if(!this.trustProxy||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remote))return remote
+    const forwarded=req.headers['x-forwarded-for']
+    return typeof forwarded==='string'&&isIP(forwarded.trim())?forwarded.trim():remote
+  }
+  private async limit(key:string,max:number,seconds:number){
+    const result=await this.redis.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",{keys:[this.prefix+'limit:'+digest(key)],arguments:[String(seconds)]})
+    return Number(result)<=max
+  }
+  private pendingKey(uid:string){return this.prefix+'pending:'+digest(uid)}
+  private async pending(uid:string){
+    const value=await this.redis.get(this.pendingKey(uid))
+    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string}}>(value,'pending:'+uid):null
+  }
+  private async registrationForm(appId:bigint){
+    const app=await this.access.getApp(appId)
+    if(app.registrationPolicy!=='open')return ''
+    const allowed=await this.access.fieldCodes(appId,'write')
+    const rules=(await this.persons.listFields()).filter(f=>f.enabled)
+    if(rules.some(f=>f.required&&!allowed.has(f.code)))return '<p>注册字段尚未配置完整，请联系管理员。</p>'
+    return rules.filter(f=>allowed.has(f.code)).map(f=>{
+      const label=escape(f.name),name='field_'+escape(f.code),required=f.required?' required':''
+      const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
+      if(f.type==='single_select'||f.type==='boolean'){
+        const values=f.type==='boolean'?[{code:'true',name:'是'},{code:'false',name:'否'}]:options
+        return '<label>'+label+'<select name="'+name+'"'+required+'><option value="">请选择</option>'+values.map(o=>'<option value="'+escape(o.code)+'">'+escape(o.name)+'</option>').join('')+'</select></label>'
+      }
+      return '<label>'+label+(f.type==='multi_select'?'（以逗号分隔选项编码）':'')+'<input name="'+name+'"'+required+' maxlength="1000"'+(f.type==='date'?' type="date"':'')+'></label>'
+    }).join('')
+  }
+  private async registrationValues(appId:bigint,data:URLSearchParams){
+    const allowed=await this.access.fieldCodes(appId,'write')
+    const rules=(await this.persons.listFields()).filter(f=>f.enabled)
+    const input:Record<string,unknown>={},extras:Record<string,unknown>=Object.create(null)
+    for(const [name,value] of data.entries()){
+      if(!name.startsWith('field_'))continue
+      const code=name.slice(6),rule=rules.find(f=>f.code===code)
+      if(!rule||!allowed.has(code))throw new Error('Invalid registration field')
+      const parsed=value===''?null:rule.type==='boolean'?(value==='true'?true:value==='false'?false:value):rule.type==='multi_select'?value.split(',').map(v=>v.trim()):value
+      if(isBase(code))input[code]=parsed;else extras[code]=parsed
+    }
+    if(Object.keys(extras).length)input.extraFields=extras
+    return input
+  }
+  private async finishConsent(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>,allow:boolean){
+    const clientId=String(details.params.client_id),accountId=details.session?.accountId
+    if(!allow||!accountId||!await this.allowed(parseId(accountId),clientId)){
+      await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return
+    }
+    let grant=details.grantId?await this.provider.Grant.find(details.grantId):undefined
+    if(grant&&(grant.accountId!==accountId||grant.clientId!==clientId))throw new Error('Invalid grant')
+    grant??=new this.provider.Grant({accountId,clientId})
+    const prompt=details.prompt.details as {missingOIDCScope?:string[];missingOIDCClaims?:string[]}
+    if(prompt.missingOIDCScope)grant.addOIDCScope(prompt.missingOIDCScope)
+    if(prompt.missingOIDCClaims)grant.addOIDCClaims(prompt.missingOIDCClaims)
+    await this.provider.interactionFinished(req,res,{consent:{grantId:await grant.save()}},{mergeWithLastSubmission:true})
+  }
+  private async render(req:IncomingMessage,res:ServerResponse,uid:string,error=''){
+    const details=await this.provider.interactionDetails(req,res)
+    if(details.uid!==uid)throw new Error('Invalid interaction')
+    // Application admission and data grants are centrally administered.
+    // Complete the protocol grant only after rechecking the authenticated account.
+    if(details.prompt.name==='consent'){
+      await this.finishConsent(req,res,details,true);return
+    }
+    const token=randomBytes(32).toString('base64url')
+    await this.redis.set(this.prefix+'csrf:'+digest(uid),token,{EX:600})
+    const client=await this.provider.Client.find(String(details.params.client_id))
+    if(!client)throw new Error('Client unavailable')
+    const formOrigins=[...new Set((client.redirectUris??[]).map(uri=>new URL(uri)).filter(uri=>['http:','https:'].includes(uri.protocol)).map(uri=>uri.origin))]
+    const intro='<h1>统一认证中心</h1><p>应用：'+escape(client.clientName??client.clientId)+'</p>'
+    const hidden='<input type="hidden" name="csrf" value="'+token+'">'
+    const action='/oidc/interaction/'+encodeURIComponent(uid)
+    if(details.prompt.name==='login'){
+      const message=error?'<p role="alert">'+escape(error)+'</p>':''
+      const pending=await this.pending(uid)
+      const loginFields='<label>用户名<input name="username" required maxlength="64" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
+      if(pending&&pending.clientId===client.clientId){
+        const appId=parseId(client.clientId)
+        const app=await this.access.getApp(appId)
+        const form=await this.registrationForm(appId)
+        const register=app.registrationPolicy==='open'?'<hr><p>没有统一账号？注册新的人员档案及登录账号。已有档案须独立核验，不能凭联系方式认领。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册</button></form>':''
+        return response(res,200,intro+message+'<p>第三方身份已验证。可登录已有账号确认绑定。</p><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定</button></form>'+register,formOrigins)
+      }
+      const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&p.kind!=='wechat_mini'):[]
+      const buttons=external.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="provider" value="'+p.kind+'">'+escape(p.name)+'</button></form>').join('')
+      return response(res,200,intro+message+'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>'+buttons,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
+    }
+    return response(res,400,'<p>该登录方式暂不支持。</p>')
+  }
+  async handle(req:IncomingMessage,res:ServerResponse){
+    try{
+      const path=new URL(req.url??'/',this.issuer).pathname
+      if(req.method==='POST'&&path==='/token'&&!await this.limit('token:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
+      const match=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})(\/external)?$/)
+      if(!match){await this.callback(req,res);return}
+      const uid=match[1]
+      if(match[2]){
+        if(req.method!=='GET')throw new Error('Invalid callback')
+        const details=await this.provider.interactionDetails(req,res)
+        const params=new URL(req.url??'/',this.issuer).searchParams
+        const state=params.get('state'),code=params.get('code')
+        if(details.uid!==uid||details.prompt.name!=='login'||!state||!code)throw new Error('Invalid callback')
+        const stored=await this.redis.getDel(this.prefix+'external:'+digest(state))
+        if(!stored)throw new Error('Invalid state')
+        const pending=JSON.parse(stored) as {uid:string;clientId:string;provider:ProviderKind;stamp:string}
+        if(pending.uid!==uid||pending.clientId!==String(details.params.client_id))throw new Error('Invalid state')
+        await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
+        const identity=await this.external.verify(parseId(pending.clientId),pending.provider,code)
+        await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
+        const account=await this.accounts.resolveVerified(identity)
+        if(account){
+          if(!await this.allowed(parseId(account.personId),pending.clientId)){await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
+          await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
+        }
+        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity},'pending:'+uid),{EX:600})
+        res.writeHead(303,{Location:'/oidc/interaction/'+uid,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
+      }
+      if(req.method==='GET'){await this.render(req,res,uid);return}
+      if(req.method!=='POST'||req.headers.origin!==new URL(this.issuer).origin){response(res,403,'<p>请求被拒绝。</p>');return}
+      const details=await this.provider.interactionDetails(req,res)
+      if(details.uid!==uid)throw new Error('Invalid interaction')
+      const data=await form(req)
+      const expected=await this.redis.getDel(this.prefix+'csrf:'+digest(uid)),provided=data.get('csrf')??''
+      if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(provided)||!timingSafeEqual(Buffer.from(expected),Buffer.from(provided))){response(res,403,'<p>登录请求已失效，请重新开始。</p>');return}
+      const clientId=String(details.params.client_id)
+      if(details.prompt.name==='login'){
+        const provider=data.get('provider') as ProviderKind|null
+        if(provider){
+          if(clientId===ADMIN_CLIENT||!PROVIDERS.includes(provider)||provider==='wechat_mini')throw new Error('Invalid provider')
+          const state=randomBytes(32).toString('base64url')
+          const stamp=await this.external.bindingStamp(parseId(clientId),provider)
+          const target=await this.external.authorizationUrl(parseId(clientId),provider,this.issuer+'/interaction/'+uid+'/external',state)
+          await this.external.requireBinding(parseId(clientId),provider,stamp)
+          await this.redis.set(this.prefix+'external:'+digest(state),JSON.stringify({uid,clientId,provider,stamp}),{EX:600})
+          res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
+        }
+        const pending=await this.pending(uid)
+        const mode=data.get('mode')
+        if(mode==='register'){
+          if(!pending||pending.clientId!==clientId)throw new Error('Invalid registration')
+          await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
+          try{
+            const input=await this.registrationValues(parseId(clientId),data)
+            const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId:parseId(clientId)})
+            const account=await this.accounts.registerExternal(source,this.persons,input,pending.identity)
+            await this.redis.del(this.pendingKey(uid))
+            if(!await this.allowed(parseId(account.personId),clientId)){await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Registration complete; application access requires authorization'},{mergeWithLastSubmission:false});return}
+            await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
+          }catch{await this.render(req,res,uid,'无法注册。已有档案请联系应用管理员进行身份核验，或登录已有账号。');return}
+        }
+        const username=data.get('username')??'',password=data.get('password')??''
+        if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+username.toLowerCase(),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
+        let account
+        try{account=await this.accounts.authenticate(username,password)}catch{await this.render(req,res,uid,'用户名或密码错误');return}
+        if(!await this.allowed(parseId(account.personId),clientId)){await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
+        if(mode==='bind'){
+          if(!pending||pending.clientId!==clientId)throw new Error('Invalid binding')
+          await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
+          const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId:parseId(clientId),accountId:parseId(account.personId)})
+          try{await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。');return}
+        }
+        await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false})
+        return
+      }
+      if(details.prompt.name==='consent'){
+        await this.finishConsent(req,res,details,data.get('decision')==='allow');return
+      }
+      response(res,400,'<p>不支持的操作。</p>')
+    }catch{if(!res.headersSent)response(res,400,'<p>认证请求无法完成，请重新开始。</p>');else if(!res.writableEnded)res.end()}
+  }
+  async principal(header:unknown):Promise<BearerPrincipal>{
+    if(typeof header!=='string'||!/^Bearer [A-Za-z0-9_-]{20,512}$/i.test(header))throw new Error('UNAUTHENTICATED')
+    const value=header.slice(7)
+    const token=await this.provider.AccessToken.find(value)
+    if(token&&token.isValid&&token.clientId&&!token.jkt&&!token['x5t#S256']){
+      const grant=await this.provider.Grant.find(token.grantId)
+      if(!grant?.isValid||grant.accountId!==token.accountId||grant.clientId!==token.clientId)throw new Error('UNAUTHENTICATED')
+      const accountId=parseId(token.accountId)
+      if(!await this.allowed(accountId,token.clientId))throw new Error('FORBIDDEN')
+      return token.clientId===ADMIN_CLIENT?{kind:'administrator',accountId}:{kind:'user',accountId,appId:parseId(token.clientId)}
+    }
+    const application=await this.provider.ClientCredentials.find(value)
+    if(application?.isValid&&application.clientId&&!application.jkt&&!application['x5t#S256']){
+      const appId=parseId(application.clientId)
+      if((await this.access.getApp(appId)).status!=='active')throw new Error('FORBIDDEN')
+      return {kind:'application',appId}
+    }
+    throw new Error('UNAUTHENTICATED')
+  }
+  async currentSession(header:unknown){
+    const principal=await this.principal(header)
+    if(principal.kind==='application')throw new Error('FORBIDDEN')
+    const token=await this.provider.AccessToken.find((header as string).slice(7))
+    if(!token?.sessionUid)throw new Error('NOT_FOUND')
+    return {principal,sessionId:token.sessionUid}
+  }
+  source(principal:BearerPrincipal){return OperationSource.fromVerifiedPrincipal(principal)}
+}

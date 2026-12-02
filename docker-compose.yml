@@ -1,0 +1,48 @@
+name: authorization-system
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: authsys
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      POSTGRES_DB: authsys
+    # Local development only: use the same password as the application's URL.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$$DATABASE_URL" in
+          postgresql://authsys:*@127.0.0.1:15432/authsys) ;;
+          *) echo "Local PostgreSQL requires the project's loopback DATABASE_URL" >&2; exit 1 ;;
+        esac
+        password="$${DATABASE_URL#postgresql://authsys:}"
+        password="$${password%@127.0.0.1:15432/authsys}"
+        case "$$password" in
+          ''|*[!A-Za-z0-9._~-]*) echo "Use a nonempty URL-safe local database password" >&2; exit 1 ;;
+        esac
+        export POSTGRES_PASSWORD="$$password"
+        unset DATABASE_URL password
+        exec docker-entrypoint.sh postgres
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authsys -d authsys"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4.8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  postgres-data:
+  redis-data:

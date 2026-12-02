@@ -1,0 +1,135 @@
+import { Injectable } from '@nestjs/common'
+import type { Adapter,AdapterPayload } from 'oidc-provider'
+import { errors } from 'oidc-provider'
+import { DatabaseService } from '../prisma/database.module.js'
+import { AuditService,type Transaction } from '../common/audit.service.js'
+import type { OperationSource } from '../common/operation-source.js'
+import { serializeId } from '../common/id.js'
+import { ProtocolSecrets,digest } from './secrets.js'
+import { OidcRegistry } from './registry.service.js'
+const SESSION_TTL=86400
+async function lockStorage(tx:Transaction){
+  await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,4)`.returnsRow({locked:'pg/int4@1'}).build())
+}
+@Injectable()
+export class OidcStorage {
+  private readonly secrets=new ProtocolSecrets()
+  constructor(private readonly db:DatabaseService,private readonly registry:OidcRegistry,private readonly audit:AuditService){}
+  adapter(model:string):Adapter{
+    const table=this.db.client.orm.public.OidcRecord
+    const decode=(row:{cipher:string;keyHash:string;model:string;expiresAt:Date;consumed:boolean}|null|undefined)=>{
+      if(!row||row.expiresAt.getTime()<=Date.now())return undefined
+      const payload=this.secrets.open<AdapterPayload>(row.cipher,row.model+':'+row.keyHash)
+      if(row.consumed)payload.consumed=payload.consumed??1
+      return payload
+    }
+    return {
+      find:async id=>{
+        if(model==='Client')return await this.registry.find(id) as AdapterPayload|undefined
+        const row=await table.where({model,keyHash:digest(id)}).first()
+        if(!row)return undefined
+        const value=decode(row)
+        if(!value)return undefined
+        if(value.sessionUid&&model!=='Session'){
+          const revoked=await table.where({model:'RevokedSession',keyHash:digest(value.sessionUid)}).first()
+          if(revoked&&revoked.expiresAt.getTime()>Date.now())return undefined
+        }
+        return value
+      },
+      findByUid:async uid=>decode(await table.where({model,uid}).first()),
+      findByUserCode:async userCode=>decode(await table.where({model,userCode:digest(userCode)}).first()),
+      upsert:async(id,payload,expiresIn)=>{
+        if(model==='Client')throw new Error('Client registration is administrator controlled')
+        const keyHash=digest(id)
+        const expiresAt=new Date(Date.now()+Math.max(1,expiresIn??SESSION_TTL)*1000)
+        const uid=payload.uid??null,sessionUid=payload.sessionUid??null
+        await this.db.client.transaction(async tx=>{
+          await lockStorage(tx)
+          const session=model==='Session'?uid:sessionUid
+          if(session){
+            const revoked=await tx.orm.public.OidcRecord.where({model:'RevokedSession',keyHash:digest(session)}).first()
+            if(revoked&&revoked.expiresAt.getTime()>Date.now())throw new errors.InvalidGrant('Session revoked')
+          }
+          if(model==='AccessToken'&&payload.grantId){
+            const grant=await tx.orm.public.OidcRecord.where({model:'Grant',keyHash:digest(payload.grantId)}).first()
+            if(!grant||grant.expiresAt.getTime()<=Date.now())throw new errors.InvalidGrant('Grant revoked or expired')
+          }
+          const data={cipher:this.secrets.seal(payload,model+':'+keyHash),expiresAt,
+            accountId:payload.accountId??null,clientId:payload.clientId??null,grantId:payload.grantId??null,uid,sessionUid,
+            userCode:payload.userCode?digest(payload.userCode):null,consumed:!!payload.consumed}
+          const previous=await tx.orm.public.OidcRecord.where({model,keyHash}).first()
+          if(previous)await tx.orm.public.OidcRecord.where({model,keyHash}).update({...data,consumed:previous.consumed||data.consumed})
+          else await tx.orm.public.OidcRecord.create({model,keyHash,...data})
+        })
+      },
+      consume:async id=>{
+        const result=await this.db.client.execute(this.db.client.raw.sql`UPDATE public.oidc_record SET consumed=true WHERE model=${model} AND key_hash=${digest(id)} AND consumed=false AND expires_at>now()`.affectedCount().build())
+        if(result.affectedRows!==1)throw new errors.InvalidGrant('Credential already used or expired')
+      },
+      destroy:async id=>{
+        if(model==='Client')throw new Error('Client registration is administrator controlled')
+        await this.db.client.execute(this.db.client.raw.sql`DELETE FROM public.oidc_record WHERE model=${model} AND key_hash=${digest(id)}`.affectedCount().build())
+      },
+      revokeByGrantId:async grantId=>{
+        await this.db.client.execute(this.db.client.raw.sql`DELETE FROM public.oidc_record WHERE grant_id=${grantId}`.affectedCount().build())
+      },
+    }
+  }
+  async sessions(accountId:bigint){
+    serializeId(accountId)
+    const rows=await this.db.client.orm.public.OidcRecord.where({model:'Session',accountId:String(accountId)}).all()
+    return rows.filter(r=>r.uid&&r.expiresAt.getTime()>Date.now()).map(r=>{
+      const p=this.secrets.open<AdapterPayload>(r.cipher,r.model+':'+r.keyHash)
+      return {id:r.uid!,createdAt:p.iat?new Date(p.iat*1000).toISOString():null,expiresAt:r.expiresAt.toISOString(),clients:Object.keys(p.authorizations??{})}
+    })
+  }
+  async revoke(source:OperationSource,accountId:bigint,uid?:string){
+    serializeId(accountId)
+    if(uid!==undefined&&(typeof uid!=='string'||uid.length>200||!uid))throw new Error('INVALID_REQUEST')
+    return this.audit.mutate(source,{action:'session.revoke',resourceType:'account',resourceId:accountId},async tx=>{
+      await lockStorage(tx)
+      const rows=await tx.orm.public.OidcRecord.where({model:'Session',accountId:String(accountId)}).all()
+      const sessions=rows.filter(r=>r.uid&&(uid===undefined||r.uid===uid))
+      if(uid!==undefined&&!sessions.length)throw new Error('NOT_FOUND')
+      for(const row of sessions){
+        const sessionUid=row.uid!,keyHash=digest(sessionUid)
+        const data={model:'RevokedSession',keyHash,cipher:this.secrets.seal({},'RevokedSession:'+keyHash),expiresAt:new Date(Date.now()+SESSION_TTL*1000),accountId:String(accountId),consumed:false}
+        if(!await tx.orm.public.OidcRecord.where({model:'RevokedSession',keyHash}).first())await tx.orm.public.OidcRecord.create(data)
+        const payload=this.secrets.open<AdapterPayload>(row.cipher,row.model+':'+row.keyHash)
+        for(const grant of Object.values(payload.authorizations??{}))if(grant.grantId)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE grant_id=${grant.grantId} OR (model='Grant' AND key_hash=${digest(grant.grantId)})`.affectedCount().build())
+        await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE session_uid=${sessionUid} OR (model='Session' AND key_hash=${row.keyHash})`.affectedCount().build())
+      }
+      if(uid===undefined)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE account_id=${String(accountId)} AND model<>'RevokedSession'`.affectedCount().build())
+      return sessions.length
+    })
+  }
+  async rotateEncryption(){
+    return this.db.client.transaction(async tx=>{
+      await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,3)`.returnsRow({locked:'pg/int4@1'}).build())
+      await lockStorage(tx)
+      let count=0
+      for(const row of await tx.orm.public.OidcClientConfig.all()){
+        const secretCipher=row.secretCipher?this.secrets.rotate(row.secretCipher,'client:'+row.appId):null
+        if(secretCipher!==row.secretCipher){await tx.orm.public.OidcClientConfig.where({appId:row.appId}).update({secretCipher});count++}
+      }
+      for(const row of await tx.orm.public.AuthProvider.all()){
+        const secretCipher=this.secrets.rotate(row.secretCipher,'auth-provider:'+row.id)
+        if(secretCipher!==row.secretCipher){await tx.orm.public.AuthProvider.where({id:row.id}).update({secretCipher});count++}
+      }
+      for(const row of await tx.orm.public.OidcRecord.all()){
+        const cipher=this.secrets.rotate(row.cipher,row.model+':'+row.keyHash)
+        if(cipher!==row.cipher){await tx.orm.public.OidcRecord.where({model:row.model,keyHash:row.keyHash}).update({cipher});count++}
+      }
+      return count
+    })
+  }
+  /** Remove credentials from the withdrawn dual-token design, without
+   * deleting SSO sessions, grants, or still-valid access tokens. */
+  async removeLegacyRefreshTokens(){
+    await this.db.client.transaction(async tx=>{
+      await lockStorage(tx)
+      await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE model='RefreshToken'`.affectedCount().build())
+    })
+  }
+  async cleanup(){await this.db.client.execute(this.db.client.raw.sql`DELETE FROM public.oidc_record WHERE expires_at<now()`.affectedCount().build())}
+}

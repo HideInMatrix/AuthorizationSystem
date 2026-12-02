@@ -1,0 +1,31 @@
+# Production template. Run on the SAME host as the locally running Node server.
+# Configure AUTHSYS_DOMAIN, AUTHSYS_WEB_ROOT (absolute admin-web/dist), AUTHSYS_EMAIL.
+{
+  email {$AUTHSYS_EMAIL}
+}
+{$AUTHSYS_DOMAIN} {
+  encode gzip zstd
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "same-origin"
+  }
+  # Only the same-origin OIDC callback may be framed for silent SSO renewal.
+  @notSilentCallback not path /callback
+  header @notSilentCallback X-Frame-Options "DENY"
+  @silentCallback path /callback
+  header @silentCallback X-Frame-Options "SAMEORIGIN"
+  @backend path /api/* /oidc/* /setup/*
+  handle @backend {
+    reverse_proxy 127.0.0.1:3100 {
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto https
+      header_up X-Forwarded-Host {host}
+    }
+  }
+  handle {
+    root * {$AUTHSYS_WEB_ROOT}
+    try_files {path} /index.html
+    file_server
+  }
+}

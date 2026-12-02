@@ -1,0 +1,85 @@
+name: Build and publish Docker image
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare image tags
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          version="${GITHUB_REF#refs/tags/}"
+          [[ "$GITHUB_REF" == refs/tags/v* && "$version" =~ ^v[0-9][0-9A-Za-z_.-]*$ ]] || { echo "Invalid release tag"; exit 1; }
+          commit=$(git rev-parse HEAD)
+          tags=("$image:sha-$commit" "$image:$version" "$image:latest")
+          {
+            echo "commit=$commit"
+            echo "name=$image"
+            echo "tags=$(IFS=,; echo "${tags[*]}")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        run: docker buildx create --use --name authsys-builder
+
+      - name: Build image
+        shell: bash
+        env:
+          IMAGE_TAGS: ${{ steps.image.outputs.tags }}
+        run: |
+          set -euo pipefail
+          args=()
+          IFS=, read -ra tags <<< "$IMAGE_TAGS"
+          for tag in "${tags[@]}"; do args+=(--tag "$tag"); done
+          docker buildx build --platform linux/amd64 --load \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            "${args[@]}" .
+
+      - name: Verify packaged files and runtime imports
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}:sha-${{ steps.image.outputs.commit }}
+        run: |
+          docker run --rm --entrypoint node "$IMAGE" --input-type=module -e '
+            import assert from "node:assert/strict";
+            import {existsSync} from "node:fs";
+            await import("./dist/app.js");
+            assert.ok(existsSync(process.env.ADMIN_WEB_ROOT+"/index.html"));
+            assert.ok(existsSync("./migrations/app"));
+            assert.ok(!existsSync("/app/tests") && !existsSync("/app/.env"));
+            assert.ok(process.getuid() !== 0);
+          '
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish verified image
+        env:
+          IMAGE_TAGS: ${{ steps.image.outputs.tags }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra tags <<< "$IMAGE_TAGS"
+          for tag in "${tags[@]}"; do docker push "$tag"; done

@@ -1,0 +1,988 @@
+[
+  {
+    "id": "dropConstraint.account.account_created_by_fkey",
+    "label": "Drop constraint \"account_created_by_fkey\" on \"account\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "account_created_by_fkey",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"account_created_by_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_created_by_fkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"account_created_by_fkey\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"account_created_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"account\" DROP CONSTRAINT \"account_created_by_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"account_created_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_created_by_fkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"account_created_by_fkey\" on \"account\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.account.account_updated_by_fkey",
+    "label": "Drop constraint \"account_updated_by_fkey\" on \"account\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "account_updated_by_fkey",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"account_updated_by_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_updated_by_fkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"account_updated_by_fkey\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"account_updated_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"account\" DROP CONSTRAINT \"account_updated_by_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"account_updated_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_updated_by_fkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"account_updated_by_fkey\" on \"account\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.administrator.administrator_account_id_fkey",
+    "label": "Drop constraint \"administrator_account_id_fkey\" on \"administrator\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "administrator_account_id_fkey",
+        "table": "administrator"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"administrator_account_id_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "administrator_account_id_fkey",
+          "public",
+          "\"public\".\"administrator\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"administrator_account_id_fkey\" on \"administrator\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"administrator_account_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"administrator\" DROP CONSTRAINT \"administrator_account_id_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"administrator_account_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "administrator_account_id_fkey",
+          "public",
+          "\"public\".\"administrator\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"administrator_account_id_fkey\" on \"administrator\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.login_identity.login_identity_account_id_fkey",
+    "label": "Drop constraint \"login_identity_account_id_fkey\" on \"login_identity\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "login_identity_account_id_fkey",
+        "table": "login_identity"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"login_identity_account_id_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "login_identity_account_id_fkey",
+          "public",
+          "\"public\".\"login_identity\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"login_identity_account_id_fkey\" on \"login_identity\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"login_identity_account_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"login_identity\" DROP CONSTRAINT \"login_identity_account_id_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"login_identity_account_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "login_identity_account_id_fkey",
+          "public",
+          "\"public\".\"login_identity\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"login_identity_account_id_fkey\" on \"login_identity\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.person.person_created_by_fkey",
+    "label": "Drop constraint \"person_created_by_fkey\" on \"person\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "person_created_by_fkey",
+        "table": "person"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"person_created_by_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_created_by_fkey",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"person_created_by_fkey\" on \"person\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"person_created_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"person\" DROP CONSTRAINT \"person_created_by_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"person_created_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_created_by_fkey",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"person_created_by_fkey\" on \"person\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.person.person_updated_by_fkey",
+    "label": "Drop constraint \"person_updated_by_fkey\" on \"person\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "person_updated_by_fkey",
+        "table": "person"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"person_updated_by_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_updated_by_fkey",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"person_updated_by_fkey\" on \"person\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"person_updated_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"person\" DROP CONSTRAINT \"person_updated_by_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"person_updated_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_updated_by_fkey",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"person_updated_by_fkey\" on \"person\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.account.account_person_id_key",
+    "label": "Drop constraint \"account_person_id_key\" on \"account\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "account_person_id_key",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"account_person_id_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_person_id_key",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"account_person_id_key\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"account_person_id_key\"",
+        "sql": "ALTER TABLE \"public\".\"account\" DROP CONSTRAINT \"account_person_id_key\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"account_person_id_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_person_id_key",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"account_person_id_key\" on \"account\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.account.account_pkey",
+    "label": "Drop constraint \"account_pkey\" on \"account\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "primaryKey",
+        "name": "account_pkey",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"account_pkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_pkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"account_pkey\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"account_pkey\"",
+        "sql": "ALTER TABLE \"public\".\"account\" DROP CONSTRAINT \"account_pkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"account_pkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_pkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"account_pkey\" on \"account\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.administrator_org.administrator_org_account_id_fkey",
+    "label": "Drop constraint \"administrator_org_account_id_fkey\" on \"administrator_org\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "administrator_org_account_id_fkey",
+        "table": "administrator_org"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"administrator_org_account_id_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "administrator_org_account_id_fkey",
+          "public",
+          "\"public\".\"administrator_org\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"administrator_org_account_id_fkey\" on \"administrator_org\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"administrator_org_account_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"administrator_org\" DROP CONSTRAINT \"administrator_org_account_id_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"administrator_org_account_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "administrator_org_account_id_fkey",
+          "public",
+          "\"public\".\"administrator_org\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"administrator_org_account_id_fkey\" on \"administrator_org\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "data_migration.remap-account-references",
+    "label": "Data transform: remap-account-references",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check remap-account-references has work to do",
+        "sql": "SELECT EXISTS (SELECT 1 AS pending FROM public.account a WHERE a.id<>a.person_id AND (\n          EXISTS(SELECT 1 FROM public.account b WHERE b.person_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.account b WHERE b.created_by=a.id OR b.updated_by=a.id)\n          OR EXISTS(SELECT 1 FROM public.person p WHERE p.created_by=a.id OR p.updated_by=a.id)\n          OR EXISTS(SELECT 1 FROM public.administrator b WHERE b.account_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.administrator_org b WHERE b.account_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.login_identity b WHERE b.account_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.audit_log b WHERE b.actor_account_id=a.id OR (b.resource_type='account' AND b.resource_id=a.id))\n        ) UNION ALL SELECT 1 FROM public.oidc_record LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.account b SET created_by=a.person_id FROM public.account a WHERE b.created_by=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.account b SET updated_by=a.person_id FROM public.account a WHERE b.updated_by=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.person b SET created_by=a.person_id FROM public.account a WHERE b.created_by=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.person b SET updated_by=a.person_id FROM public.account a WHERE b.updated_by=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.administrator b SET account_id=a.person_id FROM public.account a WHERE b.account_id=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.administrator_org b SET account_id=a.person_id FROM public.account a WHERE b.account_id=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.login_identity b SET account_id=a.person_id FROM public.account a WHERE b.account_id=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.audit_log b SET actor_account_id=a.person_id FROM public.account a WHERE b.actor_account_id=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "UPDATE public.audit_log b SET resource_id=a.person_id FROM public.account a WHERE b.resource_type='account' AND b.resource_id=a.id AND a.id<>a.person_id",
+        "params": []
+      },
+      {
+        "description": "Run remap-account-references",
+        "sql": "DELETE FROM public.oidc_record",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify remap-account-references resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS pending FROM public.account a WHERE a.id<>a.person_id AND (\n          EXISTS(SELECT 1 FROM public.account b WHERE b.person_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.account b WHERE b.created_by=a.id OR b.updated_by=a.id)\n          OR EXISTS(SELECT 1 FROM public.person p WHERE p.created_by=a.id OR p.updated_by=a.id)\n          OR EXISTS(SELECT 1 FROM public.administrator b WHERE b.account_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.administrator_org b WHERE b.account_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.login_identity b WHERE b.account_id=a.id)\n          OR EXISTS(SELECT 1 FROM public.audit_log b WHERE b.actor_account_id=a.id OR (b.resource_type='account' AND b.resource_id=a.id))\n        ) UNION ALL SELECT 1 FROM public.oidc_record LIMIT 1) AS ok",
+        "params": []
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.administrator_org.administrator_org_account_id_fkey",
+    "label": "Add foreign key \"administrator_org_account_id_fkey\" on \"administrator_org\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "administrator_org_account_id_fkey",
+        "table": "administrator_org"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"administrator_org_account_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "administrator_org_account_id_fkey",
+          "public",
+          "\"public\".\"administrator_org\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"administrator_org_account_id_fkey\" on \"administrator_org\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"administrator_org_account_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"administrator_org\"\nADD CONSTRAINT \"administrator_org_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"administrator\" (\"account_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"administrator_org_account_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "administrator_org_account_id_fkey",
+          "public",
+          "\"public\".\"administrator_org\"",
+          "f",
+          "[\"account_id\"]",
+          "\"public\".\"administrator\"",
+          "[\"account_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dropColumn.account.id",
+    "label": "Drop column \"id\" from \"account\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "id",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"id\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "account",
+          "id"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"id\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop column \"id\"",
+        "sql": "ALTER TABLE \"public\".\"account\" DROP COLUMN \"id\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"id\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "account",
+          "id"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"id\" on \"account\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "primaryKey.account.account_pkey",
+    "label": "Add primary key on \"account\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "primaryKey",
+        "name": "account_pkey",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure primary key \"account_pkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_pkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "primary key \"account_pkey\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add primary key \"account_pkey\"",
+        "sql": "ALTER TABLE \"public\".\"account\" ADD CONSTRAINT \"account_pkey\" PRIMARY KEY (\"person_id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify primary key \"account_pkey\" exists on (person_id)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "account_pkey",
+          "public",
+          "\"public\".\"account\"",
+          "p",
+          "[\"person_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.account.account_created_by_fkey",
+    "label": "Add foreign key \"account_created_by_fkey\" on \"account\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "account_created_by_fkey",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"account_created_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_created_by_fkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"account_created_by_fkey\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"account_created_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_created_by_fkey\"\nFOREIGN KEY (\"created_by\")\nREFERENCES \"public\".\"account\" (\"person_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"account_created_by_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "account_created_by_fkey",
+          "public",
+          "\"public\".\"account\"",
+          "f",
+          "[\"created_by\"]",
+          "\"public\".\"account\"",
+          "[\"person_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.account.account_updated_by_fkey",
+    "label": "Add foreign key \"account_updated_by_fkey\" on \"account\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "account_updated_by_fkey",
+        "table": "account"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"account_updated_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "account_updated_by_fkey",
+          "public",
+          "\"public\".\"account\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"account_updated_by_fkey\" on \"account\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"account_updated_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_updated_by_fkey\"\nFOREIGN KEY (\"updated_by\")\nREFERENCES \"public\".\"account\" (\"person_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"account_updated_by_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "account_updated_by_fkey",
+          "public",
+          "\"public\".\"account\"",
+          "f",
+          "[\"updated_by\"]",
+          "\"public\".\"account\"",
+          "[\"person_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.administrator.administrator_account_id_fkey",
+    "label": "Add foreign key \"administrator_account_id_fkey\" on \"administrator\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "administrator_account_id_fkey",
+        "table": "administrator"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"administrator_account_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "administrator_account_id_fkey",
+          "public",
+          "\"public\".\"administrator\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"administrator_account_id_fkey\" on \"administrator\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"administrator_account_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"administrator\"\nADD CONSTRAINT \"administrator_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"account\" (\"person_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"administrator_account_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "administrator_account_id_fkey",
+          "public",
+          "\"public\".\"administrator\"",
+          "f",
+          "[\"account_id\"]",
+          "\"public\".\"account\"",
+          "[\"person_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.login_identity.login_identity_account_id_fkey",
+    "label": "Add foreign key \"login_identity_account_id_fkey\" on \"login_identity\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "login_identity_account_id_fkey",
+        "table": "login_identity"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"login_identity_account_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "login_identity_account_id_fkey",
+          "public",
+          "\"public\".\"login_identity\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"login_identity_account_id_fkey\" on \"login_identity\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"login_identity_account_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"login_identity\"\nADD CONSTRAINT \"login_identity_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"account\" (\"person_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"login_identity_account_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "login_identity_account_id_fkey",
+          "public",
+          "\"public\".\"login_identity\"",
+          "f",
+          "[\"account_id\"]",
+          "\"public\".\"account\"",
+          "[\"person_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.person.person_created_by_fkey",
+    "label": "Add foreign key \"person_created_by_fkey\" on \"person\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "person_created_by_fkey",
+        "table": "person"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"person_created_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_created_by_fkey",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"person_created_by_fkey\" on \"person\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"person_created_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"person\"\nADD CONSTRAINT \"person_created_by_fkey\"\nFOREIGN KEY (\"created_by\")\nREFERENCES \"public\".\"account\" (\"person_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"person_created_by_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "person_created_by_fkey",
+          "public",
+          "\"public\".\"person\"",
+          "f",
+          "[\"created_by\"]",
+          "\"public\".\"account\"",
+          "[\"person_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.person.person_updated_by_fkey",
+    "label": "Add foreign key \"person_updated_by_fkey\" on \"person\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "person_updated_by_fkey",
+        "table": "person"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"person_updated_by_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_updated_by_fkey",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"person_updated_by_fkey\" on \"person\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"person_updated_by_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"person\"\nADD CONSTRAINT \"person_updated_by_fkey\"\nFOREIGN KEY (\"updated_by\")\nREFERENCES \"public\".\"account\" (\"person_id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"person_updated_by_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "person_updated_by_fkey",
+          "public",
+          "\"public\".\"person\"",
+          "f",
+          "[\"updated_by\"]",
+          "\"public\".\"account\"",
+          "[\"person_id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  }
+]

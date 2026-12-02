@@ -1,0 +1,276 @@
+import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
+import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject} from './http-authorization.js'
+import {AccessService,AccessError,OPERATIONS,ADMIN_CAPABILITIES} from '../access/access.service.js'
+import {AccountService} from '../account/account.service.js'
+import {PersonService} from '../person/person.service.js'
+import {OrganizationService} from '../organization/organization.service.js'
+import {AffiliationService} from '../affiliation/affiliation.service.js'
+import {DatabaseService} from '../prisma/database.module.js'
+import {OidcRegistry} from '../oidc/registry.service.js'
+import {OidcStorage} from '../oidc/storage.js'
+import {ExternalLoginService} from '../oidc/external.service.js'
+import {parseId} from '../common/id.js'
+
+@Controller('v1/admin')
+export class AdminController{
+  constructor(private readonly auth:HttpAuthorization,private readonly access:AccessService,private readonly persons:PersonService,private readonly org:OrganizationService,private readonly affiliation:AffiliationService,private readonly accounts:AccountService,private readonly db:DatabaseService,private readonly registry:OidcRegistry,private readonly storage:OidcStorage,private readonly external:ExternalLoginService){}
+  @Get('me')
+  async me(@Headers('authorization') h:string){const c=await this.auth.adminIdentity(h);return {...c.admin,operations:OPERATIONS,availableCapabilities:ADMIN_CAPABILITIES}}
+  @Get('organizations')
+  async organizations(@Headers('authorization') h:string){
+    const {admin}=await this.auth.adminIdentity(h),rows=await this.org.list()
+    if(admin.kind==='super')return rows
+    if(!Array.isArray(admin.capabilities)||!admin.capabilities.includes('organization.read'))throw new AccessError('FORBIDDEN')
+    const allowed=new Set<string>()
+    for(const root of admin.organizationIds)for(const id of await this.org.descendantIds(parseId(root)))allowed.add(id)
+    return rows.filter(r=>allowed.has(r.id)).map(r=>({...r,parentId:r.parentId&&allowed.has(r.parentId)?r.parentId:null}))
+  }
+  @Post('organizations')
+  async createOrg(@Headers('authorization') h:string,@Body() input:unknown){
+    const body=only(input,['parentId','name']),parentId=parseId(body.parentId)
+    const c=await this.auth.admin(h,'organization.write',{organizationId:parentId})
+    return this.org.create(c.source,parentId,body.name as string)
+  }
+  @Patch('organizations/:id')
+  async updateOrg(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const body=only(input,['name','parentId']),organizationId=parseId(id)
+    const c=await this.auth.admin(h,'organization.write',{organizationId})
+    const parentId=body.parentId===undefined?undefined:body.parentId===null?null:parseId(body.parentId)
+    if(parentId!==undefined&&parentId!==null)await this.auth.admin(h,'organization.write',{organizationId:parentId})
+    // Reparenting changes inherited scopes. Only super administrators may move nodes.
+    if(parentId!==undefined)await this.auth.admin(h)
+    return this.org.update(c.source,organizationId,{name:body.name as string|undefined,parentId})
+  }
+  @Delete('organizations/:id')
+  async removeOrg(@Headers('authorization') h:string,@Param('id') id:string){const c=await this.auth.admin(h);await this.org.remove(c.source,parseId(id));return {ok:true}}
+  @Get('persons')
+  async listPersons(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
+    const {admin,principal}=await this.auth.adminIdentity(h),page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100)
+    if(admin.kind==='super')return {items:await this.persons.list(page,size)}
+    if(!Array.isArray(admin.capabilities)||!admin.capabilities.includes('person.read'))throw new AccessError('FORBIDDEN')
+    const accountId=principal.accountId
+    const rows=await this.db.client.query(this.db.client.raw.sql`
+      WITH RECURSIVE scope(id) AS (SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
+        UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id)
+      SELECT p.id::text AS id FROM public.person p WHERE EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=p.id)
+      ORDER BY p.id LIMIT ${size} OFFSET ${(page-1)*size}
+    `.returnsRow({id:'pg/text@1'}).build())
+    return {items:await Promise.all(rows.map(r=>this.persons.get(parseId(r.id))))}
+  }
+  @Post('persons')
+  async createPerson(@Headers('authorization') h:string,@Body() body:unknown){const c=await this.auth.admin(h);return this.persons.createOrMatch(c.source,body)}
+  @Get('persons/:id')
+  async person(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'person.read',{personId});return this.persons.get(personId)}
+  @Patch('persons/:id')
+  async updatePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){const personId=parseId(id),c=await this.auth.admin(h,'person.write',{personId});return this.persons.update(c.source,personId,body)}
+  @Put('persons/:id/status')
+  async personStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),personId=parseId(id),body=only(input,['status'])
+    const account=await this.accounts.forPerson(personId)
+    if(body.status==='disabled'&&account&&(await this.access.administrator(parseId(account.personId)))?.kind==='super')throw new AccessError('SUPER_ADMIN_PROTECTED')
+    await this.persons.setStatus(c.source,personId,body.status as 'active'|'disabled')
+    if(body.status==='disabled'&&account)await this.storage.revoke(c.source,parseId(account.personId))
+    return {ok:true}
+  }
+  @Get('persons/:id/organizations')
+  async memberships(@Headers('authorization') h:string,@Param('id') id:string){
+    const personId=parseId(id)
+    const c=await this.auth.admin(h,'person.read',{personId})
+    const all=await this.org.memberships(personId)
+    if((await this.access.administrator(c.principal.accountId))?.kind==='super')return all
+    const results:string[]=[]
+    for(const organizationId of all)try{await this.access.requireAdministrator(c.principal.accountId,'organization.read',{organizationId:parseId(organizationId)});results.push(organizationId)}catch{/* Outside assigned scope */}
+    return results
+  }
+  @Put('persons/:id/organizations/:org')
+  async bind(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string){
+    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'membership.write',{personId,organizationId})
+    await this.org.bind(c.source,personId,organizationId);return {ok:true}
+  }
+  @Delete('persons/:id/organizations/:org')
+  async unbind(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string){
+    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'membership.write',{personId,organizationId})
+    await this.org.unbind(c.source,personId,organizationId);return {ok:true}
+  }
+  @Get('person-fields')
+  async fields(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.persons.listFields()}
+  @Post('person-fields')
+  async createField(@Headers('authorization') h:string,@Body() input:Parameters<PersonService['createField']>[1]){
+    const c=await this.auth.admin(h)
+    only(input,['code','name','type','required','uniqueEnabled','enabled','options','sort'])
+    return this.persons.createField(c.source,input)
+  }
+  @Patch('person-fields/:id')
+  async updateField(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<PersonService['updateField']>[2]){
+    const c=await this.auth.admin(h);return this.persons.updateField(c.source,parseId(id),input)
+  }
+  @Get('identity-types')
+  async identityTypes(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.affiliation.listIdentityTypes(true)}
+  @Post('identity-types')
+  async createIdentityType(@Headers('authorization') h:string,@Body() input:Parameters<AffiliationService['createIdentityType']>[1]){
+    const c=await this.auth.admin(h);only(input,['code','name','enabled']);return this.affiliation.createIdentityType(c.source,input)
+  }
+  @Patch('identity-types/:id')
+  async updateIdentityType(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AffiliationService['updateIdentityType']>[2]){
+    const c=await this.auth.admin(h);return this.affiliation.updateIdentityType(c.source,parseId(id),input)
+  }
+  @Get('persons/:id/identities')
+  async identities(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id),c=await this.auth.admin(h,'person.read',{personId});const rows=await this.affiliation.identities(personId,true)
+    if((await this.access.administrator(c.principal.accountId))?.kind==='super')return rows
+    const visible=[]
+    for(const row of rows)try{await this.access.requireAdministrator(c.principal.accountId,'organization.read',{organizationId:parseId(row.organizationId)});visible.push(row)}catch{/* Outside scope */}
+    return visible}
+  @Put('persons/:id/identities/:type/:org')
+  async addIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){
+    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'identity.write',{personId,organizationId});await this.affiliation.addIdentity(c.source,personId,parseId(type),organizationId);return {ok:true}
+  }
+  @Delete('persons/:id/identities/:type/:org')
+  async removeIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){
+    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'identity.write',{personId,organizationId});await this.affiliation.removeIdentity(c.source,personId,parseId(type),organizationId);return {ok:true}
+  }
+  @Get('relation-types')
+  async relationTypes(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.affiliation.listRelationTypes(true)}
+  @Post('relation-types')
+  async createRelationType(@Headers('authorization') h:string,@Body() input:Parameters<AffiliationService['createRelationType']>[1]){
+    const c=await this.auth.admin(h);only(input,['code','forwardName','reverseName','enabled']);return this.affiliation.createRelationType(c.source,input)
+  }
+  @Patch('relation-types/:id')
+  async updateRelationType(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AffiliationService['updateRelationType']>[2]){
+    const c=await this.auth.admin(h);return this.affiliation.updateRelationType(c.source,parseId(id),input)
+  }
+  @Get('persons/:id/relations')
+  async relations(@Headers('authorization') h:string,@Param('id') id:string,@Query() q:Record<string,unknown>){
+    const personId=parseId(id),c=await this.auth.admin(h,'person.read',{personId})
+    const filter=relationFilter(q),admin=await this.access.administrator(c.principal.accountId)
+    if(!admin)throw new AccessError('FORBIDDEN')
+    if(admin.kind!=='super'&&filter.organizationId!==undefined)await this.access.requireAdministrator(c.principal.accountId,'organization.read',{organizationId:filter.organizationId})
+    return this.affiliation.relations(personId,{...filter,includeDisabled:true,...(admin.kind==='normal'?{administratorAccountId:c.principal.accountId}:{})})
+  }
+  @Post('persons/:id/relations')
+  async addRelation(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const personId=parseId(id),body=only(input,['relationTypeId','relatedPersonId','direction']),relatedPersonId=parseId(body.relatedPersonId)
+    const c=await this.auth.admin(h,'relation.write',{personId});await this.auth.admin(h,'relation.write',{personId:relatedPersonId})
+    return this.affiliation.addRelation(c.source,personId,{relationTypeId:parseId(body.relationTypeId),relatedPersonId,direction:body.direction as 'in'|'out'})
+  }
+  @Delete('persons/:id/relations/:rel')
+  async removeRelation(@Headers('authorization') h:string,@Param('id') id:string,@Param('rel') rel:string){
+    const personId=parseId(id),relationId=parseId(rel),c=await this.auth.admin(h,'relation.write',{personId})
+    const row=await this.db.client.orm.public.PersonRelation.where({id:relationId}).first()
+    if(!row||(row.fromPersonId!==personId&&row.toPersonId!==personId))throw new AccessError('NOT_FOUND')
+    await this.auth.admin(h,'relation.write',{personId:row.fromPersonId===personId?row.toPersonId:row.fromPersonId})
+    await this.affiliation.removeRelation(c.source,personId,relationId);return {ok:true}
+  }
+  @Get('accounts')
+  async accountsList(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){await this.auth.admin(h);return this.accounts.list(pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100))}
+  @Get('persons/:id/account')
+  async personAccount(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'account.read',{personId});return this.accounts.forPerson(personId)}
+  @Post('persons/:id/account')
+  async createAccount(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['username','password'])
+    return this.accounts.create(c.source,parseId(id),{username:body.username as string,password:body.password as string})
+  }
+  @Put('accounts/:id/status')
+  async accountStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),accountId=parseId(id),body=only(input,['status'])
+    await this.accounts.setStatus(c.source,accountId,body.status as 'active'|'disabled')
+    if(body.status==='disabled')await this.storage.revoke(c.source,accountId)
+    return {ok:true}
+  }
+  @Put('accounts/:id/password')
+  async password(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),accountId=parseId(id),body=only(input,['username','password'])
+    await this.accounts.setPassword(c.source,accountId,body.username as string,body.password as string)
+    await this.storage.revoke(c.source,accountId)
+    return {ok:true}
+  }
+  @Get('accounts/:id/identities')
+  async logins(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.admin(h);return this.accounts.identities(parseId(id))}
+  @Delete('accounts/:id/identities/:login')
+  async unbindLogin(@Headers('authorization') h:string,@Param('id') id:string,@Param('login') login:string){
+    const c=await this.auth.admin(h),accountId=parseId(id)
+    await this.accounts.unbind(c.source,accountId,parseId(login));await this.storage.revoke(c.source,accountId);return {ok:true}
+  }
+  @Get('accounts/:id/sessions')
+  async sessions(@Headers('authorization') h:string,@Param('id') id:string){
+    await this.auth.adminIdentity(h)
+    const accountId=parseId(id),account=await this.accounts.get(accountId)
+    await this.auth.admin(h,'account.read',{personId:parseId(account.personId)})
+    return this.storage.sessions(accountId)
+  }
+  @Post('accounts/:id/sessions/revoke')
+  async revoke(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    await this.auth.adminIdentity(h)
+    const accountId=parseId(id),account=await this.accounts.get(accountId),c=await this.auth.admin(h,'session.revoke',{personId:parseId(account.personId)})
+    const body=only(input,['sessionId'])
+    return {revoked:await this.storage.revoke(c.source,accountId,body.sessionId as string|undefined)}
+  }
+  @Get('applications')
+  async apps(@Headers('authorization') h:string){await this.auth.admin(h);return this.access.listApps()}
+  @Post('applications')
+  async createApp(@Headers('authorization') h:string,@Body() input:Parameters<AccessService['createApp']>[1]){
+    const c=await this.auth.admin(h);only(input,['name','url','registrationPolicy','accessPolicy','returnIdentities']);return this.access.createApp(c.source,input)
+  }
+  @Get('applications/:id')
+  async app(@Headers('authorization') h:string,@Param('id') id:string){
+    await this.auth.admin(h)
+    const appId=parseId(id)
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),grants:await this.access.grants(appId)}
+  }
+  @Patch('applications/:id')
+  async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
+    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
+  }
+  @Put('applications/:id/oidc')
+  async configureOidc(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<OidcRegistry['configure']>[2]){
+    const c=await this.auth.admin(h);only(input,['mode','redirectUris']);return this.registry.configure(c.source,parseId(id),input)
+  }
+  @Get('auth-providers')
+  async authProviders(@Headers('authorization') h:string){await this.auth.admin(h);return this.external.catalog()}
+  @Post('auth-providers')
+  async createAuthProvider(@Headers('authorization') h:string,@Body() input:Parameters<ExternalLoginService['create']>[1]){
+    const c=await this.auth.admin(h);only(input,['name','kind','appId','agentId','secret']);return this.external.create(c.source,input)
+  }
+  @Patch('auth-providers/:id')
+  async updateAuthProvider(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret'])
+    await this.external.update(c.source,parseId(id),body);return {ok:true}
+  }
+  @Delete('auth-providers/:id')
+  async removeAuthProvider(@Headers('authorization') h:string,@Param('id') id:string){
+    const c=await this.auth.admin(h);await this.external.remove(c.source,parseId(id));return {ok:true}
+  }
+  @Put('applications/:id/auth-providers/:provider')
+  async associateAuthProvider(@Headers('authorization') h:string,@Param('id') id:string,@Param('provider') provider:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['allowed'])
+    await this.external.associate(c.source,parseId(id),parseId(provider),body.allowed as boolean);return {ok:true}
+  }
+  @Put('applications/:id/organization-grants/:org')
+  async orgGrant(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['allowed'])
+    await this.access.setOrgGrant(c.source,parseId(id),parseId(org),body.allowed as boolean);return {ok:true}
+  }
+  @Put('applications/:id/person-grants/:person')
+  async personGrant(@Headers('authorization') h:string,@Param('id') id:string,@Param('person') person:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['decision'])
+    await this.access.setPersonGrant(c.source,parseId(id),parseId(person),body.decision as 'allow'|'deny'|'default');return {ok:true}
+  }
+  @Put('applications/:id/api-grants')
+  async apiGrants(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['operations']);await this.access.setApiGrants(c.source,parseId(id),body.operations as string[]);return {ok:true}
+  }
+  @Put('applications/:id/field-grants')
+  async fieldGrants(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['fields'])
+    if(!Array.isArray(body.fields))throw new AccessError('INVALID_REQUEST')
+    await this.access.setFieldGrants(c.source,parseId(id),body.fields.map(x=>{const g=only(x,['fieldId','canRead','canWrite']);return {fieldId:parseId(g.fieldId),canRead:g.canRead as boolean,canWrite:g.canWrite as boolean}}));return {ok:true}
+  }
+  @Get('administrators')
+  async admins(@Headers('authorization') h:string){await this.auth.admin(h);return this.access.listAdministrators()}
+  @Put('administrators/:id')
+  async setAdmin(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['kind','enabled','capabilities','organizationIds'])
+    await this.access.setAdministrator(c.source,parseId(id),{kind:body.kind as 'super'|'normal',enabled:body.enabled as boolean,capabilities:body.capabilities as string[],organizationIds:ids(body.organizationIds)});return {ok:true}
+  }
+  @Get('audit-logs')
+  async logs(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){await this.auth.admin(h);return this.access.auditLogs(pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100))}
+}

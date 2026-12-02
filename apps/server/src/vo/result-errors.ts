@@ -1,0 +1,72 @@
+/** Business codes are original HTTP error statuses; specific reasons remain in msg. */
+export const RESULT_ERRORS={
+  RATE_LIMITED:{code:429,msg:"请求过于频繁，请稍后重试。"},
+  UNAUTHENTICATED:{code:401,msg:"登录已失效，请重新登录。"},
+  FORBIDDEN:{code:403,msg:"没有执行此操作的权限。"},
+  INVALID_REQUEST:{code:400,msg:"提交内容不符合要求。"},
+  INVALID_NAME:{code:400,msg:"请输入有效名称。"},
+  INVALID_APP_URL:{code:400,msg:"请输入合法的 HTTP 或 HTTPS 应用地址。"},
+  INVALID_CODE:{code:400,msg:"编码格式不正确。"},
+  INVALID_CONFIG:{code:400,msg:"配置不合法。"},
+  INVALID_POLICY:{code:400,msg:"策略不合法。"},
+  INVALID_USERNAME:{code:400,msg:"用户名须为 3–64 位字母、数字或 _ . -。"},
+  INVALID_PASSWORD:{code:400,msg:"密码至少 12 个字符。"},
+  INVALID_CREDENTIALS:{code:401,msg:"用户名或密码错误。"},
+  INVALID_IDENTITY:{code:400,msg:"登录身份不合法。"},
+  INVALID_REDIRECT_URI:{code:400,msg:"回调地址须为 HTTPS 或本地回环地址。"},
+  INVALID_CLIENT_MODE:{code:400,msg:"客户端类型不合法。"},
+  INVALID_OPERATION:{code:400,msg:"接口操作不合法。"},
+  INVALID_FIELD_RULE:{code:400,msg:"字段规则不合法。"},
+  INVALID_FIELD_OPTIONS:{code:400,msg:"选项格式不合法。"},
+  INVALID_FIELD_CODE:{code:400,msg:"字段编码不合法。"},
+  FIELD_NOT_AVAILABLE:{code:422,msg:"字段不存在或未启用。"},
+  FIELD_VALIDATION_FAILED:{code:422,msg:"字段值或必填规则校验失败。"},
+  PASSWORD_PAIR_REQUIRED:{code:400,msg:"用户名与密码必须同时提供。"},
+  LOGIN_REQUIRED:{code:400,msg:"需要登录凭证。"},
+  NOT_FOUND:{code:404,msg:"记录不存在或已删除。"},
+  PERSON_UNAVAILABLE:{code:409,msg:"人员状态不可用。"},
+  ROOT_EXISTS:{code:409,msg:"根组织已存在。"},
+  ROOT_REQUIRED:{code:400,msg:"请先创建根组织。"},
+  ROOT_PROTECTED:{code:409,msg:"根组织不能删除或移动。"},
+  ORGANIZATION_CYCLE:{code:409,msg:"不能移动到自身或后代节点。"},
+  REFERENCE_CONFLICT:{code:409,msg:"记录仍被引用，不能删除。"},
+  IDENTITY_MEMBERSHIP_UNCONFIRMED:{code:409,msg:"该归属仍存在身份记录，请先处理身份。"},
+  TREE_INCONSISTENT:{code:503,msg:"组织树状态异常。"},
+  TYPE_CODE_EXISTS:{code:409,msg:"类型编码已存在。"},
+  TYPE_DISABLED:{code:409,msg:"类型已停用。"},
+  SELF_RELATION:{code:400,msg:"不能与本人建立该关系。"},
+  FIELD_CODE_EXISTS:{code:409,msg:"字段编码已存在。"},
+  FIELD_RULE_CONFLICT:{code:409,msg:"现有人员资料不满足新规则，请先处理历史数据。"},
+  PERSON_MATCH_CONFLICT:{code:409,msg:"多个唯一字段匹配到不同人员，不能自动合并。"},
+  PERSON_UNIQUE_CONFLICT:{code:409,msg:"该字段值已被另一位人员使用。"},
+  FIELD_RULES_NOT_INITIALIZED:{code:503,msg:"请先完成系统初始化。"},
+  UNIQUE_KEY_MISMATCH:{code:503,msg:"唯一性登记配置异常。"},
+  ACCOUNT_EXISTS:{code:409,msg:"该人员已有账号。"},
+  USERNAME_EXISTS:{code:409,msg:"用户名已被使用。"},
+  IDENTITY_BOUND:{code:409,msg:"该登录身份已绑定其他账号。"},
+  LAST_LOGIN_REQUIRED:{code:409,msg:"至少保留一种登录方式。"},
+  SUPER_ADMIN_PROTECTED:{code:409,msg:"超级管理员不可通过此操作停用或降级。"},
+  CODE_EXISTS:{code:409,msg:"编码已存在。"},
+  REGISTRATION_CLOSED:{code:403,msg:"应用已关闭注册。"},
+  REGISTRATION_EXISTING_PERSON:{code:409,msg:"已有人员档案，请通过可信身份绑定流程开通账号。"},
+  PROVIDER_CHANNEL_CONFLICT:{code:409,msg:"该应用已关联同渠道提供方，请先解除原关联。"},
+  EXTERNAL_PROVIDER_UNAVAILABLE:{code:400,msg:"第三方登录尚未配置。"},
+  EXTERNAL_CREDENTIAL_INVALID:{code:400,msg:"第三方登录凭证无效。"},
+  EXTERNAL_HTTPS_REQUIRED:{code:400,msg:"第三方授权回调必须使用 HTTPS。"},
+  INTERNAL_ERROR:{code:500,msg:"服务器暂时无法完成请求。"},
+  HTTP_ERROR:{code:500,msg:"HTTP 请求失败。"},
+  PAYLOAD_TOO_LARGE:{code:413,msg:"请求内容过大。"},
+  UNSUPPORTED_MEDIA_TYPE:{code:415,msg:"请求内容类型不受支持。"},
+  METHOD_NOT_ALLOWED:{code:405,msg:"请求方法不受支持。"},
+  SERVICE_UNAVAILABLE:{code:503,msg:"服务暂不可用。"},
+} as const
+export type ResultErrorName=keyof typeof RESULT_ERRORS
+export function resultError(name:string){
+  return Object.hasOwn(RESULT_ERRORS,name)?RESULT_ERRORS[name as ResultErrorName]:RESULT_ERRORS.INTERNAL_ERROR
+}
+
+export function resultHttpError(status:number){
+  const names:Record<number,ResultErrorName>={400:'INVALID_REQUEST',401:'UNAUTHENTICATED',403:'FORBIDDEN',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',409:'REFERENCE_CONFLICT',413:'PAYLOAD_TOO_LARGE',415:'UNSUPPORTED_MEDIA_TYPE',422:'FIELD_VALIDATION_FAILED',429:'RATE_LIMITED',500:'INTERNAL_ERROR',503:'SERVICE_UNAVAILABLE'}
+  const safeStatus=Number.isInteger(status)&&status>=400&&status<=599?status:500
+  return {code:safeStatus,msg:names[safeStatus]?RESULT_ERRORS[names[safeStatus]!].msg:safeStatus>=500?RESULT_ERRORS.INTERNAL_ERROR.msg:RESULT_ERRORS.HTTP_ERROR.msg}
+}

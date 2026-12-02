@@ -1,0 +1,21 @@
+# Same Linux host as the host-networked application container.
+{
+  email {$AUTHSYS_EMAIL}
+}
+{$AUTHSYS_DOMAIN} {
+  encode gzip zstd
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "same-origin"
+  }
+  @notSilentCallback not path /callback
+  header @notSilentCallback X-Frame-Options "DENY"
+  @silentCallback path /callback
+  header @silentCallback X-Frame-Options "SAMEORIGIN"
+  reverse_proxy 127.0.0.1:3100 {
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Forwarded-Proto https
+    header_up X-Forwarded-Host {host}
+  }
+}

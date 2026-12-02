@@ -1,0 +1,71 @@
+import { Injectable } from '@nestjs/common'
+import { randomBytes } from 'node:crypto'
+import type { ClientMetadata } from 'oidc-provider'
+import { DatabaseService } from '../prisma/database.module.js'
+import { AuditService } from '../common/audit.service.js'
+import type { OperationSource } from '../common/operation-source.js'
+import { serializeId,parseId } from '../common/id.js'
+import { lockAccess } from '../access/lock.js'
+import { ProtocolSecrets } from './secrets.js'
+import { MINI_GRANT,WECOM_WORKBENCH_GRANT } from './mini-grant.js'
+import { AccessError } from '../access/access.service.js'
+export const ADMIN_CLIENT='authsys-admin'
+function redirectUris(input:string[]){
+  if(!Array.isArray(input)||input.length>20||new Set(input).size!==input.length)throw new AccessError('INVALID_REDIRECT_URI')
+  return input.map(raw=>{
+    let u:URL
+    try{u=new URL(raw)}catch{throw new AccessError('INVALID_REDIRECT_URI')}
+    if(typeof raw!=='string'||raw.length>2048||u.username||u.password||u.hash||raw.includes('*')||!(u.protocol==='https:'||(u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname))))throw new AccessError('INVALID_REDIRECT_URI')
+    return raw
+  })
+}
+@Injectable()
+export class OidcRegistry {
+  private readonly secrets=new ProtocolSecrets()
+  constructor(private readonly db:DatabaseService,private readonly audit:AuditService){}
+  async configure(source:OperationSource,appId:bigint,input:{mode:'public'|'confidential';redirectUris:string[]}){
+    serializeId(appId)
+    const redirects=redirectUris(input.redirectUris)
+    if(!['public','confidential'].includes(input.mode))throw new AccessError('INVALID_CLIENT_MODE')
+    const secret=input.mode==='confidential'?randomBytes(32).toString('base64url'):null
+    await this.audit.mutate(source,{action:'application.oidc.configure',resourceType:'application',resourceId:appId},async tx=>{
+      await lockAccess(tx)
+      if(!await tx.orm.public.Application.where({id:appId}).first())throw new AccessError('NOT_FOUND')
+      const config={mode:input.mode,redirectUris:redirects,secretCipher:secret?this.secrets.seal(secret,'client:'+appId):null,updatedAt:new Date()}
+      if(await tx.orm.public.OidcClientConfig.where({appId}).first())await tx.orm.public.OidcClientConfig.where({appId}).update(config)
+      else await tx.orm.public.OidcClientConfig.create({appId,...config})
+      // Configuration/credential rotation invalidates existing artifacts for this client.
+      await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE client_id=${String(appId)}`.affectedCount().build())
+    })
+    return {clientId:String(appId),mode:input.mode,redirectUris:redirects,clientSecret:secret}
+  }
+  async get(appId:bigint){
+    const row=await this.db.client.orm.public.OidcClientConfig.where({appId}).first()
+    return row?{clientId:String(appId),mode:row.mode,redirectUris:row.redirectUris,hasSecret:!!row.secretCipher}:null
+  }
+  async find(id:string):Promise<ClientMetadata|undefined>{
+    let appId:bigint
+    try{appId=parseId(id)}catch{return undefined}
+    const app=await this.db.client.orm.public.Application.where({id:appId}).first()
+    if(app?.status!=='active')return undefined
+    const row=await this.db.client.orm.public.OidcClientConfig.where({appId}).first()
+    if(!row)return undefined
+    const redirect_uris=redirectUris(row.redirectUris as string[])
+    const confidential=row.mode==='confidential'
+    if(confidential&&!row.secretCipher)return undefined
+    const providers=[]
+    for(const link of await this.db.client.orm.public.ApplicationAuthProvider.where({appId}).all()){
+      const provider=await this.db.client.orm.public.AuthProvider.where({id:link.providerId}).first()
+      if(provider?.enabled)providers.push(provider)
+    }
+    const mini=!confidential&&providers.some(p=>p.kind==='wechat_mini')
+    const workbench=confidential&&providers.some(p=>p.kind==='wecom_web')
+    if(!confidential&&!redirect_uris.length&&!mini)return undefined
+    return {client_id:id,client_name:app.name,redirect_uris,
+      grant_types:[...(redirect_uris.length?['authorization_code' as const]:[]),...(confidential?['client_credentials' as const]:[]),...(mini?[MINI_GRANT]:[]),...(workbench?[WECOM_WORKBENCH_GRANT]:[])] as ClientMetadata['grant_types'],
+      response_types:redirect_uris.length?['code']:[],
+      token_endpoint_auth_method:confidential?'client_secret_basic':'none',
+      ...(confidential?{client_secret:this.secrets.open<string>(row.secretCipher!,'client:'+id)}:{}),
+      application_type:'web',scope:'openid profile'}
+  }
+}

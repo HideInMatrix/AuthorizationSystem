@@ -1,0 +1,15 @@
+.git
+.github
+**/node_modules
+**/dist
+**/tests
+tests
+**/.env
+**/.env.*
+**/.npmrc
+**/*.tsbuildinfo
+**/.DS_Store
+**/.faber
+**/.prisma-probe-*
+docs
+deploy

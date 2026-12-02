@@ -1,0 +1,365 @@
+// use prisma-8
+
+model Person {
+  id BigInt @id
+  name String?
+  mobile String?
+  idCard String? @map("id_card")
+  status String
+  extraFields Json(storage: jsonb) @map("extra_fields")
+  createdAppId BigInt? @map("created_app_id")
+  createdBy BigInt? @map("created_by")
+  updatedAppId BigInt? @map("updated_app_id")
+  updatedBy BigInt? @map("updated_by")
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  createdApp Application? @relation("PersonCreatedApp", fields: [createdAppId], references: [id], onDelete: Restrict)
+  updatedApp Application? @relation("PersonUpdatedApp", fields: [updatedAppId], references: [id], onDelete: Restrict)
+  creator Account? @relation("PersonCreator", fields: [createdBy], references: [personId], onDelete: Restrict)
+  updater Account? @relation("PersonUpdater", fields: [updatedBy], references: [personId], onDelete: Restrict)
+  account Account? @relation("PersonAccount")
+  uniqueValues PersonUniqueValue[]
+  organizations PersonOrganization[]
+  identities PersonIdentity[]
+  outgoing PersonRelation[] @relation("RelationFrom")
+  incoming PersonRelation[] @relation("RelationTo")
+  grants ApplicationPersonGrant[]
+  @@check(expression: sql`status IN ('active', 'disabled')`, name: "person_status")
+  @@map("person")
+}
+
+model PersonField {
+  id BigInt @id
+  code String @unique
+  name String
+  type String
+  required Boolean
+  uniqueEnabled Boolean @map("unique_enabled")
+  enabled Boolean
+  options Json(storage: jsonb)?
+  sort Int
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  uniqueValues PersonUniqueValue[]
+  grants ApplicationFieldGrant[]
+  @@map("person_field")
+}
+
+model PersonUniqueValue {
+  fieldId BigInt @map("field_id")
+  valueKey String @map("value_key")
+  personId BigInt @map("person_id")
+  field PersonField @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  @@id([fieldId, valueKey])
+  @@unique([fieldId, personId])
+  @@index([personId])
+  @@map("person_unique_value")
+}
+
+model Organization {
+  id BigInt @id
+  parentId BigInt? @map("parent_id")
+  name String
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  parent Organization? @relation("OrgTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Organization[] @relation("OrgTree")
+  members PersonOrganization[]
+  identities PersonIdentity[]
+  appGrants ApplicationOrgGrant[]
+  adminScopes AdministratorOrg[]
+  @@index([parentId])
+  @@index(expression: sql`(parent_id IS NULL)`, where: sql`parent_id IS NULL`, unique: true, name: "organization_single_root")
+  @@check(expression: sql`parent_id IS NULL OR parent_id <> id`, name: "organization_not_self")
+  @@map("organization")
+}
+
+model PersonOrganization {
+  personId BigInt @map("person_id")
+  organizationId BigInt @map("organization_id")
+  createdAt DateTime @map("created_at")
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  @@id([personId, organizationId])
+  @@index([organizationId, personId])
+  @@map("person_organization")
+}
+
+model IdentityType {
+  id BigInt @id
+  code String @unique
+  name String
+  enabled Boolean
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  identities PersonIdentity[]
+  @@map("identity_type")
+}
+
+model PersonIdentity {
+  personId BigInt @map("person_id")
+  identityTypeId BigInt @map("identity_type_id")
+  organizationId BigInt @map("organization_id")
+  createdAt DateTime @map("created_at")
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  identityType IdentityType @relation(fields: [identityTypeId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  @@id([personId, identityTypeId, organizationId])
+  @@index([organizationId, identityTypeId, personId], name: "person_identity_org_type_person_idx")
+  @@map("person_identity")
+}
+
+model RelationType {
+  id BigInt @id
+  code String @unique
+  forwardName String @map("forward_name")
+  reverseName String @map("reverse_name")
+  enabled Boolean
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  relations PersonRelation[]
+  @@map("relation_type")
+}
+
+model PersonRelation {
+  id BigInt @id
+  relationTypeId BigInt @map("relation_type_id")
+  fromPersonId BigInt @map("from_person_id")
+  toPersonId BigInt @map("to_person_id")
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  relationType RelationType @relation(fields: [relationTypeId], references: [id], onDelete: Restrict)
+  fromPerson Person @relation("RelationFrom", fields: [fromPersonId], references: [id], onDelete: Restrict)
+  toPerson Person @relation("RelationTo", fields: [toPersonId], references: [id], onDelete: Restrict)
+  @@unique([relationTypeId, fromPersonId, toPersonId])
+  @@index([fromPersonId, relationTypeId])
+  @@index([toPersonId, relationTypeId])
+  @@check(expression: sql`from_person_id <> to_person_id`, name: "person_relation_not_self")
+  @@map("person_relation")
+}
+
+model Account {
+  personId BigInt @id @map("person_id")
+  username String? @unique
+  passwordHash String? @map("password_hash")
+  status String
+  createdAppId BigInt? @map("created_app_id")
+  createdBy BigInt? @map("created_by")
+  updatedAppId BigInt? @map("updated_app_id")
+  updatedBy BigInt? @map("updated_by")
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  person Person @relation("PersonAccount", fields: [personId], references: [id], onDelete: Restrict)
+  createdApp Application? @relation("AccountCreatedApp", fields: [createdAppId], references: [id], onDelete: Restrict)
+  updatedApp Application? @relation("AccountUpdatedApp", fields: [updatedAppId], references: [id], onDelete: Restrict)
+  creator Account? @relation("AccountCreator", fields: [createdBy], references: [personId], onDelete: Restrict)
+  updater Account? @relation("AccountUpdater", fields: [updatedBy], references: [personId], onDelete: Restrict)
+  createdAccounts Account[] @relation("AccountCreator")
+  updatedAccounts Account[] @relation("AccountUpdater")
+  createdPersons Person[] @relation("PersonCreator")
+  updatedPersons Person[] @relation("PersonUpdater")
+  loginIdentities LoginIdentity[]
+  administrator Administrator?
+  @@check(expression: sql`status IN ('active', 'disabled')`, name: "account_status")
+  @@map("account")
+}
+
+model LoginIdentity {
+  id BigInt @id
+  accountId BigInt @map("account_id")
+  provider String
+  namespace String
+  subject String
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  account Account @relation(fields: [accountId], references: [personId], onDelete: Restrict)
+  @@unique([provider, namespace, subject])
+  @@index([accountId])
+  @@map("login_identity")
+}
+
+model Application {
+  id BigInt @id
+  name String
+  url String?
+  status String
+  registrationPolicy String @map("registration_policy")
+  accessPolicy String @map("access_policy")
+  authConfig Json(storage: jsonb) @map("auth_config")
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  createdPersons Person[] @relation("PersonCreatedApp")
+  updatedPersons Person[] @relation("PersonUpdatedApp")
+  createdAccounts Account[] @relation("AccountCreatedApp")
+  updatedAccounts Account[] @relation("AccountUpdatedApp")
+  organizationGrants ApplicationOrgGrant[]
+  personGrants ApplicationPersonGrant[]
+  apiGrants ApplicationApiGrant[]
+  fieldGrants ApplicationFieldGrant[]
+  oidcClient OidcClientConfig?
+  authProviders ApplicationAuthProvider[]
+  @@check(expression: sql`status IN ('active', 'disabled')`, name: "application_status")
+  @@map("application")
+}
+
+model ApplicationOrgGrant {
+  appId BigInt @map("app_id")
+  organizationId BigInt @map("organization_id")
+  createdAt DateTime @map("created_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  @@id([appId, organizationId])
+  @@index([organizationId, appId])
+  @@map("application_org_grant")
+}
+
+model ApplicationPersonGrant {
+  appId BigInt @map("app_id")
+  personId BigInt @map("person_id")
+  decision String
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  @@id([appId, personId])
+  @@index([personId, appId])
+  @@check(expression: sql`decision IN ('allow', 'deny')`, name: "application_person_decision")
+  @@map("application_person_grant")
+}
+
+model ApplicationApiGrant {
+  appId BigInt @map("app_id")
+  operationCode String @map("operation_code")
+  createdAt DateTime @map("created_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  @@id([appId, operationCode])
+  @@map("application_api_grant")
+}
+
+model ApplicationFieldGrant {
+  appId BigInt @map("app_id")
+  fieldId BigInt @map("field_id")
+  canRead Boolean @map("can_read")
+  canWrite Boolean @map("can_write")
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  field PersonField @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+  @@id([appId, fieldId])
+  @@map("application_field_grant")
+}
+
+model Administrator {
+  accountId BigInt @id @map("account_id")
+  kind String
+  enabled Boolean
+  capabilities Json(storage: jsonb)
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  account Account @relation(fields: [accountId], references: [personId], onDelete: Restrict)
+  organizations AdministratorOrg[]
+  @@check(expression: sql`kind IN ('super', 'normal')`, name: "administrator_kind")
+  @@map("administrator")
+}
+
+model AdministratorOrg {
+  accountId BigInt @map("account_id")
+  organizationId BigInt @map("organization_id")
+  createdAt DateTime @map("created_at")
+  administrator Administrator @relation(fields: [accountId], references: [accountId], onDelete: Restrict)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  @@id([accountId, organizationId])
+  @@index([organizationId, accountId])
+  @@map("administrator_org")
+}
+
+model AuditLog {
+  id BigInt @id
+  appId BigInt? @map("app_id")
+  actorAccountId BigInt? @map("actor_account_id")
+  action String
+  resourceType String @map("resource_type")
+  resourceId BigInt? @map("resource_id")
+  occurredAt DateTime @map("occurred_at")
+  result String
+  detail Json(storage: jsonb)
+  @@index([occurredAt, id])
+  @@index([resourceType, resourceId, occurredAt])
+  @@index([appId, occurredAt])
+  @@index([actorAccountId, occurredAt])
+  @@map("audit_log")
+}
+
+/// Persistent Snowflake allocation state, not a business entity.
+model SnowflakeState {
+  worker Int @id
+  lastValue BigInt @map("last_value")
+  @@check(expression: sql`worker >= 0 AND worker <= 1023`, name: "snowflake_worker_range")
+  @@check(expression: sql`last_value >= -1 AND last_value <= 9007199254740991`, name: "snowflake_value_range")
+  @@map("snowflake_state")
+}
+
+/// One protocol registration per independent application; not a client hierarchy.
+model OidcClientConfig {
+  appId BigInt @id @map("app_id")
+  mode String
+  redirectUris Json(storage: jsonb) @map("redirect_uris")
+  secretCipher String? @map("secret_cipher")
+  providersCipher String? @map("providers_cipher")
+  updatedAt DateTime @map("updated_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  @@check(expression: sql`mode IN ('public', 'confidential')`, name: "oidc_client_mode")
+  @@map("oidc_client_config")
+}
+
+/// Persistent protocol artifacts; opaque identifiers are hashed and payloads encrypted.
+model OidcRecord {
+  model String
+  keyHash String @map("key_hash")
+  cipher String
+  expiresAt DateTime @map("expires_at")
+  accountId String? @map("account_id")
+  clientId String? @map("client_id")
+  grantId String? @map("grant_id")
+  uid String?
+  sessionUid String? @map("session_uid")
+  userCode String? @map("user_code")
+  consumed Boolean
+  @@id([model,keyHash])
+  @@index([expiresAt])
+  @@index([accountId,model])
+  @@index([clientId,model])
+  @@index([grantId])
+  @@index([uid])
+  @@index([sessionUid])
+  @@index([userCode])
+  @@map("oidc_record")
+}
+
+
+model AuthProvider {
+  id BigInt @id
+  name String
+  kind String
+  appId String @map("app_id")
+  agentId String? @map("agent_id")
+  secretCipher String @map("secret_cipher")
+  enabled Boolean
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
+  applications ApplicationAuthProvider[]
+  @@check(expression: sql`kind IN ('wechat_web', 'wechat_mini', 'wecom_web')`, name: "auth_provider_kind")
+  @@map("auth_provider")
+}
+
+model ApplicationAuthProvider {
+  appId BigInt @map("app_id")
+  providerId BigInt @map("provider_id")
+  createdAt DateTime @map("created_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  provider AuthProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  @@id([appId, providerId])
+  @@index([providerId])
+  @@map("application_auth_provider")
+}

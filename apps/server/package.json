@@ -1,0 +1,30 @@
+{
+  "name": "@authsys/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsc -p tsconfig.json && node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node --env-file-if-exists=../../.env dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/platform-express": "12.6.3",
+    "@prisma/orm-framework": "8.0.0-rc.25",
+    "@prisma/orm-postgres": "8.0.0-rc.25",
+    "oidc-provider": "9.15.1",
+    "redis": "6.4.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "swagger-ui-dist": "5.36.0"
+  },
+  "devDependencies": {
+    "@prisma/orm-toolchain": "8.0.0-rc.25",
+    "@types/node": "^24",
+    "@types/oidc-provider": "9.15.0",
+    "prisma": "8.0.0-rc.36",
+    "typescript": "7.0.2"
+  }
+}
