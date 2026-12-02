@@ -49,23 +49,27 @@ pnpm test:oidc 覆盖真实 start HTTP、精确授权 URL、未认证、非法�
 ### 管理端配置
 
 1. 在认证管理创建企业微信自建应用提供方（CorpID、AgentID、Secret），绑定已启用的业务应用。
-2. 应用管理 → 认证接入：设置机密客户端并精确登记 HTTPS 回调地址，例如 https://demo.example.com/callback。妥善保管一次性显示的 Client Secret。
+2. 应用管理 → 认证接入：设置机密客户端并精确登记 HTTPS 回调地址，例如 https://demo.example.com/callback。在应用凭证区主动查看 Client Secret，安全保存于服务端。
 3. 在企业微信工作台免登区填写业务应用 HTTPS 登录发起地址，例如 https://demo.example.com/auth/wecom/start，与至少一个已登记 HTTPS 回调同源。留空即关闭托管入口。保存后生成 https://auth.example.com/oidc/wecom/workbench/entry?client_id=应用ID，复制到企业微信自建应用的主页 URL。
-4. 企业微信网页授权可信域名须覆盖授权中心实际域名；自建应用可见范围、可信 IP 等依平台后台设置。托管回调在授权中心 /oidc/interaction/{uid}/workbench 路径；业务回调只接收授权中心的标准 OIDC 响应。初次使用须经原扫码登录 + 已有统一账号确认绑定；工作台不自动认领、注册或绑定。对应用设置准入和必要字段权限。
+4. 企业微信网页授权可信域名须覆盖授权中心实际域名；自建应用可见范围、可信 IP 等依平台后台设置。托管回调在授权中心 /oidc/interaction/{uid}/workbench 路径；业务回调只接收授权中心的标准 OIDC 响应。v0.1.6 起首次未绑定时直接在授权中心手机页面验证已有统一账号并确认绑定；不自动认领或注册，不需要另行电脑扫码。对应用设置准入和必要字段权限。
 
 ### 开发者交互
 
 - GET /oidc/wecom/workbench/entry?client_id=应用ID 只接受登记的应用 ID，拒绝任意 redirect_uri、target 等跳转参数。向已登记业务登录发起地址 303 跳转，携带 iss、client_id（不含 Secret、平台 code 或身份令牌）。
 - 业务登录发起地址校验 iss、client_id 与自身固定配置一致，为当前浏览器生成 state、nonce、PKCE verifier，服务端保存并使用 HttpOnly/Secure/SameSite=Lax 临时 Cookie 绑定。跳转发现文档中的 authorization_endpoint，标准 code 参数之外增加 prompt=login、authsys_workbench=1，使用 S256、openid profile、精确登记的 redirect_uri。即使已有授权中心 SSO 也必须重新取得当前企业微信成员的身份。
-- 授权中心使用原 OIDC interaction 和 Cookie，自动发起 snsapi_base 静默授权。Redis 保存与 interaction、应用、回调、提供方配置绑定的一次性 state，10 分钟有效；同一 interaction 只允许一个有效回调。校验后调用企业微信 gettoken/auth/getuserinfo，确认统一账号及应用准入，通过 oidc-provider 完成登录和授权码签发。未绑定、停用、准入失败返回 OIDC access_denied，不降级至密码或已有 SSO。
+- 授权中心使用原 OIDC interaction 和 Cookie，自动发起 snsapi_base 静默授权。Redis 保存与 interaction、应用、回调、提供方配置绑定的一次性 state，10 分钟有效；同一 interaction 只允许一个有效回调。校验后调用企业微信 gettoken/auth/getuserinfo，确认统一账号及应用准入，通过 oidc-provider 完成登录和授权码签发。已验证但未绑定时保留原 interaction，使用加密、限时且与浏览器绑定的 Redis 身份证明继续展示中心绑定页；仅验证已有账号且准入通过后保存绑定并签发授权码。平台认证失败、停用或准入拒绝在中心提示，不签发凭证，不降级至纯密码或已有 SSO。
 - 业务回调校验当前浏览器 state，用 Client Secret Basic + PKCE verifier 向 token_endpoint 交换一次性标准授权码（90 秒），验证 ID Token 签名、issuer、audience、nonce 和有效期，以 sub 识别统一人员；调用 UserInfo 或已授权 API。Access Token/ID Token 不放入跳转 URL。业务应用独立管理业务会话和业务权限。
 - 业务页面目标由业务应用自己选择并绑定在自身 state 记录中，不能通过授权中心入口传入任意外部跳转目标。
 - 工作台登录成功使用现有 SSO 会话机制；若浏览器原有其他用户的 SSO，标准 provider 会先完成原会话切换流程。业务应用不要假设原有会话用户就是当前企微成员。
 
 ### 参考应用
 
-examples/workbench-client 为独立部署的机密客户端，使用 openid-client 验证标准授权响应、ID Token 和 UserInfo，服务端保存 Access Token，网页只展示人员 sub 和已授权 UserInfo。提供普通 OIDC 登录入口用于初次扫码绑定。只读测试，不访问中心数据库，不管理业务数据。部署见该目录 README。示例采用内存会话，单实例演示，重启失效，不作为生产业务会话存储方案。
+examples/workbench-client 为独立部署的机密客户端，使用 openid-client 验证标准授权响应、ID Token 和 UserInfo，服务端保存 Access Token，网页只展示人员 sub 和已授权 UserInfo。提供企业微信专用首次绑定入口（authsys_bind=wecom，prompt=login，S256、state、nonce），首屏仅展示应用名称与授权按钮，不允许直接用密码登录。普通 OIDC 不带该参数，仍保持兼容。只读测试，不访问中心数据库，不管理业务数据。部署见该目录 README。示例采用内存会话，单实例演示，重启失效，不作为生产业务会话存储方案。
 
 配置使用现有 application.auth_config JSON 字段，不新增数据库表或迁移。已有应用默认未启用托管入口。老版主动调用接口与普通 OIDC 保持兼容。HTTPS 集成测试使用真实独立业务服务和签名验证，模拟企业微信 code 交换；真实平台、企业微信客户端及部署域名须线上验证。额外验证浏览器已有不同人员的 SSO 时切换至经企微校验的人员；协议适配器按令牌模型撤销旧 grant，避免误删账号切换中的 Interaction。
 
 同域名测试部署：参考应用支持 `APP_BASE_PATH=/workbench-demo`，将业务登录入口、回调、首页及退出路径统一置于该前缀，代理必须保留原始路径。授权中心 issuer 不变。同源不是安全隔离边界，仅建议受信任的演示应用使用；生产第三方应用仍应使用独立 Origin。
+
+### v0.1.6 凭证管理
+
+新登记应用默认机密客户端，事务内自动生成加密 Client Secret；显式选择公开客户端不生成密钥。现有配置、身份绑定不自动轮换。超级管理员使用 POST /api/v1/admin/applications/{id}/secret 主动查看，POST /api/v1/admin/applications/{id}/secret/rotate（confirmName 为完整应用名称）独立轮换。查看、轮换均审计且响应 no-store。PUT /api/v1/admin/applications/{id}/oidc 保留原机密密钥；变更回调或类型撤销旧协议记录，切换公开类型清除密钥。clientSecret 返回值仅在本次首次生成时非空；正常保存后用查看接口读取。第三方应用自身会话与自包含 ID Token 不由中心远程销毁。无需迁移。

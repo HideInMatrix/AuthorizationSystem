@@ -64,6 +64,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(value===undefined)return
         const p=ctx.oidc.params
         if(!p||value!=='1'||client.clientId===ADMIN_CLIENT||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||!await this.registry.hostedWorkbench(parseId(client.clientId),String(p.redirect_uri)))throw new errors.InvalidRequest('Invalid hosted workbench request')
+      },authsys_bind:async(ctx,value,client)=>{
+        if(value===undefined)return
+        const p=ctx.oidc.params
+        if(value!=='wecom'||client.clientId===ADMIN_CLIENT||!p||p.authsys_workbench!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||new URL(this.issuer).protocol!=='https:'||!(await this.external.list(parseId(client.clientId))).some(x=>x.kind==='wecom_web'&&x.enabled))throw new errors.InvalidRequest('Invalid external binding request')
       }},
       pkce:{required:()=>true},
       scopes:['openid','profile'],
@@ -227,7 +231,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private pendingKey(uid:string){return this.prefix+'pending:'+digest(uid)}
   private async pending(uid:string){
     const value=await this.redis.get(this.pendingKey(uid))
-    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string}}>(value,'pending:'+uid):null
+    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};hosted?:{loginUri:string;redirectUri:string}}>(value,'pending:'+uid):null
   }
   private async registrationForm(appId:bigint){
     const app=await this.access.getApp(appId)
@@ -308,13 +312,21 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if((await this.registry.hostedWorkbench(id,pending.redirectUri))?.loginUri!==pending.loginUri)throw new Error('Configuration changed')
       account=await this.accounts.resolveVerified(identity)
       if(!account){
-        await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'identity_not_bound'},{mergeWithLastSubmission:false});return
+        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:'wecom_web',stamp:pending.stamp,identity,hosted:{loginUri:pending.loginUri,redirectUri:pending.redirectUri}},'pending:'+uid),{EX:600})
+        this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
       }
-      if(!await this.allowed(parseId(account.personId),pending.clientId))throw new Error('Application access denied')
+      if(!await this.allowed(parseId(account.personId),pending.clientId))return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>')
     }catch{
-      await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Workbench authentication failed or access denied'},{mergeWithLastSubmission:false});return
+      return response(res,400,'<h1>统一认证中心</h1><p>企业微信身份验证失败或认证配置已变更，请联系管理员或重新打开工作台。</p>')
     }
     await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
+  }
+  private async requireHostedBinding(details:Awaited<ReturnType<Provider['interactionDetails']>>,pending:NonNullable<Awaited<ReturnType<OidcRuntime['pending']>>>){
+    const id=parseId(details.params.client_id)
+    if(!pending.hosted||pending.clientId!==String(id)||pending.kind!=='wecom_web'||pending.hosted.redirectUri!==details.params.redirect_uri||!await this.redis.get(this.prefix+'hosted-claimed:'+digest(details.uid)))throw new Error('Invalid hosted binding')
+    const config=await this.registry.hostedWorkbench(id,pending.hosted.redirectUri)
+    if(!config||config.loginUri!==pending.hosted.loginUri)throw new Error('Configuration changed')
+    await this.external.requireBinding(id,pending.kind,pending.stamp)
   }
   private async finishConsent(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>,allow:boolean){
     const clientId=String(details.params.client_id),accountId=details.session?.accountId
@@ -337,9 +349,12 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(details.prompt.name==='consent'){
       await this.finishConsent(req,res,details,true);return
     }
-    if(details.params.authsys_workbench==='1'){
+    const hosted=details.params.authsys_workbench==='1',bindingOnly=details.params.authsys_bind==='wecom'
+    const pending=await this.pending(uid)
+    if(hosted){
       if(details.prompt.name!=='login')throw new Error('Invalid workbench interaction')
-      await this.beginHosted(req,res,details);return
+      if(!pending){await this.beginHosted(req,res,details);return}
+      await this.requireHostedBinding(details,pending)
     }
     const token=randomBytes(32).toString('base64url')
     await this.redis.set(this.prefix+'csrf:'+digest(uid),token,{EX:600})
@@ -351,18 +366,17 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const action='/oidc/interaction/'+encodeURIComponent(uid)
     if(details.prompt.name==='login'){
       const message=error?'<p role="alert">'+escape(error)+'</p>':''
-      const pending=await this.pending(uid)
       const loginFields='<label>用户名<input name="username" required maxlength="64" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
       if(pending&&pending.clientId===client.clientId){
         const appId=parseId(client.clientId)
         const app=await this.access.getApp(appId)
         const form=await this.registrationForm(appId)
-        const register=app.registrationPolicy==='open'?'<hr><p>没有统一账号？注册新的人员档案及登录账号。已有档案须独立核验，不能凭联系方式认领。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册</button></form>':''
-        return response(res,200,intro+message+'<p>第三方身份已验证。可登录已有账号确认绑定。</p><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定</button></form>'+register,formOrigins)
+        const register=!hosted&&!bindingOnly&&app.registrationPolicy==='open'?'<hr><p>没有统一账号？注册新的人员档案及登录账号。已有档案须独立核验，不能凭联系方式认领。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册</button></form>':''
+        return response(res,200,intro+message+'<p>第三方身份已验证。可登录已有账号确认绑定。</p><p>首次绑定完成后自动进入应用，后续无需再次绑定。</p><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form>'+register,formOrigins)
       }
       const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&p.kind!=='wechat_mini'):[]
-      const buttons=external.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="provider" value="'+p.kind+'">'+escape(p.name)+'</button></form>').join('')
-      return response(res,200,intro+message+'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>'+buttons,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
+      const buttons=external.filter(p=>!bindingOnly||p.kind==='wecom_web').map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="provider" value="'+p.kind+'">'+escape(bindingOnly?'使用企业微信授权':p.name)+'</button></form>').join('')
+      return response(res,200,intro+message+(bindingOnly?'<p>请先完成企业微信身份验证。</p>':'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>')+buttons,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
     }
     return response(res,400,'<p>该登录方式暂不支持。</p>')
   }
@@ -373,8 +387,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     try{
       const url=new URL(req.url??'/',this.issuer),path=url.pathname
       if(path==='/wecom/workbench/entry'){await this.hostedEntry(req,res,url.searchParams);return}
-      const hosted=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})\/workbench$/)
-      if(hosted){await this.completeHosted(req,res,hosted[1],url.searchParams);return}
+      const hostedCallback=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})\/workbench$/)
+      if(hostedCallback){await this.completeHosted(req,res,hostedCallback[1],url.searchParams);return}
       if(req.method==='POST'&&path==='/token'&&!await this.limit('token:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
       const match=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})(\/external)?$/)
       if(!match){await this.callback(req,res);return}
@@ -388,13 +402,13 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const stored=await this.redis.getDel(this.prefix+'external:'+digest(state))
         if(!stored)throw new Error('Invalid state')
         const pending=JSON.parse(stored) as {uid:string;clientId:string;provider:ProviderKind;stamp:string}
-        if(pending.uid!==uid||pending.clientId!==String(details.params.client_id))throw new Error('Invalid state')
+        if(pending.uid!==uid||pending.clientId!==String(details.params.client_id)||(details.params.authsys_bind==='wecom'&&pending.provider!=='wecom_web'))throw new Error('Invalid state')
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         const identity=await this.external.verify(parseId(pending.clientId),pending.provider,code)
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         const account=await this.accounts.resolveVerified(identity)
         if(account){
-          if(!await this.allowed(parseId(account.personId),pending.clientId)){await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
+          if(!await this.allowed(parseId(account.personId),pending.clientId)){if(details.params.authsys_bind==='wecom')return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>');await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
         }
         await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity},'pending:'+uid),{EX:600})
@@ -404,15 +418,22 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(req.method!=='POST'||req.headers.origin!==new URL(this.issuer).origin){response(res,403,'<p>请求被拒绝。</p>');return}
       const details=await this.provider.interactionDetails(req,res)
       if(details.uid!==uid)throw new Error('Invalid interaction')
-      if(details.params.authsys_workbench==='1')throw new Error('Workbench requires verified platform identity')
+      const hosted=details.params.authsys_workbench==='1',bindingOnly=details.params.authsys_bind==='wecom'
       const data=await form(req)
       const expected=await this.redis.getDel(this.prefix+'csrf:'+digest(uid)),provided=data.get('csrf')??''
       if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(provided)||!timingSafeEqual(Buffer.from(expected),Buffer.from(provided))){response(res,403,'<p>登录请求已失效，请重新开始。</p>');return}
       const clientId=String(details.params.client_id)
       if(details.prompt.name==='login'){
+        const pending=await this.pending(uid)
+        const mode=data.get('mode')
+        if(hosted){
+          if(!pending||mode!=='bind'||data.has('provider'))throw new Error('Workbench requires verified platform identity')
+          await this.requireHostedBinding(details,pending)
+        }
+        if((pending&&mode!=='bind'&&mode!=='register')||(bindingOnly&&!pending&&(!data.has('provider')||data.get('provider')!=='wecom_web'))||(bindingOnly&&pending&&mode!=='bind'))throw new Error('Verified binding required')
         const provider=data.get('provider') as ProviderKind|null
         if(provider){
-          if(clientId===ADMIN_CLIENT||!PROVIDERS.includes(provider)||provider==='wechat_mini')throw new Error('Invalid provider')
+          if(pending||clientId===ADMIN_CLIENT||!PROVIDERS.includes(provider)||provider==='wechat_mini')throw new Error('Invalid provider')
           const state=randomBytes(32).toString('base64url')
           const stamp=await this.external.bindingStamp(parseId(clientId),provider)
           const target=await this.external.authorizationUrl(parseId(clientId),provider,this.issuer+'/interaction/'+uid+'/external',state)
@@ -420,8 +441,6 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           await this.redis.set(this.prefix+'external:'+digest(state),JSON.stringify({uid,clientId,provider,stamp}),{EX:600})
           res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
         }
-        const pending=await this.pending(uid)
-        const mode=data.get('mode')
         if(mode==='register'){
           if(!pending||pending.clientId!==clientId)throw new Error('Invalid registration')
           await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
@@ -438,14 +457,18 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+username.toLowerCase(),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
         let account
         try{account=await this.accounts.authenticate(username,password)}catch{await this.render(req,res,uid,'用户名或密码错误');return}
-        if(!await this.allowed(parseId(account.personId),clientId)){await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
+        if(!await this.allowed(parseId(account.personId),clientId)){
+          if(hosted||bindingOnly){await this.render(req,res,uid,'当前账号没有此应用的访问权限，请联系管理员。');return}
+          await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return
+        }
         if(mode==='bind'){
           if(!pending||pending.clientId!==clientId)throw new Error('Invalid binding')
+          if(hosted)await this.requireHostedBinding(details,pending)
           await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
           const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId:parseId(clientId),accountId:parseId(account.personId)})
           try{await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。');return}
         }
-        await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false})
+        await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:mode==='bind'?['federated','pwd']:['pwd']}},{mergeWithLastSubmission:false})
         return
       }
       if(details.prompt.name==='consent'){

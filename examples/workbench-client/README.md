@@ -4,14 +4,14 @@
 
 ## 线上部署
 
-先将授权中心升级至 v0.1.3 或更高版本，登记测试应用，启用机密客户端并登记 https://demo.example.com/callback，保存 Client ID/Secret。关联企业微信提供方并授权测试人员访问。将工作台登录发起地址设置为 https://demo.example.com/auth/wecom/start。
+先将授权中心升级至 v0.1.6 或更高版本，登记测试应用，启用机密客户端并登记 https://demo.example.com/callback，保存 Client ID/Secret。关联企业微信提供方并授权测试人员访问。将工作台登录发起地址设置为 https://demo.example.com/auth/wecom/start。
 
 使用独立 HTTPS 域名（例 demo.example.com），配置反向代理到业务示例容器 5180，保留实际 Host。根路径部署适用于独立域名；同域名测试可使用下文的独立路径前缀。以下示例采用 1Panel 宿主机反向代理 + 仅回环端口映射：
 
 ```yaml
 services:
   authsys-workbench-demo:
-    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.5
+    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.6
     container_name: authsys-workbench-demo
     restart: unless-stopped
     env_file:
@@ -78,10 +78,10 @@ location ^~ /workbench-demo/ {
 
 ## 验收
 
-1. 打开测试应用 HTTPS 首页；若当前企微成员未绑定，使用电脑浏览器选择「首次绑定 / 普通 OIDC 登录」，扫码并使用已存在统一账号确认绑定。
+1. 首次打开企业微信工作台应用，中心验证企微身份后，未绑定成员直接在中心页面确认已有统一账号；完成后自动返回业务应用。电脑端也可选择「企业微信首次绑定」，先扫码授权再绑定。
 2. 将授权中心生成的工作台主页 URL 粘贴到企业微信自建应用的主页地址中，并按平台要求配置授权中心可信域名和服务器出口 IP。
 3. 在企业微信客户端点击应用。业务示例通过自己的登录发起地址创建安全状态，中心静默认证并回跳，应用验证 ID Token 后显示「认证成功」、统一人员 ID、UserInfo；令牌留在业务服务端。
 4. 停用提供方、解除关联或拒绝该人员应用准入后，重新打开工作台应不能完成新认证。示例退出仅清除自身业务会话，不退出全局 SSO。
 5. 测试结束后停用示例应用及容器，撤销不必要的授权。
 
-接口说明见 docs/09-wecom-workbench.md。真实企业微信平台尚未联调；本地 HTTPS 集成测试模拟平台返回，但其余授权码、PKCE、ID Token、UserInfo 及业务会话均通过真实服务执行。
+接口说明见 docs/09-wecom-workbench.md。v0.1.5 之前已完成真实平台基础登录验证；v0.1.6 新增绑定流程仍需真机验收。本地 HTTPS 集成测试模拟平台返回，但其余授权码、PKCE、ID Token、UserInfo 及业务会话均通过真实服务执行。

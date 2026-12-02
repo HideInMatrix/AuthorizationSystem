@@ -24,7 +24,7 @@ export async function createWorkbenchClient({issuer,origin,clientId,clientSecret
   }
   const redirect=(res,url)=>send(res,303,'',url)
   function page(res,session,message=''){
-    send(res,200,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>企业微信免登测试</title><style>body{font:16px system-ui;background:#f5f7fa;color:#182433;margin:0}main{max-width:560px;margin:12vh auto;padding:24px;background:white;border:1px solid #ddd;border-radius:12px}p,pre{overflow-wrap:anywhere;white-space:pre-wrap}button,a{font:inherit;padding:8px}label{display:block}</style><main><h1>企业微信工作台免登测试</h1>'+ (message?'<p role="alert">'+esc(message)+'</p>':'')+(session?'<p>认证成功 · 已建立独立业务会话</p><p>统一人员 ID（sub）：<strong>'+esc(session.sub)+'</strong></p><p>授权中心 UserInfo：</p><pre>'+esc(JSON.stringify(session.info,null,2))+'</pre><p>Access Token 已在业务服务端保存，不在浏览器中展示。</p><form method="post" action="'+esc(route('/logout'))+'"><input type="hidden" name="csrf" value="'+session.csrf+'"><button>退出测试会话</button></form>':'<p>尚未登录。请在企业微信工作台打开本应用。</p><a href="'+esc(issuer.href+'/wecom/workbench/entry?client_id='+clientId)+'">发起工作台免登</a><p>第一次使用？请在电脑浏览器扫码并确认绑定已有统一账号。</p><a href="'+esc(route('/auth/login'))+'">首次绑定 / 普通 OIDC 登录</a>')+'</main></html>')
+    send(res,200,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>企业微信免登测试</title><style>body{font:16px system-ui;background:#f5f7fa;color:#182433;margin:0}main{max-width:560px;margin:12vh auto;padding:24px;background:white;border:1px solid #ddd;border-radius:12px}p,pre{overflow-wrap:anywhere;white-space:pre-wrap}button,a{font:inherit;padding:8px}label{display:block}</style><main><h1>企业微信工作台免登测试</h1>'+ (message?'<p role="alert">'+esc(message)+'</p>':'')+(session?'<p>认证成功 · 已建立独立业务会话</p><p>统一人员 ID（sub）：<strong>'+esc(session.sub)+'</strong></p><p>授权中心 UserInfo：</p><pre>'+esc(JSON.stringify(session.info,null,2))+'</pre><p>Access Token 已在业务服务端保存，不在浏览器中展示。</p><form method="post" action="'+esc(route('/logout'))+'"><input type="hidden" name="csrf" value="'+session.csrf+'"><button>退出测试会话</button></form>':'<p>尚未登录。请在企业微信工作台打开本应用。</p><a href="'+esc(issuer.href+'/wecom/workbench/entry?client_id='+clientId)+'">发起工作台免登</a><p>首次打开工作台时，统一授权中心会引导完成绑定。电脑浏览器也可使用企业微信授权。</p><a href="'+esc(route('/auth/login'))+'">企业微信首次绑定</a>')+'</main></html>')
   }
   function cleanup(){const now=Date.now();for(const map of [pending,sessions])for(const [k,v] of map)if(v.expires<=now)map.delete(k)}
   return createServer(async(req,res)=>{
@@ -44,7 +44,7 @@ export async function createWorkbenchClient({issuer,origin,clientId,clientSecret
         const verifier=oidc.randomPKCECodeVerifier(),state=oidc.randomState(),nonce=oidc.randomNonce(),key=random()
         pending.set(key,{verifier,state,nonce,expires:Date.now()+600000})
         res.setHeader('Set-Cookie',[cookie('__Host-authsys_demo_login',key,600),cookie('__Host-authsys_demo_session','',0)])
-        return redirect(res,oidc.buildAuthorizationUrl(config,{redirect_uri:callback,response_type:'code',scope:'openid profile',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256',prompt:'login',...(hosted?{authsys_workbench:'1'}:{})}).href)
+        return redirect(res,oidc.buildAuthorizationUrl(config,{redirect_uri:callback,response_type:'code',scope:'openid profile',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256',prompt:'login',...(hosted?{authsys_workbench:'1'}:{authsys_bind:'wecom'})}).href)
       }
       if(req.method==='GET'&&path==='/callback'){
         const key=getCookie(req,'__Host-authsys_demo_login'),p=pending.get(key)
@@ -62,8 +62,10 @@ export async function createWorkbenchClient({issuer,origin,clientId,clientSecret
           sessions.set(id,{sub:claims.sub,info,token:tokens.access_token,csrf:random(),expires:Date.now()+age*1000})
           res.setHeader('Set-Cookie',[cookie('__Host-authsys_demo_login','',0),cookie('__Host-authsys_demo_session',id,age)])
           return redirect(res,home)
-        }catch{
-          return page(res,null,'认证未完成。请确认企业微信身份已绑定、应用准入已授权，再重新打开工作台。')
+        }catch(error){
+          const code=error?.error??error?.cause?.error??error?.code
+          const message=code==='invalid_client'?'应用密钥无效，请联系应用管理员。':code==='invalid_grant'?'授权码无效或已过期，请重新打开工作台。':code==='access_denied'?'认证或应用准入被拒绝，请联系管理员。':'认证未完成。请重新打开工作台；如仍失败，请联系管理员。'
+          return page(res,null,message)
         }
       }
       if(req.method==='GET'&&path==='/')return page(res,session)

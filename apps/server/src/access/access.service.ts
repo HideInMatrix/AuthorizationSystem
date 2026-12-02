@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto'
+import { ProtocolSecrets } from '../oidc/secrets.js'
 import { Injectable } from '@nestjs/common'
 import { DatabaseService } from '../prisma/database.module.js'
 import { AuditService, type Transaction } from '../common/audit.service.js'
@@ -46,14 +48,18 @@ function configOf(input:unknown){
 @Injectable()
 export class AccessService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
-  async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean}){
+  async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean;clientMode?:'public'|'confidential'}){
+    const mode=input.clientMode??'confidential'
+    if(!['public','confidential'].includes(mode))throw new AccessError('INVALID_CLIENT_MODE')
     const id=await this.ids.next(),name=nameOf(input.name),url=urlOf(input.url)
     const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'authorized'})
     const authConfig=configOf({returnIdentities:input.returnIdentities??false})
     return this.audit.mutate(source,{action:'application.create',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx)
       const now=new Date()
-      return appDto(await tx.orm.public.Application.create({id,name,url,status:'active',...policy,authConfig,createdAt:now,updatedAt:now}))
+      const row=await tx.orm.public.Application.create({id,name,url,status:'active',...policy,authConfig,createdAt:now,updatedAt:now})
+      await tx.orm.public.OidcClientConfig.create({appId:id,mode,redirectUris:[],secretCipher:mode==='confidential'?new ProtocolSecrets().seal(randomBytes(32).toString('base64url'),'client:'+id):null,updatedAt:now})
+      return appDto(row)
     })
   }
   async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).filter(r=>!isDeletedApplication(r)).map(appDto)}

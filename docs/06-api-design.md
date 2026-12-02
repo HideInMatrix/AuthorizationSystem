@@ -154,3 +154,7 @@ OIDC UserInfo 返回当前认证主体的 sub 以及应用获准读取的信息�
 ### 应用删除
 
 超级管理员调用 `DELETE /api/v1/admin/applications/:id`，JSON 请求体为 `{"confirmName":"完整应用名称"}`。名称必须与当前记录精确匹配。删除不可恢复，应用从列表和详情中隐藏，Client ID 不再可用；同一事务清理客户端密钥、应用权限、提供方关联和该应用的 OIDC 记录，保留人员/账号的历史来源、全局提供方、其他应用 SSO 及审计。删除标记存放于内部 authConfig.deletedAt，不变更数据库契约；公开配置接口不得提交该字段。已签发的自包含 ID Token 无法远程抹除，业务端会话仍需业务应用自行管理。
+
+### 应用凭证生命周期（v0.1.6）
+
+登记应用可选 clientMode（默认 confidential，公开客户端为 public），机密客户端在创建事务内自动生成密钥。查看 POST /api/v1/admin/applications/:id/secret，轮换 POST /api/v1/admin/applications/:id/secret/rotate（confirmName 为完整应用名称）；仅超级管理员，审计且 no-store。普通协议保存保留已有密钥；变更回调或客户端类型时撤销原协议记录；切换为公开客户端清除密钥。轮换拒绝旧密钥与已撤销的服务端凭证，不影响其他应用及统一身份绑定。

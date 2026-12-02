@@ -10,6 +10,7 @@ import { lockAccess } from '../access/lock.js'
 import { ProtocolSecrets } from './secrets.js'
 import { MINI_GRANT,WECOM_WORKBENCH_GRANT } from './mini-grant.js'
 import { AccessError } from '../access/access.service.js'
+import {revokeApplicationRecords} from './application-records.js'
 import {publicOrigins} from './proxy.js'
 export const ADMIN_CLIENT='authsys-admin'
 function redirectUris(input:string[]){
@@ -29,18 +30,47 @@ export class OidcRegistry {
     serializeId(appId)
     const redirects=redirectUris(input.redirectUris)
     if(!['public','confidential'].includes(input.mode))throw new AccessError('INVALID_CLIENT_MODE')
-    const secret=input.mode==='confidential'?randomBytes(32).toString('base64url'):null
-    await this.audit.mutate(source,{action:'application.oidc.configure',resourceType:'application',resourceId:appId},async tx=>{
+    return this.audit.mutate(source,{action:'application.oidc.configure',resourceType:'application',resourceId:appId},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(!app||isDeletedApplication(app))throw new AccessError('NOT_FOUND')
-      const config={mode:input.mode,redirectUris:redirects,secretCipher:secret?this.secrets.seal(secret,'client:'+appId):null,updatedAt:new Date()}
-      if(await tx.orm.public.OidcClientConfig.where({appId}).first())await tx.orm.public.OidcClientConfig.where({appId}).update(config)
-      else await tx.orm.public.OidcClientConfig.create({appId,...config})
-      // Configuration/credential rotation invalidates existing artifacts for this client.
-      await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE client_id=${String(appId)}`.affectedCount().build())
+      const old=await tx.orm.public.OidcClientConfig.where({appId}).first()
+      const secret=input.mode==='confidential'&&!old?.secretCipher?randomBytes(32).toString('base64url'):null
+      const config={mode:input.mode,redirectUris:redirects,secretCipher:input.mode==='confidential'?(secret?this.secrets.seal(secret,'client:'+appId):old!.secretCipher):null,updatedAt:new Date()}
+      if(old){
+        // Changing client type or redirect allowlist invalidates pending protocol grants,
+        // but never rotates an existing confidential secret on ordinary saves.
+        if(old.mode!==input.mode||JSON.stringify(old.redirectUris)!==JSON.stringify(redirects)){
+          await revokeApplicationRecords(tx,String(appId))
+        }
+        await tx.orm.public.OidcClientConfig.where({appId}).update(config)
+      }else await tx.orm.public.OidcClientConfig.create({appId,...config})
+      return {clientId:String(appId),mode:input.mode,redirectUris:redirects,clientSecret:secret}
     })
-    return {clientId:String(appId),mode:input.mode,redirectUris:redirects,clientSecret:secret}
+  }
+  async revealSecret(source:OperationSource,appId:bigint){
+    return this.audit.mutate(source,{action:'application.secret.reveal',resourceType:'application',resourceId:appId},async tx=>{
+      await lockAccess(tx)
+      const app=await tx.orm.public.Application.where({id:appId}).first()
+      if(!app||isDeletedApplication(app))throw new AccessError('NOT_FOUND')
+      const config=await tx.orm.public.OidcClientConfig.where({appId}).first()
+      if(config?.mode!=='confidential'||!config.secretCipher)throw new AccessError('INVALID_CLIENT_MODE')
+      return {secret:this.secrets.open<string>(config.secretCipher,'client:'+appId)}
+    })
+  }
+  async rotateSecret(source:OperationSource,appId:bigint,confirmName:unknown){
+    return this.audit.mutate(source,{action:'application.secret.rotate',resourceType:'application',resourceId:appId},async tx=>{
+      await lockAccess(tx)
+      const app=await tx.orm.public.Application.where({id:appId}).first()
+      if(!app||isDeletedApplication(app))throw new AccessError('NOT_FOUND')
+      if(confirmName!==app.name)throw new AccessError('INVALID_REQUEST')
+      const config=await tx.orm.public.OidcClientConfig.where({appId}).first()
+      if(config?.mode!=='confidential'||!config.secretCipher)throw new AccessError('INVALID_CLIENT_MODE')
+      const secret=randomBytes(32).toString('base64url')
+      await revokeApplicationRecords(tx,String(appId))
+      await tx.orm.public.OidcClientConfig.where({appId}).update({secretCipher:this.secrets.seal(secret,'client:'+appId),updatedAt:new Date()})
+      return {secret}
+    })
   }
   async get(appId:bigint){
     const row=await this.db.client.orm.public.OidcClientConfig.where({appId}).first()

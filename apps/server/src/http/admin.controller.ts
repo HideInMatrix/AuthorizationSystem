@@ -208,7 +208,7 @@ export class AdminController{
   async apps(@Headers('authorization') h:string){await this.auth.admin(h);return this.access.listApps()}
   @Post('applications')
   async createApp(@Headers('authorization') h:string,@Body() input:Parameters<AccessService['createApp']>[1]){
-    const c=await this.auth.admin(h);only(input,['name','url','registrationPolicy','accessPolicy','returnIdentities']);return this.access.createApp(c.source,input)
+    const c=await this.auth.admin(h);only(input,['name','url','registrationPolicy','accessPolicy','returnIdentities','clientMode']);return this.access.createApp(c.source,input)
   }
   @Get('applications/:id')
   async app(@Headers('authorization') h:string,@Param('id') id:string){
@@ -228,6 +228,14 @@ export class AdminController{
   @Put('applications/:id/oidc')
   async configureOidc(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<OidcRegistry['configure']>[2]){
     const c=await this.auth.admin(h);only(input,['mode','redirectUris']);return this.registry.configure(c.source,parseId(id),input)
+  }
+  @Post('applications/:id/secret')
+  async revealApplicationSecret(@Headers('authorization') h:string,@Param('id') id:string){
+    const c=await this.auth.admin(h);return this.registry.revealSecret(c.source,parseId(id))
+  }
+  @Post('applications/:id/secret/rotate')
+  async rotateApplicationSecret(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['confirmName']);return this.registry.rotateSecret(c.source,parseId(id),body.confirmName)
   }
   @Get('auth-providers')
   async authProviders(@Headers('authorization') h:string){await this.auth.admin(h);return this.external.catalog()}
