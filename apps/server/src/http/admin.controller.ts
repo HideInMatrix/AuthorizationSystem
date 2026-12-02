@@ -230,6 +230,11 @@ export class AdminController{
   async createAuthProvider(@Headers('authorization') h:string,@Body() input:Parameters<ExternalLoginService['create']>[1]){
     const c=await this.auth.admin(h);only(input,['name','kind','appId','agentId','secret']);return this.external.create(c.source,input)
   }
+  @Post('auth-providers/:id/secret')
+  async revealAuthProviderSecret(@Headers('authorization') h:string,@Param('id') id:string){
+    const c=await this.auth.admin(h)
+    return this.external.revealSecret(c.source,parseId(id))
+  }
   @Patch('auth-providers/:id')
   async updateAuthProvider(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),body=only(input,['name','enabled','secret'])

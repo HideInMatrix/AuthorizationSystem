@@ -60,6 +60,15 @@ export class ExternalLoginService{
     const links=await this.db.client.orm.public.ApplicationAuthProvider.all()
     return rows.map(row=>({...this.dto(row),applicationIds:links.filter(l=>l.providerId===row.id).map(l=>String(l.appId))}))
   }
+  /** Explicit privileged disclosure; audit commits before any plaintext is returned. */
+  async revealSecret(source:OperationSource,id:bigint){
+    return this.audit.mutate(source,{action:'auth_provider.secret.reveal',resourceType:'auth_provider',resourceId:id},async tx=>{
+      await lockAccess(tx)
+      const row=await tx.orm.public.AuthProvider.where({id}).first()
+      if(!row)throw new AccessError('NOT_FOUND')
+      return {secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+id)}
+    })
+  }
   private name(value:unknown){if(typeof value!=='string'||!value.trim()||value.trim().length>100)throw new AccessError('INVALID_NAME');return value.trim()}
   async create(source:OperationSource,input:{name:unknown;kind:ProviderKind;appId:string;agentId?:string;secret:string}){
     const name=this.name(input.name),config=configOf(input),id=await this.ids.next()

@@ -138,6 +138,7 @@ admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...ap
 admin('put','/applications/{id}/oidc','configureOidc','配置或轮换客户端凭证',ref('OidcConfigured'),obj({mode:en('public','confidential'),redirectUris:arr({type:'string',format:'uri'})}))
 admin('get','/auth-providers','authProviders','全局登录提供方列表',arr(obj({...schemas.ExternalProvider.properties as Record<string,Schema>,applicationIds:arr(id)})))
 admin('post','/auth-providers','createAuthProvider','创建登录提供方',ref('ExternalProvider'),obj({name,kind:provider,appId:str,agentId:str,secret:{type:'string',writeOnly:true}},['name','kind','appId','secret']))
+route('post','/v1/admin/auth-providers/{id}/secret','revealAuthProviderSecret','查看平台 Secret',obj({secret:{type:'string',format:'password',readOnly:true}}),undefined,[],'仅超级管理员；主动查看时解密并记录审计，响应禁止缓存。')
 admin('patch','/auth-providers/{id}','updateAuthProvider','修改名称、状态或轮换平台密钥',ok,optional({name,enabled:bool,secret:{type:'string',writeOnly:true}}))
 admin('delete','/auth-providers/{id}','removeAuthProvider','删除未被应用关联的提供方',ok)
 admin('put','/applications/{id}/auth-providers/{provider}','associateAuthProvider','关联或解除全局登录提供方',ok,obj({allowed:bool}))
