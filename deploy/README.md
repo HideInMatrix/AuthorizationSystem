@@ -1,38 +1,112 @@
-# 生产部署模板（尚需实际域名和主机）
+# 生产部署
 
-Node 24 在宿主机运行，PostgreSQL 与 Redis 使用独立受保护的基础设施。不要把本地开发数据库直接暴露到公网。
+## 共通要求
 
-- 设置实际 HTTPS 域名，DNS 指向正式主机；仅允许 Caddy 代理公开监听 80/443。
-- Node 后端保持 127.0.0.1:3100；只有可信本地反向代理可以访问。
-- 配置 OIDC_ISSUER=https://实际域名/oidc、ADMIN_WEB_URL=https://实际域名、OIDC_TRUST_PROXY=loopback、API_DOCS_ENABLED=false。
-- 前端构建时 VITE_OIDC_ISSUER=https://实际域名/oidc；使用 pnpm build，Caddy 静态服务 admin-web/dist。
-- 使用独立生产数据库及 Redis，持久密钥由安全配置管理注入，不复制开发环境密钥。
-- 执行迁移及契约验证后，在宿主机启动后端。使用系统服务进程管理，配置最小权限、重启策略及安全日志。
-- 将 AUTHSYS_DOMAIN、AUTHSYS_EMAIL、AUTHSYS_WEB_ROOT 注入 Caddy，使用 caddy validate --config deploy/Caddyfile 检查实际配置，再启动。真实证书签发、DNS、外网及生产压测必须在正式环境验收。
-- 首次初始化链接仅通过受保护的运维终端提供；生产不得将包含初始化 URL 的日志公开。
-- 代理不得信任任意外部转发头。模板覆盖 X-Forwarded-For/Proto/Host；后端仅信任回环代理。多级代理需要重新评审客户端 IP 边界。
+- 使用独立 PostgreSQL 数据库及数据库用户、Redis 实例或未占用的逻辑库。不得使用 CRM 等其他业务库。
+- 保留独立的持久密钥（PERSON_UNIQUE_KEY、PERSON_DATA_KEY、OIDC_STORAGE_KEY、OIDC_COOKIE_KEY、OIDC_SIGNING_JWK），环境文件权限 0600，升级及恢复时不要重新生成。
+- 前后端同源部署：OIDC_ISSUER=https://实际域名/oidc、ADMIN_WEB_URL=https://实际域名、API_DOCS_ENABLED=false。
+- 生产使用 HTTPS。反向代理必须覆盖 Host、X-Forwarded-For、X-Forwarded-Proto、X-Forwarded-Host 等转发头，不信任客户端提交的转发头。
+- HOST 在宿主机运行时默认 127.0.0.1，Docker 镜像默认 0.0.0.0。禁止将后端监听端口直接暴露到公网。
+- OIDC_TRUST_PROXY=loopback 仅信任 127.0.0.1 和 ::1；桥接网络使用实际代理容器的固定 IP，可逗号分隔多个确定的 IP，禁止信任整个共享子网。配置可信代理后，来自非可信 TCP 对端的 OIDC 请求会被拒绝。
+
+## 1Panel Docker Compose 编排
+
+在 1Panel PostgreSQL 中创建空数据库 authsys 和具有该数据库 DDL 权限的独立用户。确认 PostgreSQL、Redis 与反向代理都连接到实际的 1panel-network。
+
+```yaml
+services:
+  authorization-system:
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.1.1
+    container_name: authorization-system
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3100"
+      TZ: Asia/Shanghai
+    networks:
+      - 1panel-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+networks:
+  1panel-network:
+    external: true
+```
+
+将环境文件保存在编排目录，填写实际数据库和 Redis 容器名称（并对 URI 密码进行百分号编码），不要使用下列占位值：
+
+```dotenv
+DATABASE_URL=postgresql://authsys:数据库密码@实际PostgreSQL容器名:5432/authsys
+REDIS_URL=redis://:Redis密码@实际Redis容器名:6379/独立逻辑库编号
+SNOWFLAKE_WORKER_ID=0
+OIDC_ISSUER=https://实际域名/oidc
+ADMIN_WEB_URL=https://实际域名
+OIDC_TRUST_PROXY=实际OpenResty固定容器IP
+API_DOCS_ENABLED=false
+# 以下五项必须预先安全生成并持久保存，不能留空：
+PERSON_UNIQUE_KEY=实际64位十六进制密钥
+PERSON_DATA_KEY=实际64位十六进制密钥
+OIDC_STORAGE_KEY=实际64位十六进制密钥
+OIDC_COOKIE_KEY=实际64位十六进制密钥
+OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
+```
+
+可使用项目的 pnpm keys:init 在本地安全生成缺失的独立生产密钥，或使用镜像中的 Node crypto 生成。不要覆盖已有生产密钥、不要复制开发密钥。
+
+若 OpenResty 和应用均加入 1panel-network，反向代理目标为 http://authorization-system:3100，不需要 ports 映射。通过 docker network inspect 1panel-network 确认实际网络和代理 IP；代理重建导致 IP 变化时同步更新 OIDC_TRUST_PROXY。如果代理使用宿主机网络，则须另行配置仅回环的端口映射及实际可信 TCP 对端；不要将共享网络整体设为可信。反向代理、域名和证书由部署者配置。
+
+## 首次网页初始化
+
+启动编排后，空数据库不再导致 SnowflakeState 查询失败。程序先检查真实数据库是否为空，空库只开放初始化入口与状态接口，不启动依赖业务表的 NestJS/OIDC 服务。
+
+1. 从受保护的容器日志中获取 30 分钟有效的一次性初始化链接。
+2. 在配置好的 HTTPS 域名打开链接，填写集团名称、超级管理员用户名及两次密码。
+3. 后端检查 Redis、获取数据库级初始化锁、重新确认空库，执行镜像内 Prisma 8 迁移图及契约校验。
+4. 在同一事务内创建根组织、基础字段、人员、账号及超级管理员；初始化成功后立即切换至完整后端并跳转管理后台，无需手动执行 Prisma 命令或重启容器。
+5. 初始化链接立即失效；过期时重启未初始化的容器获取新链接。不要公开容器日志或代理中的初始化链接，初始化接口应禁止记录完整 URL。
+
+`/api/health` 在等待初始化时返回 code=0、data.status=setup_required（初始化服务可用，但业务尚未就绪）；完成后为 ok。`/api/setup-status` 的 data.required 表示是否仍需系统初始化。未初始化时业务 API 不开放。若 Redis/配置或迁移失败，请检查受保护日志；不要手工创建缺失表、清库或覆盖已有数据。
+
+已迁移但业务空库仍可使用原有一次性系统初始化页面。已初始化数据库直接启动且校验契约；旧版本或不匹配的非空数据库不会被当成新安装自动迁移。首次安装应只启动一个应用实例；数据库级锁保护首次 DDL，并保留管理员创建事务的重复保护。
+
+## 已有数据库升级
+
+已有数据的版本升级依然需要先备份数据库和持久密钥，再由维护者执行显式迁移。此版本无新增数据库契约，若使用 v0.1.0 且数据库尚为空，只需要替换镜像版本，保留原来的环境配置和密钥，启动后走网页初始化。
+
+如后续版本确实新增迁移：
+
+```bash
+docker compose stop authorization-system
+docker compose pull authorization-system
+docker compose run --rm --no-deps authorization-system \
+  pnpm exec prisma db migrate --no-advance-ref --no-interactive
+docker compose run --rm --no-deps authorization-system \
+  pnpm exec prisma db verify --no-interactive
+docker compose up -d
+```
+
+## Linux 宿主机网络（备选方案）
+
+使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
+
+```bash
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.1.1
+docker pull "$IMAGE"
+docker run -d --name authorization-system-app --restart unless-stopped \
+  --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
+```
+
+宿主机使用 deploy/Caddyfile.image 代理所有路径至 127.0.0.1:3100。首次空库使用同一网页初始化流程。旧的 deploy/Caddyfile 可用于宿主机 Node + 独立管理后台静态目录部署，前端构建时设置 VITE_OIDC_ISSUER。真实证书、DNS、外网及生产负载须在正式环境验收。
 
 ## GitHub Actions 容器镜像
 
-新增根目录 Dockerfile 和 .github/workflows/docker-image.yml。默认生成一个 linux/amd64 镜像，包含 NestJS 后端、React 管理后台静态产物、Prisma 迁移文件及 CLI。前后端同源，前端运行时使用当前域名的 /oidc，不需要构建时写死生产域名。PostgreSQL、Redis、Caddy 仍独立部署。非 root 用户运行，健康检查请求 /api/health 并校验 VO code=0。
+.github/workflows/docker-image.yml 默认构建 linux/amd64 单镜像，包含 NestJS、React 静态产物和 Prisma CLI/迁移文件。以非 root 用户运行。仅推送 v* 版本 Tag 时触发，发布同名版本、sha-完整提交 SHA 和 latest（最近成功发布的版本）。使用 GitHub 内置 GITHUB_TOKEN 的 packages:write 权限；仓库/组织须允许发布 Packages，按需设置包可见性。
 
-仅推送 v* 版本 Tag 时构建、验证并发布镜像，普通分支 push 和 PR 不触发。推送至 ghcr.io/<owner>/<repository>（自动小写），每次发布同名版本、sha-<完整提交 SHA> 和 latest（最后成功发布的版本）。使用 GitHub 内置 GITHUB_TOKEN 的 packages:write 权限，不需要配置第三方镜像仓库密码。GitHub 组织及仓库须允许 Actions 发布 Packages；首次发布后按需设置包的可见性和访问权限。未配置 GitHub 远端时需先由维护者创建/关联仓库并提交推送。
+镜像发布前验证文件、运行时导入及隔离 PostgreSQL/Redis 桥接网络下的真实容器空库初始化和重启。测试使用独立临时数据库，绝不连接正式环境。
 
-### Linux 生产部署（保持回环代理边界）
-
-以下使用独立生产环境文件（绝对路径 /srv/authsys/production.env，权限 0600）及预先配置的 PostgreSQL/Redis；持久密钥须独立生成并在升级时保留。OIDC_ISSUER=https://实际域名/oidc，ADMIN_WEB_URL=https://实际域名，OIDC_TRUST_PROXY=loopback，API_DOCS_ENABLED=false。数据库迁移前备份；禁止使用开发密钥。镜像启动不自动迁移数据库。
-
-```bash
-IMAGE=ghcr.io/<owner>/<repository>:<version>
-docker pull "$IMAGE"
-docker run --rm --network host --env-file /srv/authsys/production.env "$IMAGE" \
-  pnpm exec prisma db migrate --no-advance-ref --no-interactive
-docker run --rm --network host --env-file /srv/authsys/production.env "$IMAGE" \
-  pnpm exec prisma db verify --no-interactive
-docker run -d --name authorization-system-app --restart unless-stopped \
-  --network host --env-file /srv/authsys/production.env "$IMAGE"
-```
-
-宿主机使用 deploy/Caddyfile.image 反向代理所有路径至 127.0.0.1:3100（与旧版 Caddyfile 的独立静态目录部署二选一）。配置实际 AUTHSYS_DOMAIN/AUTHSYS_EMAIL，先校验 Caddy 配置再启动。仅对外开放 80/443。Node 仍绑定回环地址；普通 bridge 网络的 -p 3100:3100 无法直接访问该回环监听，不应为方便暴露后端而放宽信任代理边界。该 host-network 方案面向 Linux，Docker Desktop 不作为正式部署验收环境。
-
-本地构建：docker build -t authorization-system:local . 。.dockerignore 排除 tests、node_modules、dist、.env、.npmrc、Git 数据及本地工具目录。实际构建阶段重新安装锁定的依赖并编译源码，不依赖忽略的测试目录或已有 dist。
+本地构建：docker build -t authorization-system:local . 。.dockerignore 排除 tests、node_modules、dist、.env、.npmrc、Git 数据及本地工具目录。构建阶段重新安装锁定依赖并编译源码，不依赖本地测试文件或已有 dist。

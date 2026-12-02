@@ -12,7 +12,7 @@ COPY apps/admin-web/ apps/admin-web/
 RUN pnpm --filter @authsys/server build && pnpm --filter @authsys/admin-web build
 
 FROM base AS server-deps
-# Keep the server's Prisma CLI/toolchain for explicit migration and verification.
+# Keep the Prisma CLI/toolchain for first-install migration and verification.
 # The test workspace is excluded and the frontend is not linked in this stage.
 # pnpm also installs root-level tooling from the locked workspace.
 RUN pnpm --filter @authsys/server install --frozen-lockfile
@@ -20,6 +20,7 @@ RUN pnpm --filter @authsys/server install --frozen-lockfile
 FROM server-deps AS runtime
 ENV NODE_ENV=production \
     PORT=3100 \
+    HOST=0.0.0.0 \
     ADMIN_WEB_ROOT=/app/apps/admin-web/dist \
     API_DOCS_ENABLED=false
 COPY --from=build /app/apps/server/dist /app/apps/server/dist

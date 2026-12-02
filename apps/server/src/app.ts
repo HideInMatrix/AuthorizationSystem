@@ -36,7 +36,7 @@ export class AppModule {}
 const setups=new WeakMap<object,Setup>()
 export function getSetup(app:object){const setup=setups.get(app);if(!setup)throw new Error("Setup unavailable");return setup}
 export async function createApp(){
-  const app=await NestFactory.create<NestExpressApplication>(AppModule)
+  const app=await NestFactory.create<NestExpressApplication>(AppModule,{abortOnError:false})
   const oidc=app.get(OidcRuntime)
   const db=app.get(DatabaseService)
   const setup=new Setup(db,new URL(oidc.issuer).origin,oidc.adminOrigin)

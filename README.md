@@ -10,8 +10,6 @@ Node 24 / pnpm 11；Docker Desktop 仅运行 PostgreSQL 与 Redis。已有 .env 
 pnpm install --frozen-lockfile
 pnpm keys:init
 pnpm infra:up
-pnpm db:migrate
-pnpm db:verify
 ```
 
 启动项目：
@@ -20,13 +18,13 @@ pnpm db:verify
 pnpm dev
 ```
 
-首次启动检测到空业务库时，后端终端输出随机初始化 URL（30 分钟有效）。复制链接到浏览器，填写集团名称、管理员用户名、密码和确认密码。成功后自动跳转管理后台，链接立即失效。过期时重启后端生成新链接。不要分享链接；正常登录页不会显示链接。
+首次启动检测到空 PostgreSQL 数据库时，先开放受保护的网页初始化入口，后端终端输出随机初始化 URL（30 分钟有效）。复制链接到浏览器，填写集团名称、管理员用户名、密码和确认密码。提交后检查 Redis、执行内置 Prisma 迁移和契约校验，再创建系统初始记录；成功后自动启用完整服务并跳转管理后台，链接立即失效。已迁移的空业务库也可通过原有网页初始化。过期时重启未初始化的后端生成新链接。不要分享链接；正常登录页不会显示链接。已有非空数据库升级仍须显式迁移，不能当成空库重新初始化。首次安装回归测试：pnpm test:installation。
 
 管理后台：http://127.0.0.1:5173  
 后端：http://127.0.0.1:3100/api/health  
 OIDC discovery：http://127.0.0.1:3100/oidc/.well-known/openid-configuration
 
-已配置本机 Node 24.22.3、数据库及持久密钥。现有开发库已迁移 22 张表，用户已完成首次初始化。首次启动后通过网页初始化即可。
+已有开发数据库保留原有数据与持久密钥；如果升级后契约不匹配，先备份再执行 pnpm db:migrate 和 pnpm db:verify。新建空库不需要在启动前运行这两个命令。
 
 ## 测试
 
@@ -74,4 +72,4 @@ test:db 包含基础、招生、账号/授权、OIDC/HTTP、第三方模拟测�
 
 ## 镜像发布
 
-GitHub Actions 工作流位于 `.github/workflows/docker-image.yml`，构建包含后端与管理后台的单个镜像并推送 GHCR。默认发布 linux/amd64，仅推送 v* 版本 Tag 时触发。镜像部署、显式数据库迁移及 HTTPS 代理见 [deploy/README.md](deploy/README.md)。
+GitHub Actions 工作流位于 `.github/workflows/docker-image.yml`，构建包含后端与管理后台的单个镜像并推送 GHCR。默认发布 linux/amd64，仅推送 v* 版本 Tag 时触发。1Panel 桥接网络、首次网页初始化、已有数据库显式升级及 HTTPS 代理见 [deploy/README.md](deploy/README.md)。

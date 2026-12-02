@@ -4,6 +4,7 @@ import { createClient } from 'redis'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {isIP} from 'node:net'
+import {publicOrigins,trustedProxies} from './proxy.js'
 import { AccountService } from '../account/account.service.js'
 import { AccessService,AccessError } from '../access/access.service.js'
 import { PersonService } from '../person/person.service.js'
@@ -34,9 +35,10 @@ async function form(req:IncomingMessage){
 export type BearerPrincipal={kind:'administrator';accountId:bigint}|{kind:'user';accountId:bigint;appId:bigint}|{kind:'application';appId:bigint}
 @Injectable()
 export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
-  readonly issuer=env('OIDC_ISSUER')
-  readonly adminOrigin=new URL(env('ADMIN_WEB_URL')).origin
-  private readonly trustProxy=process.env.OIDC_TRUST_PROXY==='loopback'
+  private readonly origins=publicOrigins()
+  readonly issuer=this.origins.issuer
+  readonly adminOrigin=this.origins.adminOrigin
+  private readonly trustProxy=trustedProxies()
   readonly provider:Provider
   private readonly redis=createClient({url:env('REDIS_URL'),socket:{connectTimeout:3000,reconnectStrategy:false}})
   private readonly prefix='authsys:oidc:'+digest(env('DATABASE_URL')).slice(0,16)+':'
@@ -46,8 +48,6 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   constructor(private readonly storage:OidcStorage,private readonly accounts:AccountService,private readonly access:AccessService,private readonly persons:PersonService,private readonly affiliation:AffiliationService,private readonly external:ExternalLoginService){
     this.redis.on('error',()=>{/* Dependency failure is handled fail-closed by the operation. */})
     const issuer=new URL(this.issuer)
-    if(issuer.pathname!=='/oidc'||issuer.search||issuer.hash||(!['127.0.0.1','localhost','[::1]'].includes(issuer.hostname)&&issuer.protocol!=='https:'))throw new Error('Invalid OIDC issuer')
-    if(issuer.protocol==='https:'&&(!this.trustProxy||new URL(this.adminOrigin).protocol!=='https:'))throw new Error('HTTPS issuer requires a trusted loopback TLS proxy and HTTPS admin origin')
     const jwk=JSON.parse(Buffer.from(env('OIDC_SIGNING_JWK'),'base64url').toString())
     const previousJwks=(process.env.OIDC_SIGNING_PREVIOUS_JWKS??'').split(',').filter(Boolean).map(v=>JSON.parse(Buffer.from(v,'base64url').toString()))
     const cookieKey=env('OIDC_COOKIE_KEY')
@@ -90,7 +90,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       },
     }
     this.provider=new Provider(this.issuer,config)
-    this.provider.proxy=this.trustProxy
+    this.provider.proxy=this.trustProxy.enabled
     this.provider.registerGrantType(MINI_GRANT,ctx=>this.miniLogin(ctx),['wechat_code','nonce','registration'])
     this.provider.registerGrantType(WECOM_WORKBENCH_GRANT,ctx=>this.workbenchLogin(ctx),['wecom_code','wecom_state','nonce'])
     this.callback=this.provider.callback()
@@ -211,7 +211,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   }
   private requestIp(req:IncomingMessage){
     const remote=req.socket.remoteAddress??'unknown'
-    if(!this.trustProxy||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remote))return remote
+    if(!this.trustProxy.contains(remote))return remote
     const forwarded=req.headers['x-forwarded-for']
     return typeof forwarded==='string'&&isIP(forwarded.trim())?forwarded.trim():remote
   }
@@ -301,6 +301,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     return response(res,400,'<p>该登录方式暂不支持。</p>')
   }
   async handle(req:IncomingMessage,res:ServerResponse){
+    // oidc-provider trusts forwarded headers globally when proxy=true. Never
+    // allow an untrusted peer to reach it in that mode.
+    if(this.trustProxy.enabled&&!this.trustProxy.contains(req.socket.remoteAddress))return response(res,403,'<p>请求未经过可信代理。</p>')
     try{
       const path=new URL(req.url??'/',this.issuer).pathname
       if(req.method==='POST'&&path==='/token'&&!await this.limit('token:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
