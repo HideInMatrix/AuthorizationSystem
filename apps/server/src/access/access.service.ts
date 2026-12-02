@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common'
 import { DatabaseService } from '../prisma/database.module.js'
 import { AuditService, type Transaction } from '../common/audit.service.js'
 import { SnowflakeService } from '../common/snowflake.service.js'
-import type { OperationSource } from '../common/operation-source.js'
+import { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from './lock.js'
 import { isDeletedApplication } from './application-lifecycle.js'
@@ -26,8 +26,10 @@ async function requirePerson(tx:Transaction,id:bigint){serializeId(id);if(!await
 async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Organization.where({id}).first())throw new AccessError('NOT_FOUND')}
 type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
 function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:row.authConfig}}
-type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'}
-function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
+export type AutoMethod='password'|'sso'|'wecom_web'|'wechat_web'|'wechat_mini'
+export type VerifiedIdentity={provider:string;namespace:string;subject:string}
+type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto'}
+function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated','auto'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
 /** Registered RP initiation endpoint, not a caller-supplied redirect. */
 function workbenchUri(value:unknown):string|null{
   if(value===null||value===undefined||value==='')return null
@@ -52,7 +54,7 @@ export class AccessService {
     const mode=input.clientMode??'confidential'
     if(!['public','confidential'].includes(mode))throw new AccessError('INVALID_CLIENT_MODE')
     const id=await this.ids.next(),name=nameOf(input.name),url=urlOf(input.url)
-    const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'authorized'})
+    const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'auto'})
     const authConfig=configOf({returnIdentities:input.returnIdentities??false})
     return this.audit.mutate(source,{action:'application.create',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx)
@@ -71,6 +73,7 @@ export class AccessService {
       if(!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
       const authConfig=configOf({...configOf(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.workbenchLoginUri===undefined?{}:{workbenchLoginUri:patch.workbenchLoginUri})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
+      if(row.accessPolicy==='auto'&&policy.accessPolicy!=='auto')await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${id}`.affectedCount().build())
       await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
     })
   }
@@ -85,6 +88,7 @@ export class AccessService {
       await tx.orm.public.Application.where({id}).update({status:'disabled',registrationPolicy:'closed',accessPolicy:'authorized',url:null,authConfig:{deletedAt:now.toISOString()},updatedAt:now})
       await tx.execute(tx.raw.sql`DELETE FROM public.application_org_grant WHERE app_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.application_person_grant WHERE app_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.application_api_grant WHERE app_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.application_field_grant WHERE app_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.application_auth_provider WHERE app_id=${id}`.affectedCount().build())
@@ -102,7 +106,7 @@ export class AccessService {
   }
   async setPersonGrant(source:OperationSource,appId:bigint,personId:bigint,decision:'allow'|'deny'|'default'){
     if(!['allow','deny','default'].includes(decision))throw new AccessError('INVALID_REQUEST')
-    await this.audit.mutate(source,{action:'application.person.grant',resourceType:'application',resourceId:appId,relatedResourceId:personId},async tx=>{
+    await this.audit.mutate(source,{action:'application.person.grant',resourceType:'application',resourceId:appId,relatedResourceId:personId,decision},async tx=>{
       await lockAccess(tx);await requireApp(tx,appId);await requirePerson(tx,personId)
       if(decision==='default')await tx.execute(tx.raw.sql`DELETE FROM public.application_person_grant WHERE app_id=${appId} AND person_id=${personId}`.affectedCount().build())
       else await tx.execute(tx.raw.sql`INSERT INTO public.application_person_grant(app_id,person_id,decision,created_at,updated_at) VALUES (${appId},${personId},${decision},now(),now()) ON CONFLICT(app_id,person_id) DO UPDATE SET decision=excluded.decision,updated_at=now()`.affectedCount().build())
@@ -119,13 +123,103 @@ export class AccessService {
         WHEN g.decision='deny' THEN 'denied'
         WHEN g.decision='allow' THEN 'allowed'
         WHEN app.access_policy='authenticated' THEN 'allowed'
-        WHEN app.access_policy='authorized' AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN member_nodes n ON n.id=x.organization_id WHERE x.app_id=app.id) THEN 'allowed'
+        WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN member_nodes n ON n.id=x.organization_id WHERE x.app_id=app.id) THEN 'allowed'
+        WHEN app.access_policy='auto' AND EXISTS(SELECT 1 FROM public.application_auto_grant ag WHERE ag.app_id=app.id AND ag.person_id=p.id) THEN 'allowed'
         ELSE 'denied' END AS decision
       FROM public.account a JOIN public.person p ON p.id=a.person_id CROSS JOIN public.application app
       LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
       WHERE a.person_id=${accountId} AND app.id=${appId}
     `.returnsRow({decision:'pg/text@1'}).build())
     return rows[0]?.decision==='allowed'
+  }
+  /** Only called from verified authentication paths; never from a user token or request flag. */
+  async canAutoJoin(accountId:bigint,appId:bigint,method:AutoMethod,identity?:VerifiedIdentity,tx?:Transaction){
+    const db=tx??this.db.client
+    const app=await db.orm.public.Application.where({id:appId}).first()
+    if(!app||app.status!=='active'||app.accessPolicy!=='auto'||isDeletedApplication(app))return false
+    const account=await db.orm.public.Account.where({personId:accountId}).first()
+    const person=await db.orm.public.Person.where({id:accountId}).first()
+    if(account?.status!=='active'||person?.status!=='active')return false
+    if((await db.orm.public.ApplicationPersonGrant.where({appId,personId:accountId}).first())?.decision==='deny')return false
+    const links=await db.orm.public.ApplicationAuthProvider.where({appId}).all()
+    // A configured external channel is not bypassable using a password alone.
+    if(method==='password'||method==='sso')return links.length===0
+    if(!identity||identity.provider!==(method==='wecom_web'?'wecom':'wechat'))return false
+    for(const link of links){
+      const provider=await db.orm.public.AuthProvider.where({id:link.providerId}).first()
+      if(provider?.enabled&&provider.kind===method&&provider.appId===identity.namespace)return true
+    }
+    return false
+  }
+  async admitVerified(accountId:bigint,appId:bigint,method:AutoMethod,identity?:VerifiedIdentity,registered=false){
+    // Record auto membership even if an organization/manual allow already exists.
+    // Explicit deny is never overwritten, and a manual-only policy never auto-enrolls.
+    if(await this.canAutoJoin(accountId,appId,method,identity)&&!await this.db.client.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first()){
+      const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId,accountId})
+      await this.audit.mutate(source,{action:'application.auto.grant',resourceType:'application',resourceId:appId,relatedResourceId:accountId,authorizationSource:registered?'registration:'+method:method},async tx=>{
+        await lockAccess(tx)
+        if(!await this.canAutoJoin(accountId,appId,method,identity,tx))return false
+        if(identity&&!(await tx.orm.public.LoginIdentity.where({accountId,...identity}).first()))return false
+        if(await tx.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first())return false
+        await tx.orm.public.ApplicationAutoGrant.create({appId,personId:accountId,source:registered?'registration:'+method:method,createdAt:new Date()})
+        return true
+      },undefined,result=>result)
+    }
+    return this.admission(accountId,appId)
+  }
+  /** Administrative effective access view, using the same precedence as admission. */
+  async applicationMembers(appId:bigint,page:number,size:number,filter:'all'|'registered'|'allowed'|'denied'='all'){
+    await this.getApp(appId)
+    const rows=await this.db.client.query(this.db.client.raw.sql`
+      WITH RECURSIVE ancestors(person_id,org_id) AS (
+        SELECT person_id,organization_id FROM public.person_organization
+        UNION SELECT n.person_id,o.parent_id FROM ancestors n JOIN public.organization o ON o.id=n.org_id WHERE o.parent_id IS NOT NULL
+      ), members AS (
+        SELECT p.id::text AS "personId", COALESCE(a.created_app_id::text,'') AS "registeredAppId", COALESCE(a.registration_method,'') AS "registrationMethod",
+          COALESCE(a.created_at::text,'') AS "registeredAt", COALESCE(g.decision,'default') AS "manualDecision",
+          COALESCE(ag.source,'') AS "autoSource", COALESCE(ag.created_at::text,'') AS "autoAt",
+          COALESCE(CASE WHEN g.decision IS NOT NULL THEN g.updated_at
+          WHEN app.access_policy='authenticated' THEN NULL
+          WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id) THEN (SELECT min(x.created_at) FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id)
+          WHEN app.access_policy='auto' THEN ag.created_at END::text,'') AS "grantAt",
+          CASE WHEN a.person_id IS NULL OR a.status<>'active' OR p.status<>'active' OR app.status<>'active' THEN 'disabled'
+          WHEN g.decision='deny' THEN 'denied' WHEN g.decision='allow' THEN 'allowed'
+          WHEN app.access_policy='authenticated' THEN 'allowed'
+          WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id) THEN 'allowed'
+          WHEN app.access_policy='auto' AND ag.person_id IS NOT NULL THEN 'allowed' ELSE 'denied' END AS decision,
+          CASE WHEN g.decision='deny' THEN 'manual_deny' WHEN g.decision='allow' THEN 'manual'
+          WHEN app.access_policy='authenticated' THEN 'authenticated'
+          WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id) THEN 'organization'
+          WHEN app.access_policy='auto' AND ag.person_id IS NOT NULL THEN 'automatic' ELSE 'none' END AS source,
+          (a.created_app_id=app.id OR g.person_id IS NOT NULL OR ag.person_id IS NOT NULL) AS related
+        FROM public.person p CROSS JOIN public.application app LEFT JOIN public.account a ON a.person_id=p.id
+        LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
+        LEFT JOIN public.application_auto_grant ag ON ag.app_id=app.id AND ag.person_id=p.id WHERE app.id=${appId}
+      ) SELECT "personId","registeredAppId","registrationMethod","registeredAt","manualDecision","autoSource","autoAt","grantAt",decision,source
+      FROM members WHERE (related OR source<>'none') AND (${filter}='all' OR (${filter}='registered' AND "registeredAppId"=${String(appId)}) OR (${filter}='allowed' AND decision='allowed') OR (${filter}='denied' AND decision<>'allowed'))
+      ORDER BY "personId"::bigint LIMIT ${size} OFFSET ${(page-1)*size}
+    `.returnsRow({personId:'pg/text@1',registeredAppId:'pg/text@1',registrationMethod:'pg/text@1',registeredAt:'pg/text@1',manualDecision:'pg/text@1',autoSource:'pg/text@1',autoAt:'pg/text@1',grantAt:'pg/text@1',decision:'pg/text@1',source:'pg/text@1'}).build())
+    return rows.map(r=>({...r,registeredAppId:r.registeredAppId||null,registrationMethod:r.registrationMethod||null,registeredAt:r.registeredAt?new Date(r.registeredAt).toISOString():null,autoSource:r.autoSource||null,autoAt:r.autoAt?new Date(r.autoAt).toISOString():null,grantAt:r.grantAt?new Date(r.grantAt).toISOString():null}))
+  }
+  async personApplications(personId:bigint){
+    const apps=await this.listApps()
+    const person=await this.db.client.orm.public.Person.where({id:personId}).first()
+    if(!person)throw new AccessError('NOT_FOUND')
+    const account=await this.db.client.orm.public.Account.where({personId}).first()
+    const manual=await this.db.client.orm.public.ApplicationPersonGrant.where({personId}).all(),automatic=await this.db.client.orm.public.ApplicationAutoGrant.where({personId}).all()
+    const rows=await this.db.client.query(this.db.client.raw.sql`
+      WITH RECURSIVE ancestors(id) AS (SELECT organization_id FROM public.person_organization WHERE person_id=${personId}
+      UNION SELECT o.parent_id FROM ancestors n JOIN public.organization o ON o.id=n.id WHERE o.parent_id IS NOT NULL)
+      SELECT g.app_id::text AS id,min(g.created_at)::text AS at FROM public.application_org_grant g JOIN ancestors n ON n.id=g.organization_id GROUP BY g.app_id
+    `.returnsRow({id:'pg/text@1',at:'pg/text@1'}).build())
+    const orgs=new Map(rows.map(r=>[r.id,r.at]))
+    return apps.map(app=>{
+      const g=manual.find(r=>String(r.appId)===app.id),ag=automatic.find(r=>String(r.appId)===app.id)
+      const source=g?.decision==='deny'?'manual_deny':g?.decision==='allow'?'manual':app.accessPolicy==='authenticated'?'authenticated':(app.accessPolicy==='authorized'||app.accessPolicy==='auto')&&orgs.has(app.id)?'organization':app.accessPolicy==='auto'&&ag?'automatic':'none'
+      const decision=app.status!=='active'||person.status!=='active'||account?.status!=='active'?'disabled':source==='none'||source==='manual_deny'?'denied':'allowed'
+      const grantAt=g?.updatedAt.toISOString()??(source==='organization'?new Date(orgs.get(app.id)!).toISOString():source==='automatic'?ag?.createdAt.toISOString()??null:null)
+      return {appId:app.id,appName:app.name,source,decision,grantAt,manualDecision:g?.decision??'default',autoSource:ag?.source??null,autoAt:ag?.createdAt.toISOString()??null,registered:account?.createdAppId?.toString()===app.id}
+    }).filter(r=>r.source!=='none'||r.autoSource||r.registered)
   }
   async setApiGrants(source:OperationSource,appId:bigint,codes:string[]){
     if(!Array.isArray(codes)||codes.some(c=>!OPERATIONS.some(o=>o===c))||new Set(codes).size!==codes.length)throw new AccessError('INVALID_OPERATION')
@@ -222,5 +316,17 @@ export class AccessService {
     return admin
   }
   async listAdministrators(){const rows=await this.db.client.orm.public.Administrator.all(),scopes=await this.db.client.orm.public.AdministratorOrg.all();return rows.map(r=>({personId:String(r.accountId),kind:r.kind,enabled:r.enabled,capabilities:r.capabilities,organizationIds:scopes.filter(s=>s.accountId===r.accountId).map(s=>String(s.organizationId))}))}
+  async sourceApplications(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).map(r=>({id:String(r.id),name:r.name,deleted:isDeletedApplication(r)}))}
+  async personSources(personId:bigint,includeAccount=true){
+    const p=await this.db.client.orm.public.Person.where({id:personId}).first()
+    if(!p)throw new AccessError('NOT_FOUND')
+    const a=includeAccount?await this.db.client.orm.public.Account.where({personId}).first():undefined
+    const lookup=async(id:bigint|null|undefined)=>{
+      if(!id)return null
+      const app=await this.db.client.orm.public.Application.where({id}).first()
+      return {id:String(id),name:app?.name??String(id),deleted:!!app&&isDeletedApplication(app)}
+    }
+    return {createdSource:await lookup(p.createdAppId),registeredSource:await lookup(a?.createdAppId),registrationMethod:a?.registrationMethod??null,registeredAt:a?.createdAt.toISOString()??null}
+  }
   async auditLogs(page=1,size=20){return (await this.db.client.orm.public.AuditLog.orderBy(r=>r.id.desc()).offset((page-1)*size).limit(size).all()).map(r=>({id:String(r.id),appId:r.appId?.toString()??null,actorAccountId:r.actorAccountId?.toString()??null,action:r.action,resourceType:r.resourceType,resourceId:r.resourceId?.toString()??null,occurredAt:r.occurredAt.toISOString(),result:r.result,detail:r.detail}))}
 }

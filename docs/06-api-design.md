@@ -158,3 +158,7 @@ OIDC UserInfo 返回当前认证主体的 sub 以及应用获准读取的信息�
 ### 应用凭证生命周期（v0.1.6）
 
 登记应用可选 clientMode（默认 confidential，公开客户端为 public），机密客户端在创建事务内自动生成密钥。查看 POST /api/v1/admin/applications/:id/secret，轮换 POST /api/v1/admin/applications/:id/secret/rotate（confirmName 为完整应用名称）；仅超级管理员，审计且 no-store。普通协议保存保留已有密钥；变更回调或客户端类型时撤销原协议记录；切换为公开客户端清除密钥。轮换拒绝旧密钥与已撤销的服务端凭证，不影响其他应用及统一身份绑定。
+
+### v0.1.8 自动授权及来源查询
+
+accessPolicy 支持 auto（新应用默认）、authorized（指定）、authenticated（认证后访问）；已有策略不自动变更。自动授权记录由真实身份认证服务端创建，管理员个人 deny 优先，default 恢复规则，不直接覆盖自动记录。新增超级管理员 GET /api/v1/admin/registration-sources（含已删除应用）、GET /api/v1/admin/applications/:id/members?page=1&pageSize=20&filter=registered（all/registered/allowed/denied）、GET /api/v1/admin/persons/:id/applications。人员及账号列表支持 registeredAppId、registrationMethod、status、registeredFrom/registeredTo（UTC 日期，下界含、上界不含），人员另支持 createdAppId。管理员查询返回 createdSource、registeredSource、registrationMethod、registeredAt；普通管理员仍受组织范围和 account.read 约束，业务 API 不新增来源字段。自动授权的记录和审计原子提交，注册来源在账号创建事务中写入；不自动认领已有档案。

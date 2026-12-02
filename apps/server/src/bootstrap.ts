@@ -22,7 +22,7 @@ export async function initializeSystem(db:DatabaseService,input:{rootName:string
     await tx.orm.public.Organization.create({id:rootId,parentId:null,name:rootName,createdAt:now,updatedAt:now})
     for(const [i,code] of BASE_FIELDS.entries())await tx.orm.public.PersonField.create({id:fieldIds[i],code,name:names[i],type:'text',required:false,uniqueEnabled:false,enabled:true,options:null,sort:i,createdAt:now,updatedAt:now})
     await tx.orm.public.Person.create({id:personId,...new PersonVault().seal(personId,{name:'系统管理员',mobile:null,idCard:null,extraFields:{}}),status:'active',...source.createdFields(now)})
-    await tx.orm.public.Account.create({personId,username,passwordHash,status:'active',...source.createdFields(now)})
+    await tx.orm.public.Account.create({personId,username,passwordHash,registrationMethod:'system',status:'active',...source.createdFields(now)})
     await tx.orm.public.PersonOrganization.create({personId,organizationId:rootId,createdAt:now})
     await tx.orm.public.Administrator.create({accountId,kind:'super',enabled:true,capabilities:[],createdAt:now,updatedAt:now})
     return {rootId:String(rootId),personId:String(personId),username}

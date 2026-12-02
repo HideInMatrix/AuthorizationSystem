@@ -22,9 +22,12 @@ const extra:Schema={type:'object',additionalProperties:dynamic}
 const personFields={name:nullable(str),mobile:nullable(str),idCard:nullable(str),extraFields:extra}
 const fieldMutable={name,type:en('text','number','date','datetime','single_select','multi_select','boolean'),required:bool,uniqueEnabled:bool,enabled:bool,options:nullable(arr(obj({code:str,name}))),sort:integer}
 const {type:fieldType,...fieldPatch}=fieldMutable
-const appMutable={name,url:nullable({type:'string',format:'uri'}),registrationPolicy:en('closed','open'),accessPolicy:en('authorized','authenticated'),returnIdentities:bool}
+const appMutable={name,url:nullable({type:'string',format:'uri'}),registrationPolicy:en('closed','open'),accessPolicy:en('authorized','authenticated','auto'),returnIdentities:bool}
 const grantField=obj({fieldId:id,canRead:bool,canWrite:bool})
 const adminProps={personId:id,kind:en('super','normal'),capabilities:arr(en(...ADMIN_CAPABILITIES)),organizationIds:arr(id)}
+const sourceApp=obj({id,name,deleted:bool})
+const sourceFields={createdSource:nullable(sourceApp),registeredSource:nullable(sourceApp),registrationMethod:nullable(str),registeredAt:nullable(date)}
+const memberFields={personId:id,registeredAppId:nullable(id),registrationMethod:nullable(str),registeredAt:nullable(date),manualDecision:en('default','allow','deny'),autoSource:nullable(str),autoAt:nullable(date),grantAt:nullable(date),decision:en('allowed','denied','disabled'),source:en('manual','manual_deny','authenticated','organization','automatic','none')}
 const schemas:Record<string,Schema>={
   Error:obj({code:{type:'integer',minimum:400,maximum:599},msg:str,data:{type:'null'}}),
   Ok:obj({ok:{type:'boolean',const:true}}),
@@ -54,10 +57,13 @@ const schemas:Record<string,Schema>={
   Me:obj({...adminProps,operations:arr(en(...OPERATIONS)),availableCapabilities:arr(en(...ADMIN_CAPABILITIES))}),
   Audit:obj({id,appId:nullable(id),actorAccountId:nullable(id),action:str,resourceType:str,resourceId:nullable(id),occurredAt:date,result:str,detail:{type:'object',additionalProperties:true}}),
 }
+schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
+schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
 schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
+const registrationQuery=[...paging,...['registeredAppId','registrationMethod','status','registeredFrom','registeredTo'].map(name=>({name,in:'query',schema:str}))]
 const relQuery=[...paging,...['relationTypeId','organizationId'].map(name=>({name,in:'query',schema:id})),{name:'direction',in:'query',schema:en('in','out')}]
 const resultVO=(data:Schema)=>obj({code:{type:'integer',const:0},msg:str,data})
 const businessResponse=(data:Schema)=>({description:'HTTP 200；code=0 成功，code=原 HTTP 错误状态码时失败，msg 为后端说明。',content:{'application/json':{schema:{oneOf:[resultVO(data),ref('Error')]}}}})
@@ -99,9 +105,9 @@ admin('get','/organizations','organizations','组织树',arr(org))
 admin('post','/organizations','createOrg','创建下级组织',org,obj({parentId:id,name}))
 admin('patch','/organizations/{id}','updateOrg','修改组织',org,optional({name,parentId:nullable(id)}))
 admin('delete','/organizations/{id}','removeOrg','删除组织',ok)
-admin('get','/persons','persons','人员列表',list(person),undefined,paging)
+admin('get','/persons','persons','人员列表',list(ref('AdminPerson')),undefined,[...registrationQuery,{name:'createdAppId',in:'query',schema:id}])
 admin('post','/persons','createPerson','创建或匹配人员',match,input)
-admin('get','/persons/{id}','person','人员详情',person)
+admin('get','/persons/{id}','person','人员详情',ref('AdminPerson'))
 admin('patch','/persons/{id}','updatePerson','修改人员',person,input)
 admin('put','/persons/{id}/status','personStatus','人员状态',ok,obj({status}))
 admin('get','/persons/{id}/organizations','memberships','人员归属',arr(id))
@@ -122,8 +128,8 @@ admin('patch','/relation-types/{id}','updateRelationType','修改关系类型',r
 admin('get','/persons/{id}/relations','relations','人员关系',arr(relation),undefined,relQuery)
 admin('post','/persons/{id}/relations','addRelation','建立关系',ref('RelationMatch'),relationInput)
 admin('delete','/persons/{id}/relations/{rel}','removeRelation','移除关系',ok)
-admin('get','/accounts','accounts','账号列表',arr(account),undefined,paging)
-admin('get','/persons/{id}/account','personAccount','人员账号',nullable(account))
+admin('get','/accounts','accounts','账号列表',arr(ref('AdminAccount')),undefined,registrationQuery)
+admin('get','/persons/{id}/account','personAccount','人员账号',nullable(ref('AdminAccount')))
 admin('post','/persons/{id}/account','createAccount','创建密码账号',account,obj({username,password}))
 admin('put','/accounts/{id}/status','accountStatus','账号状态',ok,obj({status}))
 admin('put','/accounts/{id}/password','password','重置密码',ok,obj({username,password}))
@@ -132,6 +138,9 @@ admin('delete','/accounts/{id}/identities/{login}','unbindLogin','解绑登录�
 admin('get','/accounts/{id}/sessions','sessions','账号会话',arr(ref('Session')))
 admin('post','/accounts/{id}/sessions/revoke','revoke','强制下线',ref('Revoke'),optional({sessionId:str}))
 admin('get','/applications','apps','应用列表',arr(ref('Application')))
+admin('get','/registration-sources','registrationSources','历史来源应用列表',arr(sourceApp))
+admin('get','/applications/{id}/members','applicationMembers','应用授权人员及注册来源',list(obj({...memberFields,name:nullable(str),...sourceFields})),undefined,[...paging,{name:'filter',in:'query',schema:en('all','registered','allowed','denied')}])
+admin('get','/persons/{id}/applications','personApplications','人员应用授权关系',arr(obj({appId:id,appName:str,source:memberFields.source,decision:memberFields.decision,manualDecision:memberFields.manualDecision,autoSource:nullable(str),autoAt:nullable(date),grantAt:nullable(date),registered:bool})))
 admin('post','/applications','createApp','登记应用',ref('Application'),obj({...appMutable,clientMode:en('public','confidential')},['name']))
 admin('get','/applications/{id}','app','应用详情',ref('ApplicationDetail'))
 admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status,workbenchLoginUri:nullable({type:'string',format:'uri'})}))

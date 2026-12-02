@@ -1,7 +1,8 @@
 import {useState} from 'react'
+import {SourceDetails,SourceFilters,useRegistrationFilters,sourceName,methodLabel,grantLabel} from '../components/registration'
 import {Button} from '../components/ui/button'
 import {api,useData} from '../lib/api'
-import type {Person,Field as FieldDef,Me,Organization,IdentityType,RelationType,Identity,Relation,Account} from '../lib/types'
+import type {PersonApplication,Person,Field as FieldDef,Me,Organization,IdentityType,RelationType,Identity,Relation,Account} from '../lib/types'
 import {PageTitle,Panel,DataState,Table,Status,Id,Input,Select,Field,Form,FormButtons,CreateButton,Refresh,useActions,value,can,Pagination,fmt} from '../components/layout'
 
 function fieldValue(field:FieldDef,person:Person|undefined){
@@ -27,9 +28,10 @@ function personBody(data:FormData,fields:FieldDef[]){
 }
 export function PersonPage({me}:{me:Me}){
   const [page,setPage]=useState(1),[selected,setSelected]=useState<string|null>(null),[creating,setCreating]=useState(false)
-  const list=useData<{items:Person[]}>('/admin/persons?page='+page+'&pageSize=20'),fields=useData<FieldDef[]>('/admin/person-fields'),actions=useActions()
+  const filters=useRegistrationFilters()
+  const list=useData<{items:Person[]}>('/admin/persons?page='+page+'&pageSize=20&'+filters.query),fields=useData<FieldDef[]>('/admin/person-fields'),actions=useActions()
   return <><PageTitle title="人员档案" description="统一人员资料、动态字段、组织归属、身份与人员关系。" action={<div className="toolbar"><Refresh onClick={()=>{list.reload();fields.reload()}}/>{me.kind==='super'&&<CreateButton label="创建人员" onClick={()=>{setSelected(null);setCreating(true)}}/>}</div>}/>
-    <Panel title="人员列表"><DataState load={list}>{data=>data.items.length?<Table headers={['姓名','手机号','人员 ID','状态','操作']}>{data.items.map(p=><tr key={p.personId} className={selected===p.personId?'selected':''}><td className="font-medium">{p.name||'未填写姓名'}</td><td>{p.mobile||'—'}</td><td><Id value={p.personId}/></td><td><Status value={p.status}/></td><td><button className="text-btn" onClick={()=>{setCreating(false);setSelected(p.personId)}}>详情</button></td></tr>)}</Table>:<div className="empty">暂无人员记录</div>}</DataState><Pagination page={page} setPage={setPage} hasMore={(list.data?.items.length??0)===20}/></Panel>
+    <Panel title="人员列表">{me.kind==='super'&&<SourceFilters filters={filters} resetPage={()=>setPage(1)} person/>}<DataState load={list}>{data=>data.items.length?<Table headers={['姓名','手机号','人员 ID','首次注册应用','注册渠道','状态','操作']}>{data.items.map(p=><tr key={p.personId} className={selected===p.personId?'selected':''}><td className="font-medium">{p.name||'未填写姓名'}</td><td>{p.mobile||'—'}</td><td><Id value={p.personId}/></td><td>{sourceName(p.registeredSource)}</td><td>{methodLabel(p.registrationMethod)}</td><td><Status value={p.status}/></td><td><button className="text-btn" onClick={()=>{setCreating(false);setSelected(p.personId)}}>详情</button></td></tr>)}</Table>:<div className="empty">暂无人员记录</div>}</DataState><Pagination page={page} setPage={setPage} hasMore={(list.data?.items.length??0)===20}/></Panel>
     {creating&&<Panel title="创建或匹配人员" description="重复匹配不会覆盖原档案。"><DataState load={fields}>{rules=><Form onSubmit={data=>actions.run(async()=>{const r=await api<{personId:string;result:string}>('/admin/persons','POST',personBody(data,rules));setCreating(false);setSelected(r.personId);list.reload()},'人员已创建或匹配')}><div className="form-grid">{rules.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f}/>)}</div><FormButtons busy={actions.busy} cancel={()=>setCreating(false)} label="创建 / 匹配"/></Form>}</DataState></Panel>}
     {selected&&<PersonDetails key={selected} id={selected} me={me} fields={fields.data??[]} close={()=>setSelected(null)} onChange={list.reload}/>}
     </>
@@ -37,12 +39,12 @@ export function PersonPage({me}:{me:Me}){
 function PersonDetails({id,me,fields,close,onChange}:{id:string;me:Me;fields:FieldDef[];close:()=>void;onChange:()=>void}){
   const detail=useData<Person>('/admin/persons/'+id),[tab,setTab]=useState('profile'),actions=useActions()
   const editable=can(me,'person.write')
-  const tabs=[['profile','基本资料'],['affiliation','归属与身份'],['relations','人员关系'],...(can(me,'account.read')?[['account','账号']]:[])]
+  const tabs=[['profile','基本资料'],['affiliation','归属与身份'],['relations','人员关系'],...(me.kind==='super'?[['applications','应用授权']]:[]),...(can(me,'account.read')?[['account','账号']]:[])]
   return <Panel title={detail.data?.name||'人员详情'} description={id} action={<Button className="secondary" onClick={close}>关闭</Button>}><div className="segment">{tabs.map(([key,label])=><button key={key} className={tab===key?'selected':''} onClick={()=>setTab(key)}>{label}</button>)}</div>
-  <DataState load={detail}>{p=>tab==='profile'?<><div className="toolbar mb-4"><Status value={p.status}/><span className="note">创建于 {fmt(p.createdAt)}</span></div>
+  <DataState load={detail}>{p=>tab==='profile'?<><div className="toolbar mb-4"><Status value={p.status}/><span className="note">创建于 {fmt(p.createdAt)}</span></div><SourceDetails data={p}/>
   {editable?<Form key={p.updatedAt+fields.map(f=>f.id).join(',')} onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id,'PATCH',personBody(data,fields));detail.reload();onChange()})}><div className="form-grid">{fields.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f} person={p}/>)}</div><FormButtons busy={actions.busy}/></Form>:<dl className="kv">{fields.filter(f=>f.enabled).map(f=><div key={f.id} className="contents"><dt>{f.name}</dt><dd>{String(fieldValue(f,p)??'—')}</dd></div>)}</dl>}
   {fields.some(f=>!f.enabled&&fieldValue(f,p)!==undefined&&fieldValue(f,p)!==null)&&<div className="note mt-3">停用字段的历史资料仍保留，不参与编辑。</div>}
-  {me.kind==='super'&&<div className="toolbar mt-4"><Button className={p.status==='active'?'danger':'secondary'} disabled={actions.busy} onClick={()=>{if(window.confirm('确认变更人员状态？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/status','PUT',{status:p.status==='active'?'disabled':'active'});detail.reload();onChange()})}}>{p.status==='active'?'停用人员':'启用人员'}</Button></div>}</>:tab==='affiliation'?<Affiliations id={id} me={me}/>:tab==='relations'?<Relations id={id} me={me}/>:<PersonAccount id={id} me={me}/>}</DataState></Panel>
+  {me.kind==='super'&&<div className="toolbar mt-4"><Button className={p.status==='active'?'danger':'secondary'} disabled={actions.busy} onClick={()=>{if(window.confirm('确认变更人员状态？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/status','PUT',{status:p.status==='active'?'disabled':'active'});detail.reload();onChange()})}}>{p.status==='active'?'停用人员':'启用人员'}</Button></div>}</>:tab==='affiliation'?<Affiliations id={id} me={me}/>:tab==='relations'?<Relations id={id} me={me}/>:tab==='applications'?<PersonApplications id={id}/>:<PersonAccount id={id} me={me}/>}</DataState></Panel>
 }
 function Affiliations({id,me}:{id:string;me:Me}){
   const organizations=useData<Organization[]>('/admin/organizations'),members=useData<string[]>('/admin/persons/'+id+'/organizations'),identities=useData<Identity[]>('/admin/persons/'+id+'/identities'),types=useData<IdentityType[]>('/admin/identity-types'),actions=useActions()
@@ -61,6 +63,11 @@ function PersonAccount({id,me}:{id:string;me:Me}){
   const account=useData<Account|null>('/admin/persons/'+id+'/account'),actions=useActions()
   if(account.loading)return <div className="empty">加载中</div>
   if(account.error)return <div className="empty">{account.error}</div>
-  if(account.data)return <dl className="kv"><dt>人员 ID</dt><dd><Id value={account.data.personId}/></dd><dt>用户名</dt><dd>{account.data.username??'未设置'}</dd><dt>状态</dt><dd><Status value={account.data.status}/></dd><dt>密码登录</dt><dd>{account.data.hasPassword?'已设置':'未设置'}</dd></dl>
+  if(account.data)return <><SourceDetails data={account.data}/><dl className="kv"><dt>人员 ID</dt><dd><Id value={account.data.personId}/></dd><dt>用户名</dt><dd>{account.data.username??'未设置'}</dd><dt>状态</dt><dd><Status value={account.data.status}/></dd><dt>密码登录</dt><dd>{account.data.hasPassword?'已设置':'未设置'}</dd></dl></>
   return <><p className="note mb-4">该人员尚无统一账号。</p>{me.kind==='super'&&<Form onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id+'/account','POST',{username:value(data,'username'),password:value(data,'password')});account.reload()})}><div className="form-grid"><Field label="用户名"><Input name="username" required pattern="[a-zA-Z0-9_.\-]{3,64}" autoComplete="off"/></Field><Field label="初始密码" help="至少 12 个字符"><Input name="password" type="password" required minLength={12} autoComplete="new-password"/></Field></div><FormButtons busy={actions.busy} label="创建统一账号"/></Form>}</>
+}
+
+function PersonApplications({id}:{id:string}){
+ const load=useData<PersonApplication[]>('/admin/persons/'+id+'/applications'),actions=useActions()
+ return <><div className="toolbar mb-3"><Refresh onClick={load.reload}/><p className="note">该人员已关联的应用、注册来源及实时准入状态。</p></div><DataState load={load}>{rows=><Table headers={['应用','注册来源','授权方式','授权时间','状态','操作']}>{rows.map(r=><tr key={r.appId}><td>{r.appName}<div><Id value={r.appId}/></div></td><td>{r.registered?'首次注册应用':'—'}</td><td>{grantLabel(r.source,r.autoSource)}{r.autoSource&&r.source!=='automatic'&&<div className="note">{grantLabel('automatic',r.autoSource)}</div>}</td><td>{fmt(r.grantAt)}</td><td><Status value={r.decision==='allowed'?'allow':r.decision==='disabled'?'disabled':'deny'}/></td><td><button className="text-btn" disabled={actions.busy} onClick={()=>{if(r.manualDecision!=='deny'&&!window.confirm('禁止访问此应用？'))return;void actions.run(async()=>{await api('/admin/applications/'+r.appId+'/person-grants/'+id,'PUT',{decision:r.manualDecision==='deny'?'default':'deny'});load.reload()})}}>{r.manualDecision==='deny'?'恢复访问规则':'禁止访问'}</button></td></tr>)}</Table>}</DataState></>
 }

@@ -1,12 +1,12 @@
 import { Injectable, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common'
-import Provider, { errors, type Configuration,type TokenEndpointGrantContext } from 'oidc-provider'
+import Provider, { errors,interactionPolicy, type Configuration,type TokenEndpointGrantContext } from 'oidc-provider'
 import { createClient } from 'redis'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {isIP} from 'node:net'
 import {publicOrigins,trustedProxies} from './proxy.js'
 import { AccountService } from '../account/account.service.js'
-import { AccessService,AccessError } from '../access/access.service.js'
+import { AccessService,AccessError,type AutoMethod,type VerifiedIdentity } from '../access/access.service.js'
 import { PersonService } from '../person/person.service.js'
 import { AffiliationService } from '../affiliation/affiliation.service.js'
 import { OperationSource } from '../common/operation-source.js'
@@ -54,6 +54,13 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const cookieKeys=[cookieKey,...(process.env.OIDC_COOKIE_PREVIOUS_KEYS??'').split(',').filter(Boolean)]
     if(cookieKeys.some(key=>!(/^[0-9a-f]{64}$/i.test(key))))throw new Error('Invalid OIDC_COOKIE_KEY')
     const storageRef=this.storage
+    const policy=interactionPolicy.base()
+    // A prior SSO identity without admission to an auto-enrollment app may
+    // prove its identity afresh. Resume/token paths never use this exception.
+    policy.get('login')!.checks.add(new interactionPolicy.Check('application_auto_join','Verify identity for application enrollment',async ctx=>{
+      const id=ctx.oidc.client?.clientId,accountId=ctx.oidc.session?.accountId
+      return ctx.oidc.route==='authorization'&&!!id&&id!==ADMIN_CLIENT&&!!accountId&&(await this.access.getApp(parseId(id))).accessPolicy==='auto'&&!await this.allowed(parseId(accountId),id)
+    }))
     const config:Configuration={
       adapter:class {constructor(name:string){return storageRef.adapter(name)} } as unknown as Configuration['adapter'],
       clients:[{client_id:ADMIN_CLIENT,client_name:'统一授权管理后台',redirect_uris:[this.adminOrigin+'/callback'],post_logout_redirect_uris:[this.adminOrigin+'/'],grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'none',scope:'openid profile'}],
@@ -76,7 +83,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       // No offline_access scope or refresh grant: the provider's default
       // issuance policy will not issue Refresh Tokens.
       ttl:{AccessToken:600,ClientCredentials:600,AuthorizationCode:90,Interaction:600,Session:86400,Grant:86400,IdToken:600},
-      interactions:{url:(_ctx,interaction)=>'/oidc/interaction/'+interaction.uid},
+      interactions:{policy,url:(_ctx,interaction)=>'/oidc/interaction/'+interaction.uid},
       clientBasedCORS:(_ctx,origin,client)=>(client.redirectUris??[]).some(uri=>new URL(uri).origin===origin),
       findAccount:async(ctx,sub,token)=>{
         // An initial forced enterprise login must identify the current platform
@@ -88,7 +95,12 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           const person=await this.persons.get(parseId(account.personId))
           if(account.status!=='active'||person.status!=='active'){if(!token)throw new errors.AccessDenied('Account unavailable');return undefined}
           const clientId=ctx.oidc.client?.clientId??token?.clientId
-          if(clientId&&!await this.allowed(parseId(sub),clientId)){if(!token)throw new errors.AccessDenied('Application access denied');return undefined}
+          if(clientId&&!await this.allowed(parseId(sub),clientId)){
+            if(!token&&ctx.oidc.route==='authorization'&&clientId!==ADMIN_CLIENT&&(await this.access.getApp(parseId(clientId))).accessPolicy==='auto'){
+              if(ctx.oidc.params?.prompt!=='login'&&await this.access.admitVerified(parseId(sub),parseId(clientId),'sso')){/* verified existing SSO */}
+              else return {accountId:sub,claims:async()=>({sub})}
+            }else {if(!token)throw new errors.AccessDenied('Application access denied');return undefined}
+          }
           return {accountId:sub,claims:async(use)=>{
             if(use!=='userinfo'||!clientId)return {sub}
             if(clientId===ADMIN_CLIENT)return {sub,name:person.name}
@@ -131,6 +143,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     try{
       const identity=await this.external.verify(appId,'wechat_mini',code)
       account=await this.accounts.resolveVerified(identity)
+      const registered=!account
       if(!account){
         if(typeof registration!=='string')throw new errors.InvalidGrant('registration_required')
         if(Buffer.byteLength(registration)>8192)throw new errors.InvalidRequest('Registration payload too large')
@@ -138,9 +151,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         try{input=JSON.parse(registration)}catch{throw new errors.InvalidRequest('Invalid registration JSON')}
         await this.access.requireWriteFields(appId,input)
         const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-        account=await this.accounts.registerExternal(source,this.persons,input,identity)
+        account=await this.accounts.registerExternal(source,this.persons,input,identity,'wechat_mini')
       }
-      if(!await this.allowed(parseId(account.personId),client.clientId))throw new errors.AccessDenied('Application access denied')
+      if(!await this.admitLogin(account.personId,client.clientId,'wechat_mini',identity,registered))throw new errors.AccessDenied('Application access denied')
     }catch(error){
       if(error instanceof errors.InvalidGrant||error instanceof errors.InvalidRequest||error instanceof errors.AccessDenied)throw error
       throw new errors.InvalidGrant('External login or registration failed')
@@ -183,7 +196,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       await this.external.requireBinding(appId,'wecom_web',pending.stamp)
       account=await this.accounts.resolveVerified(identity)
       if(!account)throw new errors.InvalidGrant('identity_not_bound')
-      if(!await this.allowed(parseId(account.personId),client.clientId))throw new errors.AccessDenied('Application access denied')
+      if(!await this.admitLogin(account.personId,client.clientId,'wecom_web',identity))throw new errors.AccessDenied('Application access denied')
     }catch(error){
       if(error instanceof errors.InvalidGrant||error instanceof errors.AccessDenied)throw error
       throw new errors.InvalidGrant('External login failed')
@@ -221,6 +234,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   }
   private async allowed(accountId:bigint,clientId:string){
     return clientId===ADMIN_CLIENT?!!await this.access.administrator(accountId):await this.access.admission(accountId,parseId(clientId))
+  }
+  private async admitLogin(accountId:string,clientId:string,method:AutoMethod,identity?:VerifiedIdentity,registered=false){
+    return clientId===ADMIN_CLIENT?this.allowed(parseId(accountId),clientId):this.access.admitVerified(parseId(accountId),parseId(clientId),method,identity,registered)
   }
   private requestIp(req:IncomingMessage){
     const remote=req.socket.remoteAddress??'unknown'
@@ -319,7 +335,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:'wecom_web',stamp:pending.stamp,identity,hosted:{loginUri:pending.loginUri,redirectUri:pending.redirectUri}},'pending:'+uid),{EX:600})
         this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
       }
-      if(!await this.allowed(parseId(account.personId),pending.clientId))return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>')
+      if(!await this.admitLogin(account.personId,pending.clientId,'wecom_web',identity))return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>')
     }catch{
       return response(res,400,'<h1>统一认证中心</h1><p>企业微信身份验证失败或认证配置已变更，请联系管理员或重新打开工作台。</p>')
     }
@@ -380,7 +396,15 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       }
       const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&p.kind!=='wechat_mini'):[]
       const buttons=external.filter(p=>!bindingOnly||p.kind==='wecom_web').map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="provider" value="'+p.kind+'">'+escape(bindingOnly?'使用企业微信授权':p.name)+'</button></form>').join('')
-      return response(res,200,intro+message+(bindingOnly?'<p>请先完成企业微信身份验证。</p>':'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>')+buttons,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
+      let passwordRegister=''
+      if(!bindingOnly&&client.clientId!==ADMIN_CLIENT){
+        const appId=parseId(client.clientId),app=await this.access.getApp(appId)
+        if(app.registrationPolicy==='open'&&(await this.external.list(appId)).length===0){
+          const fields=await this.registrationForm(appId)
+          passwordRegister=fields===null?'<hr><p>注册字段尚未配置完整，请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>注册新人员及密码账号；已有人员请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+fields+'<label>用户名<input name="username" required maxlength="64" autocomplete="username"></label><label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册并进入应用</button></form></details>'
+        }
+      }
+      return response(res,200,intro+message+(bindingOnly?'<p>请先完成企业微信身份验证。</p>':'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>')+buttons+passwordRegister,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
     }
     return response(res,400,'<p>该登录方式暂不支持。</p>')
   }
@@ -412,7 +436,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         const account=await this.accounts.resolveVerified(identity)
         if(account){
-          if(!await this.allowed(parseId(account.personId),pending.clientId)){if(details.params.authsys_bind==='wecom')return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>');await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
+          if(!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity)){if(details.params.authsys_bind==='wecom')return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>');await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
         }
         await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity},'pending:'+uid),{EX:600})
@@ -445,6 +469,19 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           await this.redis.set(this.prefix+'external:'+digest(state),JSON.stringify({uid,clientId,provider,stamp}),{EX:600})
           res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
         }
+        if(mode==='register_password'){
+          if(hosted||bindingOnly||pending||clientId===ADMIN_CLIENT||data.has('provider'))throw new Error('Invalid registration')
+          const appId=parseId(clientId)
+          if((await this.access.getApp(appId)).registrationPolicy!=='open'||(await this.external.list(appId)).length!==0||await this.registrationForm(appId)===null){await this.render(req,res,uid,'当前应用不允许密码自主注册。');return}
+          if(!await this.limit('registration-ip:'+this.requestIp(req),10,600)||!await this.limit('registration-app:'+clientId,100,600))return response(res,429,'<p>注册请求过于频繁，请稍后重试。</p>')
+          let account
+          try{
+            const input=await this.registrationValues(appId,data)
+            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('username')??'',data.get('password')??'')
+          }catch{await this.render(req,res,uid,'无法注册。请检查用户名、密码和资料；已有人员档案请联系管理员核验。');return}
+          if(!await this.admitLogin(account.personId,clientId,'password',undefined,true))return response(res,403,'<h1>统一认证中心</h1><p>注册成功，账号已激活；当前应用需要管理员授权。</p>')
+          await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false});return
+        }
         if(mode==='register'){
           if(!pending||pending.clientId!==clientId||data.has('provider'))throw new Error('Invalid registration')
           const appId=parseId(clientId)
@@ -456,10 +493,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
             if(hosted)await this.requireHostedBinding(details,pending)
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-            account=await this.accounts.registerExternal(source,this.persons,input,pending.identity)
+            account=await this.accounts.registerExternal(source,this.persons,input,pending.identity,pending.kind)
           }catch{await this.render(req,res,uid,'无法注册。请检查填写资料；已有档案请联系管理员核验，或登录已有账号。');return}
           await this.redis.del(this.pendingKey(uid))
-          if(!await this.allowed(parseId(account.personId),clientId)){
+          if(!await this.admitLogin(account.personId,clientId,pending.kind,pending.identity,true)){
             if(hosted||bindingOnly)return response(res,403,'<h1>统一认证中心</h1><p>注册成功，统一账号已激活并绑定第三方身份。</p><p>当前应用需要管理员授权。请获得访问权限后重新打开应用，无需再次注册。</p>')
             await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Registration complete; application access requires authorization'},{mergeWithLastSubmission:false});return
           }
@@ -469,7 +506,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+username.toLowerCase(),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
         let account
         try{account=await this.accounts.authenticate(username,password)}catch{await this.render(req,res,uid,'用户名或密码错误');return}
-        if(!await this.allowed(parseId(account.personId),clientId)){
+        const joining=mode==='bind'&&pending&&pending.clientId===clientId
+        const permitted=joining?(await this.allowed(parseId(account.personId),clientId)||await this.access.canAutoJoin(parseId(account.personId),parseId(clientId),pending.kind,pending.identity)):await this.admitLogin(account.personId,clientId,'password')
+        if(!permitted){
           if(hosted||bindingOnly){await this.render(req,res,uid,'当前账号没有此应用的访问权限，请联系管理员。');return}
           await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return
         }
@@ -479,6 +518,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
           const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId:parseId(clientId),accountId:parseId(account.personId)})
           try{await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。');return}
+          if(!await this.admitLogin(account.personId,clientId,pending.kind,pending.identity))return response(res,403,'<h1>统一认证中心</h1><p>当前账号没有此应用的访问权限，请联系管理员。</p>')
         }
         await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:mode==='bind'?['federated','pwd']:['pwd']}},{mergeWithLastSubmission:false})
         return

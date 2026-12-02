@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'542b06ac34c1e05a5d268cc9542d0102078b600bb0b3372df60b8d2edf3b4408'>;
+  StorageHashBase<'b3c582952d04668be1be7e3521eb6ad8b20a5a9e0da9fcda50be53a05e3040f2'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -309,6 +309,7 @@ export namespace Models {
     createdBy: FieldOutputTypes['public']['Account']['createdBy'];
     passwordHash: FieldOutputTypes['public']['Account']['passwordHash'];
     personId: FieldOutputTypes['public']['Account']['personId'];
+    registrationMethod: FieldOutputTypes['public']['Account']['registrationMethod'];
     status: FieldOutputTypes['public']['Account']['status'];
     updatedAppId: FieldOutputTypes['public']['Account']['updatedAppId'];
     updatedAt: FieldOutputTypes['public']['Account']['updatedAt'];
@@ -369,6 +370,7 @@ export namespace Models {
     url: FieldOutputTypes['public']['Application']['url'];
     apiGrants: public_ApplicationApiGrant[];
     authProviders: public_ApplicationAuthProvider[];
+    autoGrants: public_ApplicationAutoGrant[];
     createdAccounts: public_Account[];
     createdPersons: public_Person[];
     fieldGrants: public_ApplicationFieldGrant[];
@@ -380,6 +382,7 @@ export namespace Models {
     readonly [RelationKeys]?:
       | 'apiGrants'
       | 'authProviders'
+      | 'autoGrants'
       | 'createdAccounts'
       | 'createdPersons'
       | 'fieldGrants'
@@ -403,6 +406,15 @@ export namespace Models {
     app: public_Application;
     provider: public_AuthProvider;
     readonly [RelationKeys]?: 'app' | 'provider';
+  };
+  export type public_ApplicationAutoGrant = {
+    appId: FieldOutputTypes['public']['ApplicationAutoGrant']['appId'];
+    createdAt: FieldOutputTypes['public']['ApplicationAutoGrant']['createdAt'];
+    personId: FieldOutputTypes['public']['ApplicationAutoGrant']['personId'];
+    source: FieldOutputTypes['public']['ApplicationAutoGrant']['source'];
+    app: public_Application;
+    person: public_Person;
+    readonly [RelationKeys]?: 'app' | 'person';
   };
   export type public_ApplicationFieldGrant = {
     appId: FieldOutputTypes['public']['ApplicationFieldGrant']['appId'];
@@ -532,6 +544,7 @@ export namespace Models {
     updatedAt: FieldOutputTypes['public']['Person']['updatedAt'];
     updatedBy: FieldOutputTypes['public']['Person']['updatedBy'];
     account: public_Account | null;
+    autoGrants: public_ApplicationAutoGrant[];
     createdApp: public_Application | null;
     creator: public_Account | null;
     grants: public_ApplicationPersonGrant[];
@@ -544,6 +557,7 @@ export namespace Models {
     updater: public_Account | null;
     readonly [RelationKeys]?:
       | 'account'
+      | 'autoGrants'
       | 'createdApp'
       | 'creator'
       | 'grants'
@@ -635,6 +649,7 @@ export declare const models: {
     Application: Models.public_Application;
     ApplicationApiGrant: Models.public_ApplicationApiGrant;
     ApplicationAuthProvider: Models.public_ApplicationAuthProvider;
+    ApplicationAutoGrant: Models.public_ApplicationAutoGrant;
     ApplicationFieldGrant: Models.public_ApplicationFieldGrant;
     ApplicationOrgGrant: Models.public_ApplicationOrgGrant;
     ApplicationPersonGrant: Models.public_ApplicationPersonGrant;
@@ -705,6 +720,12 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/int8';
                   readonly codecId: 'pg/int8@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly registration_method: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly status: {
@@ -1131,6 +1152,83 @@ type ContractBase = Omit<
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'auth_provider';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly application_auto_grant: {
+              columns: {
+                readonly app_id: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly created_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly person_id: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly source: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['app_id', 'person_id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'application_auto_grant_app_id_idx_1cf06460';
+                  readonly prefix: 'application_auto_grant_app_id_idx';
+                  readonly columns: readonly ['app_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'application_auto_grant_person_id_app_id_idx_182fd825';
+                  readonly prefix: 'application_auto_grant_person_id_app_id_idx';
+                  readonly columns: readonly ['person_id', 'app_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'application_auto_grant_person_id_idx_a46b3a83';
+                  readonly prefix: 'application_auto_grant_person_id_idx';
+                  readonly columns: readonly ['person_id'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'application_auto_grant';
+                    readonly columns: readonly ['app_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'application';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'application_auto_grant';
+                    readonly columns: readonly ['person_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'person';
                     readonly columns: readonly ['id'];
                   };
                 },
@@ -2576,6 +2674,10 @@ type ContractBase = Omit<
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'ApplicationAuthProvider';
     };
+    readonly application_auto_grant: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'ApplicationAutoGrant';
+    };
     readonly application_field_grant: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'ApplicationFieldGrant';
@@ -2672,6 +2774,10 @@ type ContractBase = Omit<
               readonly personId: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
+              };
+              readonly registrationMethod: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly status: {
                 readonly nullable: false;
@@ -2836,6 +2942,7 @@ type ContractBase = Omit<
                 readonly createdBy: { readonly column: 'created_by' };
                 readonly passwordHash: { readonly column: 'password_hash' };
                 readonly personId: { readonly column: 'person_id' };
+                readonly registrationMethod: { readonly column: 'registration_method' };
                 readonly status: { readonly column: 'status' };
                 readonly updatedAppId: { readonly column: 'updated_app_id' };
                 readonly updatedAt: { readonly column: 'updated_at' };
@@ -3035,6 +3142,17 @@ type ContractBase = Omit<
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
                   readonly model: 'ApplicationAuthProvider';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['appId'];
+                };
+              };
+              readonly autoGrants: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'ApplicationAutoGrant';
                 };
                 readonly cardinality: '1:N';
                 readonly on: {
@@ -3243,6 +3361,66 @@ type ContractBase = Omit<
                 readonly appId: { readonly column: 'app_id' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly providerId: { readonly column: 'provider_id' };
+              };
+            };
+          };
+          readonly ApplicationAutoGrant: {
+            readonly fields: {
+              readonly appId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly personId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
+              };
+              readonly source: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+            };
+            readonly relations: {
+              readonly app: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Application';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['appId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly person: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Person';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['personId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'application_auto_grant';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly appId: { readonly column: 'app_id' };
+                readonly createdAt: { readonly column: 'created_at' };
+                readonly personId: { readonly column: 'person_id' };
+                readonly source: { readonly column: 'source' };
               };
             };
           };
@@ -4015,6 +4193,17 @@ type ContractBase = Omit<
                 };
                 readonly cardinality: '1:1';
                 readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['personId'];
+                };
+              };
+              readonly autoGrants: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'ApplicationAutoGrant';
+                };
+                readonly cardinality: '1:N';
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['personId'];

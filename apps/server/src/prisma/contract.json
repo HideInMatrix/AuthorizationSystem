@@ -28,6 +28,10 @@
       "model": "ApplicationAuthProvider",
       "namespace": "public"
     },
+    "application_auto_grant": {
+      "model": "ApplicationAutoGrant",
+      "namespace": "public"
+    },
     "application_field_grant": {
       "model": "ApplicationFieldGrant",
       "namespace": "public"
@@ -142,6 +146,13 @@
                 "nullable": false,
                 "type": {
                   "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
+              },
+              "registrationMethod": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -373,6 +384,9 @@
                 },
                 "personId": {
                   "column": "person_id"
+                },
+                "registrationMethod": {
+                  "column": "registration_method"
                 },
                 "status": {
                   "column": "status"
@@ -683,6 +697,21 @@
                   "namespace": "public"
                 }
               },
+              "autoGrants": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "appId"
+                  ]
+                },
+                "to": {
+                  "model": "ApplicationAutoGrant",
+                  "namespace": "public"
+                }
+              },
               "createdAccounts": {
                 "cardinality": "1:N",
                 "on": {
@@ -975,6 +1004,93 @@
               },
               "namespaceId": "public",
               "table": "application_auth_provider"
+            }
+          },
+          "ApplicationAutoGrant": {
+            "fields": {
+              "appId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
+              },
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "personId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
+              },
+              "source": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "app": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "appId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Application",
+                  "namespace": "public"
+                }
+              },
+              "person": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "personId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Person",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "appId": {
+                  "column": "app_id"
+                },
+                "createdAt": {
+                  "column": "created_at"
+                },
+                "personId": {
+                  "column": "person_id"
+                },
+                "source": {
+                  "column": "source"
+                }
+              },
+              "namespaceId": "public",
+              "table": "application_auto_grant"
             }
           },
           "ApplicationFieldGrant": {
@@ -2172,6 +2288,21 @@
                   "namespace": "public"
                 }
               },
+              "autoGrants": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "personId"
+                  ]
+                },
+                "to": {
+                  "model": "ApplicationAutoGrant",
+                  "namespace": "public"
+                }
+              },
               "createdApp": {
                 "cardinality": "N:1",
                 "nullable": true,
@@ -3088,6 +3219,11 @@
                   "dataType": "pg/int8",
                   "nullable": false
                 },
+                "registration_method": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "status": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -3656,6 +3792,109 @@
                 "columns": [
                   "app_id",
                   "provider_id"
+                ]
+              },
+              "uniques": []
+            },
+            "application_auto_grant": {
+              "columns": {
+                "app_id": {
+                  "codecId": "pg/int8@1",
+                  "dataType": "pg/int8",
+                  "nullable": false
+                },
+                "created_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "person_id": {
+                  "codecId": "pg/int8@1",
+                  "dataType": "pg/int8",
+                  "nullable": false
+                },
+                "source": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "application_auto_grant_app_id_idx_1cf06460"
+                  },
+                  "onDelete": "restrict",
+                  "source": {
+                    "columns": [
+                      "app_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "application_auto_grant"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "application"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "application_auto_grant_person_id_idx_a46b3a83"
+                  },
+                  "onDelete": "restrict",
+                  "source": {
+                    "columns": [
+                      "person_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "application_auto_grant"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "person"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "app_id"
+                  ],
+                  "name": "application_auto_grant_app_id_idx_1cf06460",
+                  "prefix": "application_auto_grant_app_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "person_id",
+                    "app_id"
+                  ],
+                  "name": "application_auto_grant_person_id_app_id_idx_182fd825",
+                  "prefix": "application_auto_grant_person_id_app_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "person_id"
+                  ],
+                  "name": "application_auto_grant_person_id_idx_a46b3a83",
+                  "prefix": "application_auto_grant_person_id_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "app_id",
+                  "person_id"
                 ]
               },
               "uniques": []
@@ -5454,7 +5693,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "542b06ac34c1e05a5d268cc9542d0102078b600bb0b3372df60b8d2edf3b4408"
+    "storageHash": "b3c582952d04668be1be7e3521eb6ad8b20a5a9e0da9fcda50be53a05e3040f2"
   },
   "capabilities": {
     "postgres": {

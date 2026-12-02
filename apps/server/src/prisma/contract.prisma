@@ -24,6 +24,7 @@ model Person {
   outgoing PersonRelation[] @relation("RelationFrom")
   incoming PersonRelation[] @relation("RelationTo")
   grants ApplicationPersonGrant[]
+  autoGrants ApplicationAutoGrant[]
   @@check(expression: sql`status IN ('active', 'disabled')`, name: "person_status")
   @@map("person")
 }
@@ -143,6 +144,7 @@ model Account {
   personId BigInt @id @map("person_id")
   username String? @unique
   passwordHash String? @map("password_hash")
+  registrationMethod String? @map("registration_method")
   status String
   createdAppId BigInt? @map("created_app_id")
   createdBy BigInt? @map("created_by")
@@ -195,6 +197,7 @@ model Application {
   updatedAccounts Account[] @relation("AccountUpdatedApp")
   organizationGrants ApplicationOrgGrant[]
   personGrants ApplicationPersonGrant[]
+  autoGrants ApplicationAutoGrant[]
   apiGrants ApplicationApiGrant[]
   fieldGrants ApplicationFieldGrant[]
   oidcClient OidcClientConfig?
@@ -226,6 +229,19 @@ model ApplicationPersonGrant {
   @@index([personId, appId])
   @@check(expression: sql`decision IN ('allow', 'deny')`, name: "application_person_decision")
   @@map("application_person_grant")
+}
+
+/// Automatically established application membership, independent of manual deny/allow.
+model ApplicationAutoGrant {
+  appId BigInt @map("app_id")
+  personId BigInt @map("person_id")
+  source String
+  createdAt DateTime @map("created_at")
+  app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  @@id([appId, personId])
+  @@index([personId, appId])
+  @@map("application_auto_grant")
 }
 
 model ApplicationApiGrant {

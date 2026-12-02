@@ -13,6 +13,8 @@ export type AuditAction = {
   resourceId?: bigint
   relatedResourceId?: bigint
   typeId?: bigint
+  authorizationSource?: string
+  decision?: string
 }
 
 function validate(source: OperationSource, event: AuditAction) {
@@ -24,10 +26,11 @@ function validate(source: OperationSource, event: AuditAction) {
   if (event.resourceId !== undefined) serializeId(event.resourceId)
   if (event.relatedResourceId !== undefined) serializeId(event.relatedResourceId)
   if (event.typeId !== undefined) serializeId(event.typeId)
+  for(const code of [event.authorizationSource,event.decision])if(code!==undefined&&!/^[a-z][a-z0-9_:-]{0,79}$/.test(code))throw new Error('Invalid audit detail')
 }
 
 function auditDetail(event: AuditAction): Record<string,string> {
-  return { ...(event.relatedResourceId === undefined ? {} : {relatedResourceId:serializeId(event.relatedResourceId)}), ...(event.typeId === undefined ? {} : {typeId:serializeId(event.typeId)}) }
+  return { ...(event.relatedResourceId === undefined ? {} : {relatedResourceId:serializeId(event.relatedResourceId)}), ...(event.typeId === undefined ? {} : {typeId:serializeId(event.typeId)}),...(event.authorizationSource?{authorizationSource:event.authorizationSource}:{}),...(event.decision?{decision:event.decision}:{}) }
 }
 
 @Injectable()
@@ -38,7 +41,7 @@ export class AuditService {
   /** Reserve audit ID before opening the business transaction. Successful writes
    * and audit records commit together. Failure records carry no raw error or payload.
    */
-  async mutate<T>(source: OperationSource, event: AuditAction, operation: (tx: Transaction) => Promise<T>, resourceIdFromResult?: (result: T) => bigint): Promise<T> {
+  async mutate<T>(source: OperationSource, event: AuditAction, operation: (tx: Transaction) => Promise<T>, resourceIdFromResult?: (result: T) => bigint,shouldAudit?: (result:T)=>boolean): Promise<T> {
     validate(source, event)
     const id = await this.ids.next()
     const base = { id, appId: source.appId, actorAccountId: source.accountId,
@@ -53,7 +56,7 @@ export class AuditService {
         }
         const actualId = resourceIdFromResult?.(result) ?? base.resourceId
         if (actualId !== null) serializeId(actualId)
-        await tx.orm.public.AuditLog.create({ ...base, resourceId: actualId, occurredAt: new Date(), result: 'success', detail: auditDetail(event) })
+        if(!shouldAudit||shouldAudit(result))await tx.orm.public.AuditLog.create({ ...base, resourceId: actualId, occurredAt: new Date(), result: 'success', detail: auditDetail(event) })
         return result
       })
     } catch (error) {

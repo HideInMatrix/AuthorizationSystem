@@ -62,7 +62,9 @@ export class ApplicationController{
     if(typeof body.code!=='string'||typeof body.provider!=='string')throw new AccessError('INVALID_REQUEST')
     if((await this.access.getApp(c.appId)).registrationPolicy!=='open')throw new AccessError('REGISTRATION_CLOSED')
     const verified=await this.external.verify(c.appId,body.provider as ProviderKind,body.code)
-    return this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true)
+    const account=await this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true,body.provider as ProviderKind)
+    await this.access.admitVerified(parseId(account.personId),c.appId,body.provider as ProviderKind,verified,true)
+    return account
   }
   @Get('persons/:id/organizations')
   async memberships(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.application(h,'membership.read');return this.org.memberships(parseId(id))}

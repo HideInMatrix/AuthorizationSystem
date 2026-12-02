@@ -31,7 +31,7 @@ export class AccountService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
   /** Caller must independently establish control of the person and external credential.
    * Never use createOrMatch result alone as evidence of identity. */
-  async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false){
+  async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false,registrationMethod?:string){
     serializeId(personId)
     const username=input.username===undefined?null:usernameOf(input.username)
     if((username===null)!==(input.password===undefined))throw new AccountError('PASSWORD_PAIR_REQUIRED')
@@ -48,27 +48,41 @@ export class AccountService {
       if(username&&await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
       if(binding&&await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
       const now=new Date()
-      const row=await tx.orm.public.Account.create({personId,username,passwordHash,status:'active',...source.createdFields(now)})
+      const row=await tx.orm.public.Account.create({personId,username,passwordHash,registrationMethod:registrationMethod??(binding?binding.provider:source.accountId?'administrator':'system'),status:'active',...source.createdFields(now)})
       if(binding&&loginId!==null)await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
     })
   }
   /** Atomic new-person registration. Existing matched people require an independently verified claim. */
-  async registerExternal(source:OperationSource,persons:PersonService,input:unknown,verified:ExternalIdentity){
+  async registerExternal(source:OperationSource,persons:PersonService,input:unknown,verified:ExternalIdentity,registrationMethod?:string){
     if(!source.appId)throw new AccountError('FORBIDDEN')
     const appId=source.appId,binding=external(verified)
     const [personId,loginId]=await Promise.all([this.ids.next(),this.ids.next()])
     const id=personId
-    return this.audit.mutate(source,{action:'account.register',resourceType:'account',resourceId:id,relatedResourceId:personId},async tx=>{
+    return this.audit.mutate(source,{action:'account.register',resourceType:'account',resourceId:id,relatedResourceId:personId,authorizationSource:registrationMethod??binding.provider},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(app?.status!=='active'||app.registrationPolicy!=='open')throw new AccountError('REGISTRATION_CLOSED')
       if(await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
       await persons.createForRegistration(tx,source,personId,input)
       const now=new Date()
-      const row=await tx.orm.public.Account.create({personId,username:null,passwordHash:null,status:'active',...source.createdFields(now)})
+      const row=await tx.orm.public.Account.create({personId,username:null,passwordHash:null,registrationMethod:registrationMethod??binding.provider,status:'active',...source.createdFields(now)})
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
+    })
+  }
+  /** Public application registration, only when no external channel is configured. */
+  async registerPassword(source:OperationSource,persons:PersonService,input:unknown,usernameInput:string,password:string){
+    if(!source.appId)throw new AccountError('FORBIDDEN')
+    const appId=source.appId,username=usernameOf(usernameInput),passwordHash=await hashPassword(password),personId=await this.ids.next()
+    return this.audit.mutate(source,{action:'account.register',resourceType:'account',resourceId:personId,relatedResourceId:personId,authorizationSource:'password'},async tx=>{
+      await lockAccess(tx)
+      const app=await tx.orm.public.Application.where({id:appId}).first()
+      if(app?.status!=='active'||app.registrationPolicy!=='open'||(await tx.orm.public.ApplicationAuthProvider.where({appId}).first()))throw new AccountError('REGISTRATION_CLOSED')
+      if(await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
+      await persons.createForRegistration(tx,source,personId,input)
+      const now=new Date()
+      return dto(await tx.orm.public.Account.create({personId,username,passwordHash,registrationMethod:'password',status:'active',...source.createdFields(now)}))
     })
   }
   async get(id:bigint){serializeId(id);const row=await this.db.client.orm.public.Account.where({personId:id}).first();if(!row)throw new AccountError('NOT_FOUND');return dto(row)}
