@@ -214,11 +214,11 @@ export class AdminController{
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),grants:await this.access.grants(appId)}
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbench:await this.registry.hostedWorkbench(appId),grants:await this.access.grants(appId)}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
-    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
+    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities','workbenchLoginUri']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
   }
   @Put('applications/:id/oidc')
   async configureOidc(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<OidcRegistry['configure']>[2]){

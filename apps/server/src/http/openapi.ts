@@ -45,7 +45,7 @@ const schemas:Record<string,Schema>={
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
   Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(str)}),
   Revoke:obj({revoked:integer}),
-  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool})}),
+  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool,workbenchLoginUri:{type:'string',format:'uri'}},['returnIdentities'])}),
   OidcConfig:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),hasSecret:bool}),
   OidcConfigured:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),clientSecret:nullable({type:'string',format:'password'})}),
   Grants:obj({operations:arr(en(...OPERATIONS)),fields:arr(grantField),organizations:arr(id),persons:arr(obj({personId:id,decision:en('allow','deny')}))}),
@@ -54,7 +54,7 @@ const schemas:Record<string,Schema>={
   Me:obj({...adminProps,operations:arr(en(...OPERATIONS)),availableCapabilities:arr(en(...ADMIN_CAPABILITIES))}),
   Audit:obj({id,appId:nullable(id),actorAccountId:nullable(id),action:str,resourceType:str,resourceId:nullable(id),occurredAt:date,result:str,detail:{type:'object',additionalProperties:true}}),
 }
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
@@ -134,7 +134,7 @@ admin('post','/accounts/{id}/sessions/revoke','revoke','强制下线',ref('Revok
 admin('get','/applications','apps','应用列表',arr(ref('Application')))
 admin('post','/applications','createApp','登记应用',ref('Application'),obj(appMutable,['name']))
 admin('get','/applications/{id}','app','应用详情',ref('ApplicationDetail'))
-admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status}))
+admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status,workbenchLoginUri:nullable({type:'string',format:'uri'})}))
 admin('put','/applications/{id}/oidc','configureOidc','配置或轮换客户端凭证',ref('OidcConfigured'),obj({mode:en('public','confidential'),redirectUris:arr({type:'string',format:'uri'})}))
 admin('get','/auth-providers','authProviders','全局登录提供方列表',arr(obj({...schemas.ExternalProvider.properties as Record<string,Schema>,applicationIds:arr(id)})))
 admin('post','/auth-providers','createAuthProvider','创建登录提供方',ref('ExternalProvider'),obj({name,kind:provider,appId:str,agentId:str,secret:{type:'string',writeOnly:true}},['name','kind','appId','secret']))

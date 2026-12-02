@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - tests/test-app
+  - examples/*
 allowBuilds:
   '@scarf/scarf': false
   esbuild: true

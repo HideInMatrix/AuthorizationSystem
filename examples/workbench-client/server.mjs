@@ -1,0 +1,75 @@
+import {createServer} from 'node:http'
+import {randomBytes,timingSafeEqual} from 'node:crypto'
+import * as oidc from 'openid-client'
+
+// Independent reference RP. No database access or platform credentials.
+export async function createWorkbenchClient({issuer,origin,clientId,clientSecret}){
+  issuer=new URL(issuer)
+  const base=new URL(origin)
+  if(issuer.protocol!=='https:'||issuer.pathname!=='/oidc'||issuer.search||issuer.hash||issuer.username||issuer.password||base.protocol!=='https:'||base.href!==base.origin+'/'||base.username||base.password||!/^[1-9][0-9]{0,18}$/.test(clientId??'')||!clientSecret)throw Error('Invalid reference client configuration')
+  origin=base.origin
+  const config=await oidc.discovery(issuer,clientId,clientSecret,oidc.ClientSecretBasic(clientSecret),{execute:[oidc.enableNonRepudiationChecks]})
+  const callback=origin+'/callback',pending=new Map(),sessions=new Map()
+  const random=()=>randomBytes(32).toString('base64url')
+  const cookie=(name,value,age)=>name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+age
+  const getCookie=(req,name)=>(req.headers.cookie??'').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1)
+  const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b))
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+  function send(res,status,body,location){
+    res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':location?'no-referrer':'same-origin','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",...(location?{Location:location}:{})})
+    res.end(body)
+  }
+  const redirect=(res,url)=>send(res,303,'',url)
+  function page(res,session,message=''){
+    send(res,200,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>企业微信免登测试</title><style>body{font:16px system-ui;background:#f5f7fa;color:#182433;margin:0}main{max-width:560px;margin:12vh auto;padding:24px;background:white;border:1px solid #ddd;border-radius:12px}p,pre{overflow-wrap:anywhere;white-space:pre-wrap}button,a{font:inherit;padding:8px}label{display:block}</style><main><h1>企业微信工作台免登测试</h1>'+ (message?'<p role="alert">'+esc(message)+'</p>':'')+(session?'<p>认证成功 · 已建立独立业务会话</p><p>统一人员 ID（sub）：<strong>'+esc(session.sub)+'</strong></p><p>授权中心 UserInfo：</p><pre>'+esc(JSON.stringify(session.info,null,2))+'</pre><p>Access Token 已在业务服务端保存，不在浏览器中展示。</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="'+session.csrf+'"><button>退出测试会话</button></form>':'<p>尚未登录。请在企业微信工作台打开本应用。</p><a href="'+esc(issuer.href+'/wecom/workbench/entry?client_id='+clientId)+'">发起工作台免登</a><p>第一次使用？请在电脑浏览器扫码并确认绑定已有统一账号。</p><a href="/auth/login">首次绑定 / 普通 OIDC 登录</a>')+'</main></html>')
+  }
+  function cleanup(){const now=Date.now();for(const map of [pending,sessions])for(const [k,v] of map)if(v.expires<=now)map.delete(k)}
+  return createServer(async(req,res)=>{
+    try{
+      cleanup()
+      const u=new URL(req.url??'/',origin)
+      if(u.origin!==origin||req.headers.host!==base.host)return send(res,400,'Invalid host')
+      const sid=getCookie(req,'__Host-authsys_demo_session'),session=sessions.get(sid)
+      if(req.method==='GET'&&['/auth/wecom/start','/auth/login'].includes(u.pathname)){
+        const hosted=u.pathname==='/auth/wecom/start'
+        if(hosted&&(u.searchParams.getAll('iss').length!==1||u.searchParams.getAll('client_id').length!==1||u.searchParams.get('iss')!==issuer.href||u.searchParams.get('client_id')!==clientId))return send(res,400,'Invalid issuer or client')
+        if(pending.size>=1000)return send(res,429,'Too many pending logins')
+        sessions.delete(sid)
+        const verifier=oidc.randomPKCECodeVerifier(),state=oidc.randomState(),nonce=oidc.randomNonce(),key=random()
+        pending.set(key,{verifier,state,nonce,expires:Date.now()+600000})
+        res.setHeader('Set-Cookie',[cookie('__Host-authsys_demo_login',key,600),cookie('__Host-authsys_demo_session','',0)])
+        return redirect(res,oidc.buildAuthorizationUrl(config,{redirect_uri:callback,response_type:'code',scope:'openid profile',state,nonce,code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256',prompt:'login',...(hosted?{authsys_workbench:'1'}:{})}).href)
+      }
+      if(req.method==='GET'&&u.pathname==='/callback'){
+        const key=getCookie(req,'__Host-authsys_demo_login'),p=pending.get(key)
+        if(!p||u.searchParams.getAll('state').length!==1||!equal(u.searchParams.get('state'),p.state))return send(res,400,'无效的登录回调')
+        pending.delete(key)
+        res.setHeader('Set-Cookie',cookie('__Host-authsys_demo_login','',0))
+        try{
+          const tokens=await oidc.authorizationCodeGrant(config,u,{expectedState:p.state,expectedNonce:p.nonce,pkceCodeVerifier:p.verifier})
+          const claims=tokens.claims()
+          if(!claims?.sub)throw Error('Missing subject')
+          const info=await oidc.fetchUserInfo(config,tokens.access_token,claims.sub)
+          if(sessions.size>=1000)throw Error('Too many sessions')
+          sessions.delete(sid)
+          const id=random(),age=Math.min(600,Math.max(1,Math.floor(tokens.expires_in??600)))
+          sessions.set(id,{sub:claims.sub,info,token:tokens.access_token,csrf:random(),expires:Date.now()+age*1000})
+          res.setHeader('Set-Cookie',[cookie('__Host-authsys_demo_login','',0),cookie('__Host-authsys_demo_session',id,age)])
+          return redirect(res,'/')
+        }catch{
+          return page(res,null,'认证未完成。请确认企业微信身份已绑定、应用准入已授权，再重新打开工作台。')
+        }
+      }
+      if(req.method==='GET'&&u.pathname==='/')return page(res,session)
+      if(req.method==='POST'&&u.pathname==='/logout'){
+        if(!session||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return send(res,403,'Forbidden')
+        let body='';for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>2048)return send(res,400,'Invalid form')}
+        if(!equal(new URLSearchParams(body).get('csrf'),session.csrf))return send(res,403,'Forbidden')
+        sessions.delete(sid)
+        res.setHeader('Set-Cookie',cookie('__Host-authsys_demo_session','',0))
+        return redirect(res,'/')
+      }
+      return send(res,404,'Not found')
+    }catch{if(!res.headersSent)send(res,400,'Request failed');else res.end()}
+  })
+}

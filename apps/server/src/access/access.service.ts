@@ -24,12 +24,22 @@ type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPol
 function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:row.authConfig}}
 type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'}
 function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
+/** Registered RP initiation endpoint, not a caller-supplied redirect. */
+function workbenchUri(value:unknown):string|null{
+  if(value===null||value===undefined||value==='')return null
+  if(typeof value!=='string'||value.length>2048||value!==value.trim())throw new AccessError('INVALID_REDIRECT_URI')
+  let url:URL
+  try{url=new URL(value)}catch{throw new AccessError('INVALID_REDIRECT_URI')}
+  if(url.protocol!=='https:'||url.username||url.password||url.hash||url.search||value.includes('*'))throw new AccessError('INVALID_REDIRECT_URI')
+  return url.href
+}
 /** Only public settings. Never accept client secrets via authConfig. */
 function configOf(input:unknown){
-  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities'].includes(k)))throw new AccessError('INVALID_CONFIG')
-  const cfg=input as {returnIdentities?:boolean}
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities','workbenchLoginUri'].includes(k)))throw new AccessError('INVALID_CONFIG')
+  const cfg=input as {returnIdentities?:boolean;workbenchLoginUri?:unknown}
   if(cfg.returnIdentities!==undefined&&typeof cfg.returnIdentities!=='boolean')throw new AccessError('INVALID_CONFIG')
-  return {returnIdentities:cfg.returnIdentities??false}
+  const uri=workbenchUri(cfg.workbenchLoginUri)
+  return {returnIdentities:cfg.returnIdentities??false,...(uri?{workbenchLoginUri:uri}:{})}
 }
 @Injectable()
 export class AccessService {
@@ -46,12 +56,12 @@ export class AccessService {
   }
   async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).map(appDto)}
   async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r)throw new AccessError('NOT_FOUND');return appDto(r)}
-  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean}){
+  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;workbenchLoginUri?:string|null}){
     await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await requireApp(tx,id)
       const status=patch.status??row.status
       if(!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
-      const authConfig=patch.returnIdentities===undefined?configOf(row.authConfig):configOf({returnIdentities:patch.returnIdentities})
+      const authConfig=configOf({...configOf(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.workbenchLoginUri===undefined?{}:{workbenchLoginUri:patch.workbenchLoginUri})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
       await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
     })

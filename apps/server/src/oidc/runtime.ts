@@ -12,7 +12,7 @@ import { AffiliationService } from '../affiliation/affiliation.service.js'
 import { OperationSource } from '../common/operation-source.js'
 import { parseId } from '../common/id.js'
 import { OidcStorage } from './storage.js'
-import { ADMIN_CLIENT } from './registry.service.js'
+import { ADMIN_CLIENT,OidcRegistry } from './registry.service.js'
 import { digest,ProtocolSecrets } from './secrets.js'
 import {ExternalLoginService,PROVIDERS,type ProviderKind} from './external.service.js'
 import {MINI_GRANT,WECOM_WORKBENCH_GRANT} from './mini-grant.js'
@@ -45,7 +45,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private cleanupTimer?:ReturnType<typeof setInterval>
   private readonly callback:ReturnType<Provider['callback']>
   private readonly secrets=new ProtocolSecrets()
-  constructor(private readonly storage:OidcStorage,private readonly accounts:AccountService,private readonly access:AccessService,private readonly persons:PersonService,private readonly affiliation:AffiliationService,private readonly external:ExternalLoginService){
+  constructor(private readonly storage:OidcStorage,private readonly accounts:AccountService,private readonly access:AccessService,private readonly persons:PersonService,private readonly affiliation:AffiliationService,private readonly external:ExternalLoginService,private readonly registry:OidcRegistry){
     this.redis.on('error',()=>{/* Dependency failure is handled fail-closed by the operation. */})
     const issuer=new URL(this.issuer)
     const jwk=JSON.parse(Buffer.from(env('OIDC_SIGNING_JWK'),'base64url').toString())
@@ -60,6 +60,11 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       jwks:{keys:[jwk,...previousJwks]},
       cookies:{keys:cookieKeys,long:{secure:issuer.protocol==='https:',httpOnly:true,sameSite:'lax'},short:{secure:issuer.protocol==='https:',httpOnly:true,sameSite:'lax'}},
       features:{devInteractions:{enabled:false},clientCredentials:{enabled:true},revocation:{enabled:true},introspection:{enabled:false},registration:{enabled:false}},
+      extraParams:{authsys_workbench:async(ctx,value,client)=>{
+        if(value===undefined)return
+        const p=ctx.oidc.params
+        if(!p||value!=='1'||client.clientId===ADMIN_CLIENT||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||!await this.registry.hostedWorkbench(parseId(client.clientId),String(p.redirect_uri)))throw new errors.InvalidRequest('Invalid hosted workbench request')
+      }},
       pkce:{required:()=>true},
       scopes:['openid','profile'],
       claims:{openid:['sub'],profile:['name','mobile','idCard','extraFields','identities']},
@@ -254,6 +259,63 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(Object.keys(extras).length)input.extraFields=extras
     return input
   }
+  private workbenchRedirect(res:ServerResponse,target:string){
+    res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+    res.end()
+  }
+  private async hostedEntry(req:IncomingMessage,res:ServerResponse,params:URLSearchParams){
+    if(req.method!=='GET'||params.getAll('client_id').length!==1||[...params.keys()].some(k=>k!=='client_id'))return response(res,400,'<p>工作台入口不合法。</p>')
+    if(!await this.limit('hosted-entry:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
+    const id=parseId(params.get('client_id')),config=await this.registry.hostedWorkbench(id)
+    if(!config)return response(res,404,'<p>应用尚未启用企业微信工作台免登。</p>')
+    const url=new URL(config.loginUri)
+    url.search=new URLSearchParams({iss:this.issuer,client_id:String(id)}).toString()
+    this.workbenchRedirect(res,url.href)
+  }
+  private async beginHosted(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>){
+    const id=parseId(details.params.client_id),uid=details.uid
+    if(await this.redis.get(this.prefix+'hosted-claimed:'+digest(uid)))throw new Error('Interaction already completed')
+    const config=await this.registry.hostedWorkbench(id,String(details.params.redirect_uri))
+    if(!config||!await this.limit('hosted-login:'+id+':'+this.requestIp(req),30,60))throw new Error('Invalid workbench request')
+    const state=randomBytes(32).toString('base64url')
+    const stamp=await this.external.bindingStamp(id,'wecom_web')
+    const target=await this.external.authorizationUrl(id,'wecom_web',this.issuer+'/interaction/'+uid+'/workbench',state,true)
+    await this.external.requireBinding(id,'wecom_web',stamp)
+    await this.redis.set(this.prefix+'hosted:'+digest(state),JSON.stringify({uid,clientId:String(id),stamp,loginUri:config.loginUri,redirectUri:details.params.redirect_uri}),{EX:600})
+    this.workbenchRedirect(res,target)
+  }
+  private async completeHosted(req:IncomingMessage,res:ServerResponse,uid:string,params:URLSearchParams){
+    if(req.method!=='GET')throw new Error('Invalid method')
+    const details=await this.provider.interactionDetails(req,res)
+    const state=params.get('state'),code=params.get('code')
+    if(details.uid!==uid||details.params.authsys_workbench!=='1'||details.prompt.name!=='login'||params.getAll('state').length!==1||params.getAll('code').length!==1||!state||!/^[A-Za-z0-9_-]{43}$/.test(state)||!code||code.length>512)throw new Error('Invalid callback')
+    const key=this.prefix+'hosted:'+digest(state)
+    const raw=await this.redis.get(key)
+    if(!raw)throw new Error('Invalid state')
+    const pending=JSON.parse(raw) as {uid:string;clientId:string;stamp:string;loginUri:string;redirectUri:string}
+    if(pending.uid!==uid||pending.clientId!==String(details.params.client_id)||pending.redirectUri!==details.params.redirect_uri)throw new Error('Invalid state')
+    if(await this.redis.getDel(key)!==raw||await this.redis.set(this.prefix+'hosted-claimed:'+digest(uid),'1',{NX:true,EX:600})!=='OK')throw new Error('Invalid state')
+    const id=parseId(pending.clientId)
+    res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer')
+    let account
+    try{
+      const config=await this.registry.hostedWorkbench(id,pending.redirectUri)
+      if(!config||config.loginUri!==pending.loginUri)throw new Error('Configuration changed')
+      await this.external.requireBinding(id,'wecom_web',pending.stamp)
+      if(await this.redis.set(this.prefix+'wecom-used:'+digest(pending.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new Error('Code already used')
+      const identity=await this.external.verify(id,'wecom_web',code)
+      await this.external.requireBinding(id,'wecom_web',pending.stamp)
+      if((await this.registry.hostedWorkbench(id,pending.redirectUri))?.loginUri!==pending.loginUri)throw new Error('Configuration changed')
+      account=await this.accounts.resolveVerified(identity)
+      if(!account){
+        await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'identity_not_bound'},{mergeWithLastSubmission:false});return
+      }
+      if(!await this.allowed(parseId(account.personId),pending.clientId))throw new Error('Application access denied')
+    }catch{
+      await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Workbench authentication failed or access denied'},{mergeWithLastSubmission:false});return
+    }
+    await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
+  }
   private async finishConsent(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>,allow:boolean){
     const clientId=String(details.params.client_id),accountId=details.session?.accountId
     if(!allow||!accountId||!await this.allowed(parseId(accountId),clientId)){
@@ -274,6 +336,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     // Complete the protocol grant only after rechecking the authenticated account.
     if(details.prompt.name==='consent'){
       await this.finishConsent(req,res,details,true);return
+    }
+    if(details.params.authsys_workbench==='1'){
+      if(details.prompt.name!=='login')throw new Error('Invalid workbench interaction')
+      await this.beginHosted(req,res,details);return
     }
     const token=randomBytes(32).toString('base64url')
     await this.redis.set(this.prefix+'csrf:'+digest(uid),token,{EX:600})
@@ -305,7 +371,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     // allow an untrusted peer to reach it in that mode.
     if(this.trustProxy.enabled&&!this.trustProxy.contains(req.socket.remoteAddress))return response(res,403,'<p>请求未经过可信代理。</p>')
     try{
-      const path=new URL(req.url??'/',this.issuer).pathname
+      const url=new URL(req.url??'/',this.issuer),path=url.pathname
+      if(path==='/wecom/workbench/entry'){await this.hostedEntry(req,res,url.searchParams);return}
+      const hosted=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})\/workbench$/)
+      if(hosted){await this.completeHosted(req,res,hosted[1],url.searchParams);return}
       if(req.method==='POST'&&path==='/token'&&!await this.limit('token:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
       const match=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})(\/external)?$/)
       if(!match){await this.callback(req,res);return}
@@ -315,7 +384,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const details=await this.provider.interactionDetails(req,res)
         const params=new URL(req.url??'/',this.issuer).searchParams
         const state=params.get('state'),code=params.get('code')
-        if(details.uid!==uid||details.prompt.name!=='login'||!state||!code)throw new Error('Invalid callback')
+        if(details.uid!==uid||details.params.authsys_workbench==='1'||details.prompt.name!=='login'||!state||!code)throw new Error('Invalid callback')
         const stored=await this.redis.getDel(this.prefix+'external:'+digest(state))
         if(!stored)throw new Error('Invalid state')
         const pending=JSON.parse(stored) as {uid:string;clientId:string;provider:ProviderKind;stamp:string}
@@ -335,6 +404,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(req.method!=='POST'||req.headers.origin!==new URL(this.issuer).origin){response(res,403,'<p>请求被拒绝。</p>');return}
       const details=await this.provider.interactionDetails(req,res)
       if(details.uid!==uid)throw new Error('Invalid interaction')
+      if(details.params.authsys_workbench==='1')throw new Error('Workbench requires verified platform identity')
       const data=await form(req)
       const expected=await this.redis.getDel(this.prefix+'csrf:'+digest(uid)),provided=data.get('csrf')??''
       if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(provided)||!timingSafeEqual(Buffer.from(expected),Buffer.from(provided))){response(res,403,'<p>登录请求已失效，请重新开始。</p>');return}

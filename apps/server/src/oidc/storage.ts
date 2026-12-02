@@ -71,7 +71,10 @@ export class OidcStorage {
         await this.db.client.execute(this.db.client.raw.sql`DELETE FROM public.oidc_record WHERE model=${model} AND key_hash=${digest(id)}`.affectedCount().build())
       },
       revokeByGrantId:async grantId=>{
-        await this.db.client.execute(this.db.client.raw.sql`DELETE FROM public.oidc_record WHERE grant_id=${grantId}`.affectedCount().build())
+        // oidc-provider invokes this per token model. A global deletion would
+        // also destroy the pending Interaction during a verified account switch.
+        // Explicit administrator/session revocation still deletes all artifacts.
+        await this.db.client.execute(this.db.client.raw.sql`DELETE FROM public.oidc_record WHERE model=${model} AND grant_id=${grantId}`.affectedCount().build())
       },
     }
   }

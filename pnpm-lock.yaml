@@ -128,6 +128,12 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  examples/workbench-client:
+    dependencies:
+      openid-client:
+        specifier: 6.9.1
+        version: 6.9.1
+
   tests/test-app:
     dependencies:
       openid-client:

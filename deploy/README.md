@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.1.2
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.1.3
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -95,7 +95,7 @@ docker compose up -d
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.1.2
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.1.3
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -110,3 +110,7 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 镜像发布前验证文件、运行时导入及隔离 PostgreSQL/Redis 桥接网络下的真实容器空库初始化和重启。测试使用独立临时数据库，绝不连接正式环境。
 
 本地构建：docker build -t authorization-system:local . 。.dockerignore 排除 tests、node_modules、dist、.env、.npmrc、Git 数据及本地工具目录。构建阶段重新安装锁定依赖并编译源码，不依赖本地测试文件或已有 dist。
+
+## 企业微信工作台免登参考应用
+
+另行发布的 authorizationsystem-workbench-demo 镜像是独立的只读 OIDC 客户端，不并入授权中心生产运行时。见 [参考应用部署说明](../examples/workbench-client/README.md) 与 [开发者接入协议](../docs/09-wecom-workbench.md)。
