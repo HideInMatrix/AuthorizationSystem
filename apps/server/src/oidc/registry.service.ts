@@ -5,6 +5,7 @@ import { DatabaseService } from '../prisma/database.module.js'
 import { AuditService } from '../common/audit.service.js'
 import type { OperationSource } from '../common/operation-source.js'
 import { serializeId,parseId } from '../common/id.js'
+import { isDeletedApplication } from '../access/application-lifecycle.js'
 import { lockAccess } from '../access/lock.js'
 import { ProtocolSecrets } from './secrets.js'
 import { MINI_GRANT,WECOM_WORKBENCH_GRANT } from './mini-grant.js'
@@ -31,7 +32,8 @@ export class OidcRegistry {
     const secret=input.mode==='confidential'?randomBytes(32).toString('base64url'):null
     await this.audit.mutate(source,{action:'application.oidc.configure',resourceType:'application',resourceId:appId},async tx=>{
       await lockAccess(tx)
-      if(!await tx.orm.public.Application.where({id:appId}).first())throw new AccessError('NOT_FOUND')
+      const app=await tx.orm.public.Application.where({id:appId}).first()
+      if(!app||isDeletedApplication(app))throw new AccessError('NOT_FOUND')
       const config={mode:input.mode,redirectUris:redirects,secretCipher:secret?this.secrets.seal(secret,'client:'+appId):null,updatedAt:new Date()}
       if(await tx.orm.public.OidcClientConfig.where({appId}).first())await tx.orm.public.OidcClientConfig.where({appId}).update(config)
       else await tx.orm.public.OidcClientConfig.create({appId,...config})

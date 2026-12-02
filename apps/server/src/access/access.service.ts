@@ -5,6 +5,8 @@ import { SnowflakeService } from '../common/snowflake.service.js'
 import type { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from './lock.js'
+import { isDeletedApplication } from './application-lifecycle.js'
+import { revokeApplicationRecords } from '../oidc/application-records.js'
 export class AccessError extends Error {constructor(readonly code:string){super(code)}}
 export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','membership.add','membership.remove','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove','account.register'] as const
 export const ADMIN_CAPABILITIES=['organization.read','organization.write','person.read','person.write','membership.write','identity.write','relation.write','account.read','account.write','audit.read','session.revoke'] as const
@@ -17,7 +19,7 @@ function urlOf(value:unknown):string|null{
   if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new AccessError('INVALID_APP_URL')
   return url.href
 }
-async function requireApp(tx:Transaction,id:bigint){serializeId(id);const r=await tx.orm.public.Application.where({id}).first();if(!r)throw new AccessError('NOT_FOUND');return r}
+async function requireApp(tx:Transaction,id:bigint){serializeId(id);const r=await tx.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return r}
 async function requirePerson(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Person.where({id}).first())throw new AccessError('NOT_FOUND')}
 async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Organization.where({id}).first())throw new AccessError('NOT_FOUND')}
 type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
@@ -54,8 +56,8 @@ export class AccessService {
       return appDto(await tx.orm.public.Application.create({id,name,url,status:'active',...policy,authConfig,createdAt:now,updatedAt:now}))
     })
   }
-  async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).map(appDto)}
-  async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r)throw new AccessError('NOT_FOUND');return appDto(r)}
+  async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).filter(r=>!isDeletedApplication(r)).map(appDto)}
+  async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return appDto(r)}
   async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;workbenchLoginUri?:string|null}){
     await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await requireApp(tx,id)
@@ -64,6 +66,24 @@ export class AccessService {
       const authConfig=configOf({...configOf(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.workbenchLoginUri===undefined?{}:{workbenchLoginUri:patch.workbenchLoginUri})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
       await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
+    })
+  }
+  async deleteApp(source:OperationSource,id:bigint,confirmName:unknown){
+    await this.audit.mutate(source,{action:'application.delete',resourceType:'application',resourceId:id},async tx=>{
+      await lockAccess(tx)
+      const row=await requireApp(tx,id)
+      if(typeof confirmName!=='string'||confirmName!==row.name)throw new AccessError('APP_DELETE_CONFIRMATION')
+      const now=new Date()
+      // Keep the row for historical foreign keys and audit attribution.
+      // The tombstone is not a public status and cannot be edited or restored.
+      await tx.orm.public.Application.where({id}).update({status:'disabled',registrationPolicy:'closed',accessPolicy:'authorized',url:null,authConfig:{deletedAt:now.toISOString()},updatedAt:now})
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_org_grant WHERE app_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_person_grant WHERE app_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_api_grant WHERE app_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_field_grant WHERE app_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_auth_provider WHERE app_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.oidc_client_config WHERE app_id=${id}`.affectedCount().build())
+      await revokeApplicationRecords(tx,String(id))
     })
   }
   async setOrgGrant(source:OperationSource,appId:bigint,organizationId:bigint,allowed:boolean){

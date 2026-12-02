@@ -4,13 +4,12 @@ import { errors } from 'oidc-provider'
 import { DatabaseService } from '../prisma/database.module.js'
 import { AuditService,type Transaction } from '../common/audit.service.js'
 import type { OperationSource } from '../common/operation-source.js'
-import { serializeId } from '../common/id.js'
+import { serializeId,parseId } from '../common/id.js'
 import { ProtocolSecrets,digest } from './secrets.js'
+import { isDeletedApplication } from '../access/application-lifecycle.js'
+import { lockStorage,recordClient } from './application-records.js'
 import { OidcRegistry } from './registry.service.js'
 const SESSION_TTL=86400
-async function lockStorage(tx:Transaction){
-  await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,4)`.returnsRow({locked:'pg/int4@1'}).build())
-}
 @Injectable()
 export class OidcStorage {
   private readonly secrets=new ProtocolSecrets()
@@ -45,6 +44,18 @@ export class OidcStorage {
         const uid=payload.uid??null,sessionUid=payload.sessionUid??null
         await this.db.client.transaction(async tx=>{
           await lockStorage(tx)
+          const clientId=recordClient(payload)
+          if(clientId&&clientId!=='authsys-admin'){
+            const application=await tx.orm.public.Application.where({id:parseId(clientId)}).first()
+            if(!application||isDeletedApplication(application))throw new errors.InvalidGrant('Application deleted')
+          }
+          if(model==='Session'&&payload.authorizations){
+            for(const id of Object.keys(payload.authorizations)){
+              if(id==='authsys-admin')continue
+              const application=await tx.orm.public.Application.where({id:parseId(id)}).first()
+              if(!application||isDeletedApplication(application))delete payload.authorizations[id]
+            }
+          }
           const session=model==='Session'?uid:sessionUid
           if(session){
             const revoked=await tx.orm.public.OidcRecord.where({model:'RevokedSession',keyHash:digest(session)}).first()
@@ -55,7 +66,7 @@ export class OidcStorage {
             if(!grant||grant.expiresAt.getTime()<=Date.now())throw new errors.InvalidGrant('Grant revoked or expired')
           }
           const data={cipher:this.secrets.seal(payload,model+':'+keyHash),expiresAt,
-            accountId:payload.accountId??null,clientId:payload.clientId??null,grantId:payload.grantId??null,uid,sessionUid,
+            accountId:payload.accountId??null,clientId,grantId:payload.grantId??null,uid,sessionUid,
             userCode:payload.userCode?digest(payload.userCode):null,consumed:!!payload.consumed}
           const previous=await tx.orm.public.OidcRecord.where({model,keyHash}).first()
           if(previous)await tx.orm.public.OidcRecord.where({model,keyHash}).update({...data,consumed:previous.consumed||data.consumed})

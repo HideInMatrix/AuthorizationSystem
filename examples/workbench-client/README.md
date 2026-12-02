@@ -11,7 +11,7 @@
 ```yaml
 services:
   authsys-workbench-demo:
-    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.4
+    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.5
     container_name: authsys-workbench-demo
     restart: unless-stopped
     env_file:

@@ -220,6 +220,11 @@ export class AdminController{
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
     const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities','workbenchLoginUri']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
   }
+  @Delete('applications/:id')
+  async deleteApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['confirmName'])
+    await this.access.deleteApp(c.source,parseId(id),body.confirmName);return {ok:true}
+  }
   @Put('applications/:id/oidc')
   async configureOidc(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<OidcRegistry['configure']>[2]){
     const c=await this.auth.admin(h);only(input,['mode','redirectUris']);return this.registry.configure(c.source,parseId(id),input)

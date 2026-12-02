@@ -3,6 +3,7 @@ export const RESULT_ERRORS={
   RATE_LIMITED:{code:429,msg:"请求过于频繁，请稍后重试。"},
   UNAUTHENTICATED:{code:401,msg:"登录已失效，请重新登录。"},
   FORBIDDEN:{code:403,msg:"没有执行此操作的权限。"},
+  APP_DELETE_CONFIRMATION:{code:400,msg:"应用名称不匹配，请重新确认。"},
   INVALID_REQUEST:{code:400,msg:"提交内容不符合要求。"},
   INVALID_NAME:{code:400,msg:"请输入有效名称。"},
   INVALID_APP_URL:{code:400,msg:"请输入合法的 HTTP 或 HTTPS 应用地址。"},
