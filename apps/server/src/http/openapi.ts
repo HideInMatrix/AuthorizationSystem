@@ -51,7 +51,7 @@ const schemas:Record<string,Schema>={
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
   Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(str)}),
   Revoke:obj({revoked:integer}),
-  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool,workbenchLoginUri:{type:'string',format:'uri'},channelPolicy},['returnIdentities'])}),
+  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool,channelPolicy},['returnIdentities'])}),
   OidcConfig:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),hasSecret:bool}),
   OidcConfigured:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),clientSecret:nullable({type:'string',format:'password'})}),
   Grants:obj({operations:arr(en(...OPERATIONS)),fields:arr(grantField),organizations:arr(id),persons:arr(obj({personId:id,decision:en('allow','deny')}))}),
@@ -62,7 +62,7 @@ const schemas:Record<string,Schema>={
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证（无需托管入口）'},workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),registrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
@@ -147,7 +147,7 @@ admin('get','/applications/{id}/members','applicationMembers','应用授权人�
 admin('get','/persons/{id}/applications','personApplications','人员应用授权关系',arr(obj({appId:id,appName:str,source:memberFields.source,decision:memberFields.decision,manualDecision:memberFields.manualDecision,autoSource:nullable(str),autoAt:nullable(date),grantAt:nullable(date),registered:bool})))
 admin('post','/applications','createApp','登记应用',ref('Application'),obj({...appMutable,clientMode:en('public','confidential')},['name']))
 admin('get','/applications/{id}','app','应用详情',ref('ApplicationDetail'))
-admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status,workbenchLoginUri:nullable({type:'string',format:'uri'})}))
+admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status}))
 admin('delete','/applications/{id}','deleteApp','永久逻辑删除应用并撤销凭证',ok,obj({confirmName:name}))
 admin('put','/applications/{id}/oidc','configureOidc','保存协议配置（保留已有密钥）',ref('OidcConfigured'),obj({mode:en('public','confidential'),redirectUris:arr({type:'string',format:'uri'})}))
 admin('get','/auth-providers','authProviders','全局登录提供方列表',arr(obj({...schemas.ExternalProvider.properties as Record<string,Schema>,applicationIds:arr(id)})))

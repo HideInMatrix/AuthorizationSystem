@@ -26,29 +26,23 @@ async function requireApp(tx:Transaction,id:bigint){serializeId(id);const r=awai
 async function requirePerson(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Person.where({id}).first())throw new AccessError('NOT_FOUND')}
 async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Organization.where({id}).first())throw new AccessError('NOT_FOUND')}
 type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
-function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:row.authConfig}}
+function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:storedConfig(row.authConfig)}}
 export type AutoMethod=LoginChannel
 export type VerifiedIdentity={provider:string;namespace:string;subject:string}
 type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto'}
 function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated','auto'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
-/** Registered RP initiation endpoint, not a caller-supplied redirect. */
-function workbenchUri(value:unknown):string|null{
-  if(value===null||value===undefined||value==='')return null
-  if(typeof value!=='string'||value.length>2048||value!==value.trim())throw new AccessError('INVALID_REDIRECT_URI')
-  let url:URL
-  try{url=new URL(value)}catch{throw new AccessError('INVALID_REDIRECT_URI')}
-  if(url.protocol!=='https:'||url.username||url.password||url.hash||url.search||value.includes('*'))throw new AccessError('INVALID_REDIRECT_URI')
-  return url.href
-}
 /** Only public settings. Never accept client secrets via authConfig. */
 function configOf(input:unknown){
-  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities','workbenchLoginUri','channelPolicy'].includes(k)))throw new AccessError('INVALID_CONFIG')
-  const cfg=input as {returnIdentities?:boolean;workbenchLoginUri?:unknown;channelPolicy?:unknown}
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities','channelPolicy'].includes(k)))throw new AccessError('INVALID_CONFIG')
+  const cfg=input as {returnIdentities?:boolean;channelPolicy?:unknown}
   if(cfg.returnIdentities!==undefined&&typeof cfg.returnIdentities!=='boolean')throw new AccessError('INVALID_CONFIG')
-  const uri=workbenchUri(cfg.workbenchLoginUri)
   let channelPolicy:ChannelPolicy|undefined
   try{channelPolicy=explicitPolicy(cfg)}catch{throw new AccessError('INVALID_CONFIG')}
-  return {returnIdentities:cfg.returnIdentities??false,...(uri?{workbenchLoginUri:uri}:{}),...(channelPolicy?{channelPolicy}:{})}
+  return {returnIdentities:cfg.returnIdentities??false,...(channelPolicy?{channelPolicy}:{})}
+}
+function storedConfig(value:unknown){
+  const cfg=value as {returnIdentities?:boolean;channelPolicy?:unknown}
+  return configOf({returnIdentities:cfg.returnIdentities,channelPolicy:cfg.channelPolicy})
 }
 @Injectable()
 export class AccessService {
@@ -69,12 +63,12 @@ export class AccessService {
   }
   async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).filter(r=>!isDeletedApplication(r)).map(appDto)}
   async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return appDto(r)}
-  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;workbenchLoginUri?:string|null;channelPolicy?:ChannelPolicy}){
+  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;channelPolicy?:ChannelPolicy}){
     await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await requireApp(tx,id)
       const status=patch.status??row.status
       if(!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
-      const authConfig=configOf({...configOf(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.workbenchLoginUri===undefined?{}:{workbenchLoginUri:patch.workbenchLoginUri}),...(patch.channelPolicy===undefined?{}:{channelPolicy:patch.channelPolicy})})
+      const authConfig=configOf({...storedConfig(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.channelPolicy===undefined?{}:{channelPolicy:patch.channelPolicy})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
       if(row.accessPolicy==='auto'&&policy.accessPolicy!=='auto')await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${id}`.affectedCount().build())
       if(JSON.stringify(explicitPolicy(row.authConfig))!==JSON.stringify(authConfig.channelPolicy))await revokeApplicationRecords(tx,String(id))

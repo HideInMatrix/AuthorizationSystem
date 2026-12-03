@@ -78,26 +78,13 @@ export class OidcRegistry {
     return row?{clientId:String(appId),mode:row.mode,redirectUris:row.redirectUris,hasSecret:!!row.secretCipher}:null
   }
   /** Business-initiated OIDC workbench login depends on the protocol client,
-   * channel and exact HTTPS callback, never on an optional entry trampoline. */
+   * channel and exact HTTPS callback. */
   async workbenchAuthorization(id:bigint,redirectUri?:string){
     if(new URL(publicOrigins().issuer).protocol!=='https:')return false
     const client=await this.find(String(id))
     if(!client||client.token_endpoint_auth_method!=='client_secret_basic'||!client.grant_types?.includes(WECOM_WORKBENCH_GRANT))return false
     const redirects=(client.redirect_uris??[]).filter(raw=>new URL(raw).protocol==='https:')
     return redirectUri===undefined?redirects.length>0:redirects.includes(redirectUri)
-  }
-  /** Optional legacy center entry: only its own registered HTTPS destination
-   * needs a same-origin registered callback. Direct authorization is independent. */
-  async hostedWorkbench(id:bigint,redirectUri?:string){
-    const app=await this.db.client.orm.public.Application.where({id}).first()
-    const uri=(app?.authConfig as {workbenchLoginUri?:string}|undefined)?.workbenchLoginUri
-    if(!uri||!await this.workbenchAuthorization(id,redirectUri))return null
-    const client=await this.find(String(id))
-    if(!client)return null
-    const login=new URL(uri)
-    const redirects=(client.redirect_uris??[]).filter(raw=>new URL(raw).origin===login.origin&&new URL(raw).protocol==='https:')
-    if(login.protocol!=='https:'||login.username||login.password||login.search||login.hash||!redirects.length||(redirectUri!==undefined&&!redirects.includes(redirectUri)))return null
-    return {loginUri:login.href,entryUrl:publicOrigins().issuer+'/wecom/workbench/entry?client_id='+id}
   }
   async find(id:string):Promise<ClientMetadata|undefined>{
     let appId:bigint

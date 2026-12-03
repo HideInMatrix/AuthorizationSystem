@@ -3,6 +3,7 @@ import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject} from '.
 import {AccessService,AccessError,OPERATIONS,ADMIN_CAPABILITIES} from '../access/access.service.js'
 import {AccountService} from '../account/account.service.js'
 import {PersonService} from '../person/person.service.js'
+import {registrationFieldStatus} from '../person/person-fields.js'
 import {OrganizationService} from '../organization/organization.service.js'
 import {AffiliationService} from '../affiliation/affiliation.service.js'
 import {DatabaseService} from '../prisma/database.module.js'
@@ -262,11 +263,11 @@ export class AdminController{
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),workbench:await this.registry.hostedWorkbench(appId),channels:await this.access.channelPolicy(appId),grants:await this.access.grants(appId)}
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),registrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write')),grants:await this.access.grants(appId)}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
-    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities','workbenchLoginUri','channelPolicy']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
+    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities','channelPolicy']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
   }
   @Delete('applications/:id')
   async deleteApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){

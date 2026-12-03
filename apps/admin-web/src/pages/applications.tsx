@@ -63,6 +63,15 @@ function ChannelPolicyFields({policy,onChange,available}:{policy:ChannelPolicy;o
  }
  return <Table headers={['认证渠道','提供方状态','允许登录','允许注册','允许自动授权']}>{channelRows.map(([channel,label])=><tr key={channel}><td>{label}</td><td>{channel==='password'||channel==='sso'?'系统内置':available.includes(channel)?'已关联并启用':'待关联 / 启用'}</td><td><Check aria-label={label+'允许登录'} label="允许" checked={policy.login.includes(channel)} onChange={e=>change('login',channel,e.target.checked)}/></td><td>{channel==='sso'?'—':<Check aria-label={label+'允许注册'} label="允许" disabled={!policy.login.includes(channel)} checked={policy.registration.includes(channel)} onChange={e=>change('registration',channel,e.target.checked)}/>}</td><td><Check aria-label={label+'允许自动授权'} label="允许" disabled={!policy.login.includes(channel)} checked={policy.autoGrant.includes(channel)} onChange={e=>change('autoGrant',channel,e.target.checked)}/></td></tr>)}</Table>
 }
+function RegistrationReadiness({app}:{app:AppDetail}){
+  const fields=app.registrationFields
+  const channels=channelRows.filter(([channel])=>channel!=='sso').map(([channel,label])=>{
+    const configured=app.channels.policy.registration.includes(channel as Exclude<LoginChannel,'sso'>)
+    const reason=app.status!=='active'?'应用已停用':app.registrationPolicy!=='open'?'基本设置未开放注册':!configured?'渠道未允许注册':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!fields?.ready?'注册字段未就绪':'注册策略与字段已就绪'
+    return {channel,label,reason}
+  })
+  return <div className="mb-4 rounded border p-3"><h3 className="subheading">自主注册配置检查</h3><p className="note mb-2">下列为已保存配置的检查结果，不代表第三方平台真机认证或应用准入已通过。</p><Table headers={['注册渠道','当前配置状态']}>{channels.map(c=><tr key={c.channel}><td>{c.label}</td><td>{c.reason}</td></tr>)}</Table>{fields&&!fields.emailConfigured&&<p className="note danger-text mt-2">邮箱必须是启用且唯一的文本字段，请检查基础配置。</p>}{fields?.missingWriteFields.length>0&&<p className="note danger-text mt-2">请在「字段权限」开启写入：{fields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}<p className="note mt-2">注册与自动授权独立，若希望新用户注册后直接进入应用，还需配置适当的准入策略。</p></div>
+}
 function ChannelPolicyEditor({app,reload}:{app:AppDetail;reload:()=>void}){
  const actions=useActions(),[policy,setPolicy]=useState<ChannelPolicy>(app.channels.policy)
  return <div className="mb-6 border-b pb-4"><h3 className="subheading">登录、注册与自动授权渠道</h3>
@@ -71,21 +80,15 @@ function ChannelPolicyEditor({app,reload}:{app:AppDetail;reload:()=>void}){
  <Form onSubmit={()=>actions.run(async()=>{if(!policy.login.length)throw Error('至少选择一种登录方式');if(!window.confirm('保存独立渠道策略会撤销本应用现有协议凭证及未完成的认证请求，但保留已获得的应用授权。继续？'))return;await api('/admin/applications/'+app.id,'PATCH',{channelPolicy:policy});reload()},'渠道配置已保存')}>
  <ChannelPolicyFields policy={policy} onChange={setPolicy} available={app.channels.available}/>
  <p className="note mb-3">允许注册或自动授权必须同时允许该登录渠道。第三方渠道还需关联有效提供方、满足 HTTPS 及客户端类型要求；启用密码或 SSO 自动授权意味着其他已验证的统一人员也可自行加入，请按应用安全要求选择。</p>
- <FormButtons busy={actions.busy} label="保存渠道策略"/></Form></div>
+ <FormButtons busy={actions.busy} label="保存渠道策略"/></Form><p className="note mt-3">企业微信工作台：{app.workbenchDirect?'主动免登协议已就绪':'主动免登尚未就绪'}。业务应用直接发起 OIDC 请求，企业微信主页由业务开发者提供；中心只登记精确 HTTPS 回调。</p></div>
 }
 function Protocol({app,reload}:{app:AppDetail;reload:()=>void}){
   const actions=useActions(),catalog=useData<AuthProvider[]>('/admin/auth-providers'),path='/admin/applications/'+app.id
-  return <><ChannelPolicyEditor key={JSON.stringify(app.channels)} app={app} reload={reload}/><div className="detail-grid"><div><ApplicationSecret app={app}/><h3 className="subheading">OAuth / OIDC 配置</h3>
+  return <><RegistrationReadiness app={app}/><ChannelPolicyEditor key={JSON.stringify(app.channels)} app={app} reload={reload}/><div className="detail-grid"><div><ApplicationSecret app={app}/><h3 className="subheading">OAuth / OIDC 配置</h3>
     <Form onSubmit={data=>actions.run(async()=>{const mode=value(data,'mode');if(app.oidc&&mode!==app.oidc.mode&&!window.confirm('切换客户端类型会撤销已有协议凭证；切换为公开客户端将清除密钥。继续？'))return;await api(path+'/oidc','PUT',{mode,redirectUris:value(data,'redirectUris').split('\n').map(s=>s.trim()).filter(Boolean)});reload()},'协议配置已保存')}><Field label="客户端类型"><Select name="mode" defaultValue={app.oidc?.mode??'confidential'}><option value="public">公开客户端（浏览器 / 原生应用）</option><option value="confidential">机密客户端（服务端）</option></Select></Field><Field label="精确回调地址" help="每行一个；修改回调不会重新生成密钥，但会撤销原有协议授权。"><Textarea name="redirectUris" defaultValue={app.oidc?.redirectUris.join('\n')} placeholder="https://app.example.com/callback"/></Field><FormButtons busy={actions.busy} label="保存协议配置"/></Form>
   </div><div><h3 className="subheading">第三方登录提供方</h3><p className="note mb-3">平台凭证在认证管理统一配置。每个应用每个渠道最多关联一个提供方；解除关联不影响其他应用。</p><p className="note mb-3">关联提供方仅提供平台验证能力，登录、注册和自动授权由上方渠道策略单独控制。</p><Table headers={['提供方','渠道','状态','操作']}>{app.externalProviders.map(p=><tr key={p.id}><td>{p.name}</td><td>{providerLabels[p.kind]}</td><td><Status value={p.enabled}/></td><td><button className="text-btn danger-text" onClick={()=>{if(window.confirm('解除本应用与该提供方的关联？'))void actions.run(async()=>{await api(path+'/auth-providers/'+p.id,'PUT',{allowed:false});reload()})}}>解除关联</button></td></tr>)}</Table>
     {app.oidc?<Form className="mt-4" onSubmit={data=>actions.run(async()=>{await api(path+'/auth-providers/'+value(data,'providerId'),'PUT',{allowed:true});reload()})}><Field label="关联全局提供方"><Select name="providerId" required><option value="">选择提供方</option>{catalog.data?.filter(p=>p.enabled&&!app.externalProviders.some(q=>q.kind===p.kind)).map(p=><option key={p.id} value={p.id}>{p.name} · {providerLabels[p.kind]}</option>)}</Select></Field>{catalog.error&&<p className="note">{catalog.error}</p>}<FormButtons busy={actions.busy} label="关联提供方"/></Form>:<p className="note">请先保存 OAuth / OIDC 客户端配置。</p>}<a href="#auth-providers" className="text-btn">前往认证管理</a></div></div>
-    <div className="mt-6 border-t pt-4"><h3 className="subheading">企业微信工作台免登</h3>
-    <p className="note mb-3">推荐业务应用主动发起：在企业微信应用主页填写业务应用自己的工作台入口。业务应用生成 state、nonce、PKCE，向认证中心发起标准 OIDC 请求并增加 authsys_workbench=1、prompt=login。只需登记精确 HTTPS 回调地址，无需向中心登记登录发起地址。</p>
-    <p className="mb-3">{app.workbenchDirect?'主动免登协议已就绪':'主动免登尚未就绪'} · <span className="note">{app.workbenchDirect?'请由开发者实现业务登录入口，并完成企业微信平台配置。':'需启用应用、机密客户端、至少一个 HTTPS 回调、企业微信工作台登录渠道及已启用的企业微信提供方；中心也须使用 HTTPS。'}</span></p>
-    <details className="mt-4 border rounded p-3" open={app.authConfig.workbenchLoginUri?true:undefined}><summary className="cursor-pointer font-medium">可选：认证中心托管入口（兼容既有接入）</summary>
-    <p className="note my-3">仅当企业微信应用主页需要使用认证中心生成的 URL 时才配置。业务登录发起地址须与一个已登记 HTTPS 回调同源。留空或清除仅关闭托管跳转，不影响主动免登。</p>
-    <Form key={app.authConfig.workbenchLoginUri??''} onSubmit={data=>actions.run(async()=>{await api(path,'PATCH',{workbenchLoginUri:value(data,'workbenchLoginUri').trim()||null});reload()})}><Field label="业务应用登录发起地址（可选）"><Input name="workbenchLoginUri" type="url" defaultValue={app.authConfig.workbenchLoginUri??''} placeholder="https://app.example.com/auth/wecom/start"/></Field><FormButtons busy={actions.busy} label="保存托管入口"/></Form>
-    {app.workbench?<div className="mt-3"><Field label="托管工作台主页 URL"><Input readOnly value={app.workbench.entryUrl}/></Field><Button className="secondary mt-2" onClick={()=>void actions.run(async()=>{await navigator.clipboard.writeText(app.workbench!.entryUrl)},'已复制工作台入口')}>复制工作台入口</Button><p className="note mt-2">现有企业微信应用主页可继续使用此链接；中心将跳转至已登记业务入口，附带 iss、client_id。</p></div>:<p className="note mt-3">托管入口未启用或配置尚未满足条件；不影响主动免登协议。</p>}</details></div></>
+    </>
 }
 function Admission({app,reload}:{app:AppDetail;reload:()=>void}){
   const orgs=useData<Organization[]>('/admin/organizations'),actions=useActions(),path='/admin/applications/'+app.id
