@@ -58,6 +58,7 @@ const schemas:Record<string,Schema>={
   ExternalProvider:obj({id,name,kind:provider,appId:str,agentId:nullable(str),enabled:bool}),
   Administrator:obj({...adminProps,enabled:bool}),
   Me:obj({...adminProps,operations:arr(en(...OPERATIONS)),availableCapabilities:arr(en(...ADMIN_CAPABILITIES))}),
+  PersonalProfile:obj({...adminProps,kind:en('super','normal','personal'),operations:arr(en(...OPERATIONS)),availableCapabilities:arr(en(...ADMIN_CAPABILITIES)),name:nullable(str),account:ref('Account'),bindings:arr(ref('LoginIdentity'))}),
   Audit:obj({id,appId:nullable(id),actorAccountId:nullable(id),action:str,resourceType:str,resourceId:nullable(id),occurredAt:date,result:str,detail:{type:'object',additionalProperties:true}}),
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
@@ -168,6 +169,7 @@ admin('get','/administrators','admins','管理员列表',arr(ref('Administrator'
 admin('put','/administrators/{id}','setAdmin','配置管理员',ok,obj({kind:adminProps.kind,enabled:bool,capabilities:adminProps.capabilities,organizationIds:adminProps.organizationIds}))
 admin('get','/audit-logs','logs','审计日志',arr(ref('Audit')),undefined,paging)
 route('post','/v1/auth/wecom/workbench/start','wecom_workbench_start','企业微信工作台免登授权地址',obj({authorizationUrl:{type:'string',format:'uri'},state:str,expiresIn:integer}),obj({redirectUri:{type:'string',format:'uri'},nonce:{type:'string',pattern:'^[A-Za-z0-9_-]{16,128}$'}}),[],'仅机密应用的 Client Credentials 访问令牌；redirectUri 必须精确登记且 HTTPS。第三方后端保存 state 和 nonce 并绑定浏览器会话，回调后使用 wecom-workbench-code 扩展授权交换令牌。')
+route('get','/v1/me/profile','self_profile','个人中心身份、管理权限及自己的账号信息',ref('PersonalProfile'))
 route('get','/v1/me/sessions','self_sessions','个人会话',arr(ref('Session')))
 route('post','/v1/me/sessions/revoke','self_revoke','撤销会话',ref('Revoke'),optional({sessionId:str}))
 route('post','/v1/me/logout','self_logout','退出当前会话',ref('Revoke'))

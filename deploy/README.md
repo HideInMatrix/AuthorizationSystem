@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.4
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.5
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -87,7 +87,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.4
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.5
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -147,3 +147,7 @@ docker compose up -d authorization-system
 ```
 
 仅当迁移与验证成功后启动新服务。不要把命令用于其他业务库；若校验失败，停止升级并核对数据库契约和备份。迁移 20261203T0712_registration_default_password 只创建 registration_settings，不修改现有表或数据。v0.2.3 参考业务 Demo 接入协议不变，可选择更新 Demo 镜像。默认密码不会自动启用；首次由超级管理员在基础配置 → 注册设置配置。回退旧中心需使用对应旧数据库备份。
+
+### v0.2.5 统一个人中心
+
+已完成 v0.2.4 数据库迁移的环境直接升级中心镜像；不需要新增迁移，也不需要修改业务 Demo、Client ID、Secret 或 callback。沿用中心内置 authsys-admin OIDC client_id 及 /callback；普通人员仅能访问个人中心，管理员权限由后端实时验证。个人中心网页扫码使用已启用的全局企业微信/微信网页提供方，平台可信域名需包含中心域名（与原业务扫码相同），中心平台回调为 /oidc/interaction/{uid}/personal。已经注册并绑定的账号才允许通过此入口登录；默认初始密码用户扫码后设置个人密码。HTTP 本地开发环境只支持密码和已有合法 SSO，真实平台扫码需要 HTTPS。

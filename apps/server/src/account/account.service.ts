@@ -8,7 +8,7 @@ import { lockAccess } from '../access/lock.js'
 import {explicitPolicy,permitsChannel,providerKind,type RegistrationChannel} from '../access/channel-policy.js'
 import { hashPassword, verifyPassword, validatePassword, isInitialPassword, hashInitialPassword, verifyInitialPassword } from './password.js'
 import {normalizeEmail,normalizeLogin} from './email.js'
-import {digest,ProtocolSecrets} from '../oidc/secrets.js'
+import {digest,ProtocolSecrets,portalProviderStamp} from '../oidc/secrets.js'
 import {PersonVault} from '../person/person-vault.js'
 import { PersonService } from '../person/person.service.js'
 export class AccountError extends Error {constructor(readonly code:string){super(code)}}
@@ -155,6 +155,27 @@ export class AccountService {
         if(provider?.enabled&&provider.kind===providerKind(channel)&&provider.appId===value.namespace&&digest(provider.id+':'+link.createdAt.toISOString()+':'+provider.updatedAt.toISOString()+':'+provider.secretCipher)===stamp)verified=true
       }
       if(!verified)throw new AccountError('FORBIDDEN')
+      const username=row.username??normalizeEmail(new PersonVault().open(row).extraFields.email)
+      if(!username)throw new AccountError('INVALID_USERNAME')
+      const existing=await tx.orm.public.Person.where({username}).first()
+      if(existing&&existing.id!==id)throw new AccountError('USERNAME_EXISTS')
+      await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(new Date())})
+    })
+  }
+  /** No business admission or caller-supplied identity is used for the
+   * center-owned password activation. The runtime supplies fresh proof,
+   * and the provider revision and exact binding are rechecked under lock. */
+  async setPortalPasswordVerified(source:OperationSource,id:bigint,identity:ExternalIdentity,providerId:bigint,stamp:string,password:string){
+    if(source.accountId!==id||source.appId!==null)throw new AccountError('FORBIDDEN')
+    const value=external(identity),passwordHash=await hashPassword(password)
+    return this.audit.mutate(source,{action:'account.password.initialize',resourceType:'account',resourceId:id,authorizationSource:'personal_center'},async tx=>{
+      await lockAccess(tx)
+      const row=await account(tx,id)
+      if(row.status!=='active'||(row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('FORBIDDEN')
+      if(isInitialPassword(row.passwordHash)&&await verifyInitialPassword(password,row.passwordHash))throw new AccountError('INITIAL_PASSWORD_REUSE')
+      const provider=await tx.orm.public.AuthProvider.where({id:providerId}).first()
+      if(!provider?.enabled||!['wecom_web','wechat_web'].includes(provider.kind)||provider.appId!==value.namespace||value.provider!==(provider.kind==='wecom_web'?'wecom':'wechat')||portalProviderStamp(provider)!==stamp)throw new AccountError('FORBIDDEN')
+      if(!await tx.orm.public.LoginIdentity.where({accountId:id,...value}).first())throw new AccountError('FORBIDDEN')
       const username=row.username??normalizeEmail(new PersonVault().open(row).extraFields.email)
       if(!username)throw new AccountError('INVALID_USERNAME')
       const existing=await tx.orm.public.Person.where({username}).first()

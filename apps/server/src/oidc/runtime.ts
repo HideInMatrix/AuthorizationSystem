@@ -33,7 +33,7 @@ async function form(req:IncomingMessage){
   if([...new Set(data.keys())].some(k=>data.getAll(k).length!==1))throw new Error('INVALID_FORM')
   return data
 }
-export type BearerPrincipal={kind:'administrator';accountId:bigint}|{kind:'user';accountId:bigint;appId:bigint}|{kind:'application';appId:bigint}
+export type BearerPrincipal={kind:'administrator';accountId:bigint}|{kind:'personal';accountId:bigint}|{kind:'user';accountId:bigint;appId:bigint}|{kind:'application';appId:bigint}
 @Injectable()
 export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private readonly origins=publicOrigins()
@@ -68,7 +68,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }))
     const config:Configuration={
       adapter:class {constructor(name:string){return storageRef.adapter(name)} } as unknown as Configuration['adapter'],
-      clients:[{client_id:ADMIN_CLIENT,client_name:'统一授权管理后台',redirect_uris:[this.adminOrigin+'/callback'],post_logout_redirect_uris:[this.adminOrigin+'/'],grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'none',scope:'openid profile'}],
+      clients:[{client_id:ADMIN_CLIENT,client_name:'统一认证中心 · 个人与管理后台',redirect_uris:[this.adminOrigin+'/callback'],post_logout_redirect_uris:[this.adminOrigin+'/'],grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'none',scope:'openid profile'}],
       jwks:{keys:[jwk,...previousJwks]},
       cookies:{keys:cookieKeys,long:{secure:issuer.protocol==='https:',httpOnly:true,sameSite:'lax'},short:{secure:issuer.protocol==='https:',httpOnly:true,sameSite:'lax'}},
       features:{devInteractions:{enabled:false},clientCredentials:{enabled:true},revocation:{enabled:true},introspection:{enabled:false},registration:{enabled:false}},
@@ -249,7 +249,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }
   }
   private async allowed(accountId:bigint,clientId:string){
-    return clientId===ADMIN_CLIENT?!!await this.access.administrator(accountId):await this.access.admission(accountId,parseId(clientId))
+    return clientId===ADMIN_CLIENT?(await this.accounts.forPerson(accountId))?.status==='active':await this.access.admission(accountId,parseId(clientId))
   }
   private async admitLogin(accountId:string,clientId:string,method:AutoMethod,identity?:VerifiedIdentity,registered=false){
     if(clientId!==ADMIN_CLIENT&&!await this.access.canUseChannel(parseId(clientId),method))return false
@@ -269,6 +269,32 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private async pending(uid:string){
     const value=await this.redis.get(this.pendingKey(uid))
     return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};passwordSetupAccountId?:string;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
+  }
+  private portalPendingKey(uid:string){return this.prefix+'portal-password:'+digest(uid)}
+  private async portalPending(uid:string){
+    const value=await this.redis.get(this.portalPendingKey(uid))
+    return value?this.secrets.open<{accountId:string;providerId:string;stamp:string;identity:VerifiedIdentity}>(value,'portal-password:'+uid):null
+  }
+  private async completePortal(req:IncomingMessage,res:ServerResponse,uid:string,params:URLSearchParams){
+    if(req.method!=='GET')throw new Error('Invalid callback')
+    const details=await this.provider.interactionDetails(req,res)
+    const state=params.get('state'),code=params.get('code')
+    if(details.uid!==uid||details.prompt.name!=='login'||details.params.client_id!==ADMIN_CLIENT||!state||!code||params.getAll('state').length!==1||params.getAll('code').length!==1)throw new Error('Invalid callback')
+    const stored=await this.redis.getDel(this.prefix+'portal-external:'+digest(state))
+    if(!stored)throw new Error('Invalid state')
+    const proof=JSON.parse(stored) as {uid:string;providerId:string;stamp:string}
+    if(proof.uid!==uid)throw new Error('Invalid state')
+    const providerId=parseId(proof.providerId)
+    await this.external.requirePortalBinding(providerId,proof.stamp)
+    const identity=await this.external.verifyPortal(providerId,code)
+    await this.external.requirePortalBinding(providerId,proof.stamp)
+    const account=await this.accounts.resolveVerified(identity)
+    if(!account)return response(res,403,'<h1>统一认证中心</h1><p>当前身份尚未绑定有效统一账号。请先通过已开放注册的业务应用完成注册或绑定，或联系管理员。</p>')
+    if(!account.hasPassword||account.initialPassword){
+      await this.redis.set(this.portalPendingKey(uid),this.secrets.seal({accountId:account.personId,providerId:proof.providerId,stamp:proof.stamp,identity},'portal-password:'+uid),{EX:600})
+      this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
+    }
+    await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
   }
   private async registrationForm(appId:bigint){
     const app=await this.access.getApp(appId)
@@ -392,6 +418,18 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(details.prompt.name==='login'){
       const message=error?'<p role="alert">'+escape(error)+'</p>':''
       const loginFields='<label>邮箱 / 已有账号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
+      if(client.clientId===ADMIN_CLIENT){
+        const proof=await this.portalPending(uid)
+        if(proof){
+          await this.external.requirePortalBinding(parseId(proof.providerId),proof.stamp)
+          const account=await this.accounts.resolveVerified(proof.identity)
+          if(!account||account.personId!==proof.accountId||(account.hasPassword&&!account.initialPassword))throw new Error('Invalid personal password setup')
+          return response(res,200,intro+message+'<p class="verified">第三方身份已验证</p><p>请为自己的统一账号设置个人密码，以替换默认初始密码或启用密码登录。</p><form action="'+action+'" method="post">'+hidden+'<label>新密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><label>确认密码<input name="confirmPassword" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="portal_initialize">设置密码并登录</button></form>',formOrigins)
+        }
+        const providers=new URL(this.issuer).protocol==='https:'?await this.external.portalProviders():[]
+        const buttons=providers.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="portal_provider" value="'+escape(p.id)+'">'+escape((p.kind==='wecom_web'?'企业微信扫码 · ':'微信扫码 · ')+p.name)+'</button></form>').join('')
+        return response(res,200,intro+'<p>所有已注册用户均可登录管理自己的账号。管理功能仅对具有权限的管理员开放。</p>'+message+'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>'+(buttons?'<hr><p>已绑定第三方身份？可直接验证身份登录；首次使用默认初始密码或尚无密码时，扫码后设置个人密码。</p>'+buttons:'<p class="help">初始密码不能单独登录。请在 HTTPS 环境通过已绑定身份设置个人密码，或联系管理员。</p>'),[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
+      }
       if(pending&&pending.clientId===client.clientId){
         const appId=parseId(client.clientId)
         const method=workbench?'wecom_workbench':pending.kind
@@ -435,6 +473,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(this.trustProxy.enabled&&!this.trustProxy.contains(req.socket.remoteAddress))return response(res,403,'<p>请求未经过可信代理。</p>')
     try{
       const url=new URL(req.url??'/',this.issuer),path=url.pathname
+      const portalCallback=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})\/personal$/)
+      if(portalCallback){await this.completePortal(req,res,portalCallback[1],url.searchParams);return}
       const workbenchCallback=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})\/workbench$/)
       if(workbenchCallback){await this.completeWorkbench(req,res,workbenchCallback[1],url.searchParams);return}
       if(req.method==='POST'&&path==='/token'&&!await this.limit('token:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
@@ -481,6 +521,29 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(details.prompt.name==='login'){
         const pending=await this.pending(uid)
         const mode=data.get('mode')
+        if(clientId===ADMIN_CLIENT){
+          const proof=await this.portalPending(uid)
+          if(proof){
+            if(mode!=='portal_initialize'||data.has('provider')||data.has('portal_provider')||data.has('username'))throw new Error('Invalid personal password setup')
+            if(data.get('password')!==data.get('confirmPassword')){await this.render(req,res,uid,'两次输入的密码不一致。');return}
+            if(!await this.limit('password-setup:'+proof.accountId,5,600))return response(res,429,'<p>密码设置尝试过于频繁，请稍后重试。</p>')
+            const accountId=parseId(proof.accountId)
+            try{await this.accounts.setPortalPasswordVerified(OperationSource.fromVerifiedPrincipal({kind:'personal',accountId}),accountId,proof.identity,parseId(proof.providerId),proof.stamp,data.get('password')??'')}catch{await this.render(req,res,uid,'无法设置密码，请检查密码长度且不要使用默认初始密码，或联系管理员。');return}
+            await this.redis.del(this.portalPendingKey(uid))
+            await this.provider.interactionFinished(req,res,{login:{accountId:proof.accountId,amr:['federated']}},{mergeWithLastSubmission:false});return
+          }
+          if(data.has('portal_provider')){
+            if(mode||data.has('provider')||data.has('username')||data.has('password')||new URL(this.issuer).protocol!=='https:')throw new Error('Invalid personal login')
+            if(!await this.limit('portal-ip:'+this.requestIp(req),20,60))return response(res,429,'<p>认证请求过于频繁，请稍后重试。</p>')
+            const providerId=parseId(data.get('portal_provider')),state=randomBytes(32).toString('base64url')
+            const stamp=await this.external.portalStamp(providerId)
+            const target=await this.external.portalAuthorizationUrl(providerId,this.issuer+'/interaction/'+uid+'/personal',state)
+            await this.external.requirePortalBinding(providerId,stamp)
+            await this.redis.set(this.prefix+'portal-external:'+digest(state),JSON.stringify({uid,providerId:String(providerId),stamp}),{EX:600})
+            res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
+          }
+          if(mode||data.has('provider'))throw new Error('Invalid personal login')
+        }else if(data.has('portal_provider')||mode==='portal_initialize')throw new Error('Invalid application login')
         if(workbench){
           if(!pending||(mode!=='bind'&&mode!=='register')||data.has('provider'))throw new Error('Workbench requires verified platform identity')
           await this.requireWorkbenchBinding(details,pending)
@@ -585,7 +648,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(!grant?.isValid||grant.accountId!==token.accountId||grant.clientId!==token.clientId)throw new Error('UNAUTHENTICATED')
       const accountId=parseId(token.accountId)
       if(!await this.allowed(accountId,token.clientId))throw new Error('FORBIDDEN')
-      return token.clientId===ADMIN_CLIENT?{kind:'administrator',accountId}:{kind:'user',accountId,appId:parseId(token.clientId)}
+      return token.clientId===ADMIN_CLIENT?{kind:await this.access.administrator(accountId)?'administrator':'personal',accountId}:{kind:'user',accountId,appId:parseId(token.clientId)}
     }
     const application=await this.provider.ClientCredentials.find(value)
     if(application?.isValid&&application.clientId&&!application.jkt&&!application['x5t#S256']){

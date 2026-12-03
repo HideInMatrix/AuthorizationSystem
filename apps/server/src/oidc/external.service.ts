@@ -4,7 +4,7 @@ import {AuditService,type Transaction} from '../common/audit.service.js'
 import {OperationSource} from '../common/operation-source.js'
 import {serializeId} from '../common/id.js'
 import {lockAccess} from '../access/lock.js'
-import {ProtocolSecrets,digest} from './secrets.js'
+import {ProtocolSecrets,digest,portalProviderStamp} from './secrets.js'
 import {SnowflakeService} from '../common/snowflake.service.js'
 import {AccessError} from '../access/access.service.js'
 import {revokeApplicationRecords} from './application-records.js'
@@ -210,9 +210,35 @@ export class ExternalLoginService{
     await this.requireBinding(appId,kind,stamp)
     return identity
   }
+  /** Center-owned sign-in only. An enabled web provider can verify an
+   * already-bound global identity without borrowing any app admission. */
+  async portalProviders(){
+    return (await this.db.client.orm.public.AuthProvider.orderBy(r=>r.id.asc()).all()).filter(row=>row.enabled&&row.kind!=='wechat_mini').map(row=>this.dto(row))
+  }
+  private async portalBinding(id:bigint){
+    const row=await this.db.client.orm.public.AuthProvider.where({id}).first()
+    if(!row?.enabled||!['wecom_web','wechat_web'].includes(row.kind))throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+    return row
+  }
+  async portalStamp(id:bigint){return portalProviderStamp(await this.portalBinding(id))}
+  async requirePortalBinding(id:bigint,stamp:string){
+    if(await this.portalStamp(id)!==stamp)throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+  }
+  async verifyPortal(id:bigint,code:string){
+    const row=await this.portalBinding(id),stamp=portalProviderStamp(row)
+    const identity=await exchangeExternal(configOf({kind:row.kind as ProviderKind,appId:row.appId,agentId:row.agentId??undefined,secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+id)}),code)
+    await this.requirePortalBinding(id,stamp)
+    return identity
+  }
+  async portalAuthorizationUrl(id:bigint,callback:string,state:string){
+    const row=await this.portalBinding(id)
+    return this.buildAuthorizationUrl(row.kind as ProviderKind,row,callback,state)
+  }
   async authorizationUrl(appId:bigint,kind:ProviderKind,callback:string,state:string,workbench=false){
     const row=await this.binding(appId,kind)
-    const config={appId:row.appId,agentId:row.agentId}
+    return this.buildAuthorizationUrl(kind,row,callback,state,workbench)
+  }
+  private buildAuthorizationUrl(kind:ProviderKind,config:{appId:string;agentId:string|null},callback:string,state:string,workbench=false){
     if(kind==='wechat_mini')throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
     if(new URL(callback).protocol!=='https:')throw new AccessError('EXTERNAL_HTTPS_REQUIRED')
     if(workbench){

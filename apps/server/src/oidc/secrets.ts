@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 export const digest=(value:string)=>createHash('sha256').update(value).digest('hex')
+export const portalProviderStamp=(row:{id:bigint;updatedAt:Date;secretCipher:string})=>digest('portal:'+row.id+':'+row.updatedAt.toISOString()+':'+row.secretCipher)
 const keyId=(key:Buffer)=>createHash('sha256').update(key).digest('hex').slice(0,32)
 export class ProtocolSecrets {
   private readonly key:Buffer

@@ -7,7 +7,7 @@ import {Notifications,DataState,can} from './components/layout'
 import {auth,clearLogin,renewLogin,renewIfNeeded} from './lib/auth'
 import {useAuthStore} from './stores/auth.store'
 import {api,useData} from './lib/api'
-import type {Me} from './lib/types'
+import type {PersonalProfile} from './lib/types'
 import {OrganizationPage} from './pages/organization'
 import {PersonPage} from './pages/persons'
 import {ConfigPage} from './pages/config'
@@ -32,7 +32,7 @@ const boot=async()=>{
         await clearLogin('',true)
         return null
       }
-      await clearLogin(reason==='access_denied'?'认证或管理权限被拒绝，请重新登录。':'登录未完成，请重新登录。',true)
+      await clearLogin(reason==='access_denied'?'认证被拒绝，请重新登录。':'登录未完成，请重新登录。',true)
       return null
     }finally{window.history.replaceState(null,'','/')}
   }
@@ -86,7 +86,7 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
     try{await auth.signinRedirect(forceLogin?{prompt:'login'}:undefined)}
     catch{setBusy(false);setMessage('无法连接认证服务，请重试。')}
   }
-  return <div className="login"><div className="login-card"><div className="brand-mark" style={{width:48,height:48}}><ShieldCheck size={29}/></div><h1>统一认证与授权中心</h1><p>使用统一账号登录，管理集团人员、组织、应用及访问授权。</p>{message&&<p role="alert" className="text-red-700! mt-3">{message}</p>}{setup==='failed'?<Button className="login-button" onClick={()=>{setMessage('');setAttempt(v=>v+1)}}>重新连接</Button>:setup==='ready'&&!busy?<Button className="login-button" onClick={()=>void signIn()}><KeyRound size={17}/>重新登录</Button>:null}{(setup==='checking'||busy)&&<p className="note flex items-center gap-2" role="status"><LoaderCircle className="animate-spin" size={17}/>{busy?'正在进入认证服务…':'正在检查系统状态…'}</p>}{setup==='required'&&<p className="note">系统尚未初始化，请访问后端启动时输出的一次性初始化链接。</p>}</div></div>
+  return <div className="login"><div className="login-card"><div className="brand-mark" style={{width:48,height:48}}><ShieldCheck size={29}/></div><h1>统一认证与授权中心</h1><p>使用统一账号登录，管理个人账号；管理员可按权限访问管理功能。</p>{message&&<p role="alert" className="text-red-700! mt-3">{message}</p>}{setup==='failed'?<Button className="login-button" onClick={()=>{setMessage('');setAttempt(v=>v+1)}}>重新连接</Button>:setup==='ready'&&!busy?<Button className="login-button" onClick={()=>void signIn()}><KeyRound size={17}/>重新登录</Button>:null}{(setup==='checking'||busy)&&<p className="note flex items-center gap-2" role="status"><LoaderCircle className="animate-spin" size={17}/>{busy?'正在进入认证服务…':'正在检查系统状态…'}</p>}{setup==='required'&&<p className="note">系统尚未初始化，请访问后端启动时输出的一次性初始化链接。</p>}</div></div>
 }
 const routes=[
   {id:'organizations',name:'组织管理',icon:FolderTree,cap:'organization.read',group:'人员与组织'},
@@ -98,17 +98,17 @@ const routes=[
   {id:'audit',name:'操作审计',icon:ScrollText,super:true,group:'应用与安全'},
   {id:'me',name:'我的账号',icon:UserRound,group:'个人'},
 ]
-function Workspace({user,me,onLogout}:{user:User;me:Me;onLogout:()=>void}){
+function Workspace({user,me,onLogout}:{user:User;me:PersonalProfile;onLogout:()=>void}){
   const allowed=routes.filter(r=>r.super?me.kind==='super':!r.cap||can(me,r.cap))
   const [route,setRoute]=useState(()=>location.hash.slice(1)||allowed[0]?.id||'me')
   const active=allowed.find(r=>r.id===route)??allowed[0]??routes[routes.length-1]
   useEffect(()=>{const listener=()=>setRoute(location.hash.slice(1));window.addEventListener('hashchange',listener);return()=>window.removeEventListener('hashchange',listener)},[])
   function navigate(id:string){location.hash=id;setRoute(id)}
-  return <div className="app-shell"><aside className="sidebar"><Brand/>{['人员与组织','应用与安全','个人'].map(group=>{const rows=allowed.filter(r=>r.group===group);return rows.length>0&&<div key={group}><div className="nav-label">{group}</div><nav className="nav" aria-label={group}>{rows.map(r=><button key={r.id} aria-current={active.id===r.id?'page':undefined} aria-label={r.name} title={r.name} onClick={()=>navigate(r.id)}><r.icon size={18}/><span className="nav-text">{r.name}</span></button>)}</nav></div>})}<div className="side-foot">统一认证中心 · v0.2</div></aside><div className="workspace"><header className="topbar"><div className="crumb">管理后台 <ChevronRight size={14}/><span className="text-slate-700">{active.name}</span></div><div className="top-actions"><div className="who"><strong>{typeof user.profile.name==='string'?user.profile.name:'当前账号'}</strong> · {me.kind==='super'?'超级管理员':'普通管理员'}</div><Button className="secondary" onClick={onLogout}><LogOut size={15}/>退出</Button></div></header><main className="main-content" key={active.id}>{active.id==='organizations'?<OrganizationPage me={me}/>:active.id==='persons'?<PersonPage me={me}/>:active.id==='config'?<ConfigPage/>:active.id==='applications'?<ApplicationsPage me={me}/>:active.id==='auth-providers'?<AuthProvidersPage/>:active.id==='administrators'?<AdministratorsPage me={me}/>:active.id==='audit'?<AuditPage/>:<MySessionsPage/>}</main></div></div>
+  return <div className="app-shell"><aside className="sidebar"><Brand/>{['人员与组织','应用与安全','个人'].map(group=>{const rows=allowed.filter(r=>r.group===group);return rows.length>0&&<div key={group}><div className="nav-label">{group}</div><nav className="nav" aria-label={group}>{rows.map(r=><button key={r.id} aria-current={active.id===r.id?'page':undefined} aria-label={r.name} title={r.name} onClick={()=>navigate(r.id)}><r.icon size={18}/><span className="nav-text">{r.name}</span></button>)}</nav></div>})}<div className="side-foot">统一认证中心 · v0.2</div></aside><div className="workspace"><header className="topbar"><div className="crumb">{me.kind==='personal'?'个人中心':'管理后台'} <ChevronRight size={14}/><span className="text-slate-700">{active.name}</span></div><div className="top-actions"><div className="who"><strong>{typeof user.profile.name==='string'?user.profile.name:'当前账号'}</strong> · {me.kind==='super'?'超级管理员':me.kind==='normal'?'普通管理员':'普通用户'}</div><Button className="secondary" onClick={onLogout}><LogOut size={15}/>退出</Button></div></header><main className="main-content" key={active.id}>{active.id==='organizations'?<OrganizationPage me={me}/>:active.id==='persons'?<PersonPage me={me}/>:active.id==='config'?<ConfigPage/>:active.id==='applications'?<ApplicationsPage me={me}/>:active.id==='auth-providers'?<AuthProvidersPage/>:active.id==='administrators'?<AdministratorsPage me={me}/>:active.id==='audit'?<AuditPage/>:<MySessionsPage profile={me}/>}</main></div></div>
 }
 function Authenticated({user,onLogout}:{user:User;onLogout:()=>void}){
-  const me=useData<Me>('/admin/me')
-  if(me.error)return <div className="login"><div className="login-card"><h1>无法进入管理后台</h1><p>{me.error}</p><Button className="login-button" onClick={me.reload}>重试</Button><Button className="login-button secondary" onClick={onLogout}>退出</Button></div></div>
+  const me=useData<PersonalProfile>('/me/profile')
+  if(me.error)return <div className="login"><div className="login-card"><h1>无法进入账号中心</h1><p>{me.error}</p><Button className="login-button" onClick={me.reload}>重试</Button><Button className="login-button secondary" onClick={onLogout}>退出</Button></div></div>
   return <DataState load={me}>{data=><Workspace user={user} me={data} onLogout={onLogout}/>}</DataState>
 }
 function App(){
@@ -120,7 +120,7 @@ function App(){
     const expired=auth.events.addAccessTokenExpired(renewIfNeeded)
     window.addEventListener('focus',renewIfNeeded)
     document.addEventListener('visibilitychange',onVisible)
-    boot().then(u=>{if(active){useAuthStore.setState({user:u??null});renewIfNeeded()}}).catch(()=>{if(active)useAuthStore.setState({error:'登录未完成或账号无管理权限，请重新登录。'})}).finally(()=>{if(active)useAuthStore.setState({ready:true})})
+    boot().then(u=>{if(active){useAuthStore.setState({user:u??null});renewIfNeeded()}}).catch(()=>{if(active)useAuthStore.setState({error:'登录未完成，请重新登录。'})}).finally(()=>{if(active)useAuthStore.setState({ready:true})})
     return()=>{active=false;expiring();expired();window.removeEventListener('focus',renewIfNeeded);document.removeEventListener('visibilitychange',onVisible)}
   },[])
   async function logout(){

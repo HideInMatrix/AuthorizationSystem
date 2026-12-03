@@ -4,6 +4,7 @@ export type VerifiedPrincipal =
   | { kind: 'application'; appId: bigint }
   | { kind: 'user'; appId: bigint; accountId: bigint }
   | { kind: 'administrator'; accountId: bigint; appId?: bigint }
+  | { kind: 'personal'; accountId: bigint }
 
 /** Internal boundary only. Future authentication guards must verify the principal
  * before calling this method. Never construct it from request-body fields.
@@ -29,6 +30,8 @@ export class OperationSource {
         serializeId(principal.appId)
         serializeId(principal.accountId)
         return new OperationSource(principal.appId, principal.accountId)
+      case 'personal':
+        return new OperationSource(null, principal.accountId)
       case 'administrator':
         serializeId(principal.accountId)
         return new OperationSource(principal.appId ?? null, principal.accountId)

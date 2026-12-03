@@ -51,7 +51,7 @@ export class HttpAuthorization{
   }
   async application(header:unknown,operation:string){
     const p=await this.principal(header)
-    if(p.kind==='administrator')throw new AccessError('FORBIDDEN')
+    if(p.kind==='administrator'||p.kind==='personal')throw new AccessError('FORBIDDEN')
     try{await this.access.requireOperation(p.appId,operation,p.kind==='user'?p.accountId:undefined)}catch(error){if(error instanceof AccessError&&error.code==='FORBIDDEN')await this.audit.denied(this.runtime.source(p),{action:operation,resourceType:'application',resourceId:p.appId});throw error}
     return {appId:p.appId,principal:p,source:this.runtime.source(p)}
   }

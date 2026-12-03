@@ -17,7 +17,8 @@ export type ChannelPolicy={login:LoginChannel[];registration:Exclude<LoginChanne
 export type App={id:string;name:string;url:string|null;status:string;registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto';authConfig:{returnIdentities:boolean;channelPolicy?:ChannelPolicy}}
 export type AppDetail=App&{channels:{policy:ChannelPolicy;explicit:boolean;available:LoginChannel[]};oidc:null|{clientId:string;mode:'public'|'confidential';redirectUris:string[];hasSecret:boolean};externalProviders:AuthProvider[];registrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};workbenchDirect:boolean;grants:{operations:string[];fields:{fieldId:string;canRead:boolean;canWrite:boolean}[];organizations:string[];persons:{personId:string;decision:string}[]}}
 export type Administrator={personId:string;kind:'super'|'normal';enabled?:boolean;capabilities:string[];organizationIds?:string[]}
-export type Me=Administrator&{operations:string[];availableCapabilities:string[];organizationIds:string[]}
+export type Me=Omit<Administrator,'kind'>&{kind:'super'|'normal'|'personal'}&{operations:string[];availableCapabilities:string[];organizationIds:string[]}
+export type PersonalProfile=Me&{name:string|null;account:Account;bindings:LoginBinding[]}
 export type Audit={id:string;appId:string|null;actorAccountId:string|null;action:string;resourceType:string;resourceId:string|null;occurredAt:string;result:string;detail:Record<string,unknown>}
 
 export type AuthProvider={id:string;name:string;kind:'wechat_web'|'wechat_mini'|'wecom_web';appId:string;agentId:string|null;enabled:boolean;applicationIds?:string[]}

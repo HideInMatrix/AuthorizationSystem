@@ -1,11 +1,20 @@
 import {Controller,Get,Post,Headers,Body} from '@nestjs/common'
 import {HttpAuthorization,only} from './http-authorization.js'
-import {AccessError} from '../access/access.service.js'
+import {AccessError,OPERATIONS,ADMIN_CAPABILITIES} from '../access/access.service.js'
 import {OidcStorage} from '../oidc/storage.js'
 import {AccountService} from '../account/account.service.js'
 @Controller('v1/me')
 export class SelfController{
   constructor(private readonly auth:HttpAuthorization,private readonly storage:OidcStorage,private readonly accounts:AccountService){}
+  @Get('profile')
+  async profile(@Headers('authorization') h:string){
+    const p=await this.auth.principal(h)
+    if(p.kind!=='administrator'&&p.kind!=='personal')throw new AccessError('FORBIDDEN')
+    const account=await this.accounts.get(p.accountId)
+    const person=await this.auth.persons.get(p.accountId)
+    const admin=await this.auth.access.administrator(p.accountId)
+    return {personId:account.personId,kind:admin?.kind??'personal',capabilities:admin?.capabilities??[],organizationIds:admin?.organizationIds??[],operations:admin?.kind==='super'?OPERATIONS:[],availableCapabilities:admin?.kind==='super'?ADMIN_CAPABILITIES:[],name:person.name,account,bindings:await this.accounts.identities(p.accountId)}
+  }
   @Get('sessions')
   async sessions(@Headers('authorization') h:string){const p=await this.auth.principal(h);if(p.kind==='application')throw new AccessError('FORBIDDEN');return this.storage.sessions(p.accountId)}
   @Post('sessions/revoke')
