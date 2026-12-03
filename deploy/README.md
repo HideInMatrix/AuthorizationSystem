@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.5
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.6
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -87,7 +87,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.5
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.6
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -151,3 +151,11 @@ docker compose up -d authorization-system
 ### v0.2.5 统一个人中心
 
 已完成 v0.2.4 数据库迁移的环境直接升级中心镜像；不需要新增迁移，也不需要修改业务 Demo、Client ID、Secret 或 callback。沿用中心内置 authsys-admin OIDC client_id 及 /callback；普通人员仅能访问个人中心，管理员权限由后端实时验证。个人中心网页扫码使用已启用的全局企业微信/微信网页提供方，平台可信域名需包含中心域名（与原业务扫码相同），中心平台回调为 /oidc/interaction/{uid}/personal。已经注册并绑定的账号才允许通过此入口登录；默认初始密码用户扫码后设置个人密码。HTTP 本地开发环境只支持密码和已有合法 SSO，真实平台扫码需要 HTTPS。
+
+### v0.2.6 统一身份与微信小程序
+
+从已完成 v0.2.4 迁移的环境升级时，新增迁移 20261203T0851_wechat_union_scope 仅在 auth_provider 增加可空 union_scope 列。备份专用数据库及持久密钥，停止旧中心，使用新镜像按 v0.2.4 小节的 compose db migrate / db verify 命令执行迁移，再启动服务。不删除原人员、OpenID 绑定、应用配置或密钥，不改变 Person.id / sub。首次空库由初始化页面完成迁移。
+
+认证管理中，只有确实绑定同一个微信开放平台账号的微信网页、小程序提供方才填写相同「微信开放平台标识」（自定义稳定英文/数字标识），否则留空。不要按集团名称猜测开放平台归属。平台标识变更须确认，并撤销关联应用协议记录及相关自动授权。旧 OpenID 绑定不改写；旧账号首次重新验证得到 UnionID 后才建立新的关联。
+
+原生工程从 examples/mini-program 导入微信开发者工具，不需要新 Demo 容器。填写真实小程序 AppID 与中心公开 Client ID，平台 Secret 仅存中心，启用 HTTPS、微信 request 合法域名与手机号接口权限。手机号授权需实际平台资质；平台不返回 UnionID 时仍只按 AppID + OpenID 识别。旧业务回调不变。

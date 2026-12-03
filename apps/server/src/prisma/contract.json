@@ -1216,6 +1216,13 @@
                   "kind": "scalar"
                 }
               },
+              "unionScope": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "updatedAt": {
                 "nullable": false,
                 "type": {
@@ -1269,6 +1276,9 @@
                 },
                 "secretCipher": {
                   "column": "secret_cipher"
+                },
+                "unionScope": {
+                  "column": "union_scope"
                 },
                 "updatedAt": {
                   "column": "updated_at"
@@ -3942,6 +3952,11 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "union_scope": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "updated_at": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -5321,7 +5336,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "6b878bc0b385f9d2b64696b47bc994a8ec999dd3169f019168c9b4f87c204f6d"
+    "storageHash": "3245d66a7e5a9838eded640de51ebab16136741cea79227b1720334419179d07"
   },
   "capabilities": {
     "postgres": {

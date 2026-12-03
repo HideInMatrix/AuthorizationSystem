@@ -1,0 +1,62 @@
+[
+  {
+    "id": "column.public.auth_provider.union_scope",
+    "label": "Add column \"union_scope\" to \"auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "union_scope",
+        "table": "auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"union_scope\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "auth_provider",
+          "union_scope"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"union_scope\" on \"auth_provider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"union_scope\"",
+        "sql": "ALTER TABLE \"public\".\"auth_provider\" ADD COLUMN \"union_scope\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"union_scope\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "auth_provider",
+          "union_scope"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"union_scope\" on \"auth_provider\""
+        }
+      },
+      {
+        "description": "verify column \"union_scope\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "auth_provider",
+          "union_scope",
+          "text"
+        ]
+      }
+    ]
+  }
+]

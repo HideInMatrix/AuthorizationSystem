@@ -1,0 +1,87 @@
+<view class="screen">
+  <view class="hero">
+    <view class="eyebrow">AUTHORIZATION SYSTEM</view>
+    <view class="title">微信小程序认证测试</view>
+    <view class="subtitle">原生微信登录 · 统一人员身份 · 独立应用授权</view>
+    <view class="pill"><view class="dot {{stage === 'authenticated' ? 'good' : ''}}"></view>{{status}}</view>
+  </view>
+  <view class="card">
+    <view class="section-title">01 / 接入配置</view>
+    <view class="label">认证中心</view>
+    <text class="mono wrap" selectable="true">{{issuer}}</text>
+    <view class="label">当前微信 AppID</view>
+    <text class="mono wrap" selectable="true">{{wechatAppId || '未读取，请在开发者工具选择真实 AppID'}}</text>
+    <view class="label">认证中心 Client ID</view>
+    <input wx:if="{{!configured}}" class="input" type="text" maxlength="19" value="{{clientId}}" placeholder="输入认证中心应用 ID" bindinput="inputClient" disabled="{{busy}}" />
+    <text wx:else class="mono wrap" selectable="true">{{clientId}}</text>
+    <view wx:if="{{!configured}}" class="hint">公开客户端，不需要 Client Secret 或 callback。</view>
+    <button wx:if="{{!configured}}" class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="saveConfig">保存并发起免登</button>
+    <button wx:elif="{{stage !== 'authenticated'}}" class="secondary compact" disabled="{{busy}}" bindtap="editConfig">修改 Client ID</button>
+  </view>
+  <view wx:if="{{error}}" class="notice">{{error}}</view>
+  <view wx:if="{{stage === 'ready'}}" class="card">
+    <view class="section-title">02 / 微信身份验证</view>
+    <view class="hint">每次获取新的 wx.login code，由认证中心完成身份验证和应用准入。</view>
+    <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="login">微信免登 / 重新登录</button><button class="secondary" disabled="{{busy}}" bindtap="showBind">我已有账号，绑定当前微信</button>
+  </view>
+  <view wx:if="{{stage === 'register'}}" class="card">
+    <view class="section-title">02 / 首次注册</view>
+    <view class="success-label">微信身份已验证</view>
+    <view class="hint">首次使用可通过已验证的微信身份建立统一账号。授权手机号后可使用该号码和个人密码登录其他业务；邮箱不再默认必填。已有账号请选择绑定，不要重复注册。</view>
+    <view class="label">邮箱（可选，按应用必填字段要求）</view>
+    <input class="input" type="text" maxlength="254" value="{{email}}" bindinput="inputEmail" disabled="{{busy}}" placeholder="name@example.com" />
+    <view class="label">姓名（按应用字段要求）</view>
+    <input class="input" type="text" maxlength="100" value="{{name}}" bindinput="inputName" disabled="{{busy}}" placeholder="请输入姓名" />
+    <view class="label">个人密码（可选，至少 12 字符）</view>
+    <input class="input" password="true" maxlength="128" value="{{newPassword}}" bindinput="inputNewPassword" disabled="{{busy}}" placeholder="设置个人密码" />
+    <input class="input" password="true" maxlength="128" value="{{confirmPassword}}" bindinput="inputConfirmPassword" disabled="{{busy}}" placeholder="确认个人密码" />
+    <checkbox-group bindchange="confirmRegistration"><label class="consent"><checkbox value="agree" checked="{{confirmed}}" disabled="{{busy}}" color="#163653" />我确认创建新的统一账号，并将当前微信身份与授权资料关联。</label></checkbox-group>
+    <button class="primary" open-type="getPhoneNumber" bindgetphonenumber="registerWithPhone" disabled="{{busy || !confirmed}}">授权手机号并注册</button>
+    <button class="secondary" loading="{{busy}}" disabled="{{busy || !confirmed}}" bindtap="registerWithoutPhone">仅以微信身份注册</button>
+    <button class="secondary" disabled="{{busy}}" bindtap="showBind">我已有账号，验证后绑定</button>
+    <button class="secondary" disabled="{{busy}}" bindtap="cancelRegistration">取消注册</button>
+  </view>
+  <view wx:if="{{stage === 'bind'}}" class="card">
+    <view class="section-title">02 / 绑定已有统一账号</view>
+    <view class="hint">必须验证已有账号的个人密码及当前微信身份。不凭手机号或邮箱匹配自动合并。</view>
+    <view class="label">已有登录账号（邮箱 / 含国家码的手机号）</view>
+    <input class="input" type="text" maxlength="254" value="{{bindUsername}}" bindinput="inputBindUsername" disabled="{{busy}}" placeholder="例如 +8613800000000" />
+    <view class="label">个人密码</view>
+    <input class="input" password="true" maxlength="128" value="{{bindPassword}}" bindinput="inputBindPassword" disabled="{{busy}}" placeholder="请输入已有个人密码" />
+    <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="bindWithoutPhone">验证并绑定当前微信</button>
+    <button class="secondary" open-type="getPhoneNumber" bindgetphonenumber="bindWithPhone" disabled="{{busy}}">同时授权手机号</button>
+    <button class="secondary" disabled="{{busy}}" bindtap="showRegister">我是新用户</button>
+    <button class="secondary" disabled="{{busy}}" bindtap="cancelRegistration">取消绑定</button>
+  </view>
+  <view wx:if="{{stage === 'authenticated'}}" class="card">
+    <view class="section-title">02 / 统一人员身份</view>
+    <view class="success-label">认证成功 · 应用准入通过</view>
+    <view wx:for="{{rows}}" wx:key="label" class="person-row">
+      <text class="label">{{item.label}}</text>
+      <text class="wrap mono" selectable="true">{{item.value}}</text>
+    </view>
+    <view class="rule"></view>
+    <view class="small">Access Token：已获取（不回显）</view>
+    <view class="small">ID Token：{{receivedIdToken ? '已获取（不回显）' : '未获取'}}</view>
+    <view class="small">令牌剩余时间：读取时 {{expiresIn}} 秒 · 到期 {{expiresAt}}</view>
+    <view class="label">UserInfo 原始响应（仅已授权人员字段）</view>
+    <text class="json wrap" selectable="true">{{profileJson}}</text>
+    <view class="rule"></view>
+    <view class="section-title">跨应用登录凭据</view>
+    <view class="hint">授权手机号可添加密码登录别名。没有个人密码时可设置一次；已有个人密码不会被覆盖。操作需重新验证当前微信身份。</view>
+    <input class="input" password="true" maxlength="128" value="{{newPassword}}" bindinput="inputNewPassword" disabled="{{busy}}" placeholder="新个人密码（至少12字符）" />
+    <input class="input" password="true" maxlength="128" value="{{confirmPassword}}" bindinput="inputConfirmPassword" disabled="{{busy}}" placeholder="确认新个人密码" />
+    <button class="secondary" open-type="getPhoneNumber" bindgetphonenumber="authorizePhone" disabled="{{busy}}">授权手机号（可同时设置个人密码）</button>
+    <button class="secondary" disabled="{{busy}}" bindtap="activatePassword">设置个人密码</button>
+    <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="refreshProfile">重新获取用户信息</button>
+    <button class="secondary" disabled="{{busy}}" bindtap="logout">退出并撤销当前会话</button>
+  </view>
+  <view class="card">
+    <view class="section-title">03 / 测试记录</view>
+    <view wx:if="{{events.length === 0}}" class="hint">暂未发起认证请求。</view>
+    <view wx:for="{{events}}" wx:key="index" class="log-row">
+      <text class="time">{{item.time}}</text><text class="log-message">{{item.message}}</text>
+    </view>
+  </view>
+  <view class="foot">独立测试工程 · 不保存登录令牌 · 不包含任何密钥</view>
+</view>

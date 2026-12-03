@@ -39,7 +39,7 @@ wechat_code=wx.login返回的临时凭证
 nonce=客户端生成的16至128位安全随机字符串
 ```
 
-无绑定时 token 端点返回 invalid_grant（registration_required）；应用按业务流程取得授权字段并明确确认注册后，重新调用 wx.login 获取新 code，附加 registration（JSON 字符串，例如 {"name":"测试人员"}）。仅开启注册且字段允许写入的应用可建立新档案及账号；已匹配人员不会被自动认领，需通过获 account.register 接口权限的服务端应用在独立核验后建立绑定，或已完成现有网页身份验证的绑定流程。注册成功而未获应用准入时，拒绝签发令牌，不自动授权。返回 access_token、token_type、expires_in、scope、id_token；验证 ID Token 签名/iss/aud/nonce/exp；UserInfo 与个人会话接口沿用现有标准流程。重新认证必须使用新平台 code；第三方自行管理业务会话，用户中心不提供 refresh token grant。原生客户端示例协议已通过模拟交换测试，未提供可发布的小程序前端工程，微信真机和平台联调待真实配置。
+无绑定时 token 端点返回 invalid_grant（registration_required）。用户确认后重新 wx.login，附加 registration JSON 字符串；邮箱仅在管理员设为必填时要求，普通密码自主注册仍需要邮箱。v0.2.6 新增 phone_code、bind_username/bind_password、new_password、expected_sub；中心使用微信服务器验证手机号授权及 UnionID，范围限定于管理员确认的同一开放平台。任何冲突均不自动合并。已绑定人员始终得到相同 sub，应用准入独立，未授权拒绝签发令牌。返回 access_token、token_type、expires_in、scope、id_token；验证 ID Token 签名/iss/aud/nonce/exp；UserInfo 与个人会话接口沿用现有标准流程。重新认证必须使用新平台 code；第三方自行管理业务会话，无 refresh token grant。详见 examples/mini-program/README.md。实际 HTTPS 联调使用模拟平台，真机仍待验收。
 
 平台资料参考微信开发文档：https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html 和 https://developers.weixin.qq.com/miniprogram/dev/api-backend/open-api/login/auth.code2Session.html 。本项目扩展授权与标准授权码流程独立，不宣称微信官方支持自定义 grant。
 

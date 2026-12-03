@@ -126,7 +126,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }
     this.provider=new Provider(this.issuer,config)
     this.provider.proxy=this.trustProxy.enabled
-    this.provider.registerGrantType(MINI_GRANT,ctx=>this.miniLogin(ctx),['wechat_code','nonce','registration'])
+    this.provider.registerGrantType(MINI_GRANT,ctx=>this.miniLogin(ctx),['wechat_code','nonce','registration','phone_code','bind_username','bind_password','new_password','expected_sub'])
     this.provider.registerGrantType(WECOM_WORKBENCH_GRANT,ctx=>this.workbenchLogin(ctx),['wecom_code','wecom_state','nonce'])
     this.callback=this.provider.callback()
   }
@@ -150,25 +150,47 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(!await this.limit('mini:'+this.requestIp(ctx.req)+':'+client.clientId,30,60))throw new errors.InvalidGrant('Too many attempts')
     // Reserve before the upstream request. A failed request requires a new wx.login code.
     if(await this.redis.set(this.prefix+'mini-used:'+digest(client.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Code already used')
+    const phoneCode=params.phone_code,bindUsername=params.bind_username,bindPassword=params.bind_password,newPassword=params.new_password,expectedSub=params.expected_sub
+    if((expectedSub!==undefined&&(typeof expectedSub!=='string'||!/^\d{1,19}$/.test(expectedSub)||registration!==undefined||bindUsername!==undefined))||(phoneCode!==undefined&&(typeof phoneCode!=='string'||!phoneCode||phoneCode.length>512))||
+       ((bindUsername!==undefined)!==(bindPassword!==undefined))||
+       (bindUsername!==undefined&&(typeof bindUsername!=='string'||bindUsername.length>254||typeof bindPassword!=='string'||bindPassword.length>512||registration!==undefined||newPassword!==undefined))||
+       (newPassword!==undefined&&(typeof newPassword!=='string'||newPassword.length>512)))throw new errors.InvalidRequest('Invalid mini credential parameters')
+    if((phoneCode!==undefined||bindUsername!==undefined||newPassword!==undefined)&&new URL(this.issuer).protocol!=='https:')throw new errors.InvalidRequest('HTTPS required')
+    if(bindUsername!==undefined&&(!await this.limit('mini-bind:'+this.requestIp(ctx.req),5,600)||!await this.limit('mini-bind-user:'+(normalizeLogin(String(bindUsername))??'invalid'),10,600)))throw new errors.InvalidGrant('Too many attempts')
     let account
     try{
-      const identity=await this.external.verify(appId,'wechat_mini',code)
-      if(!await this.access.canUseChannel(appId,'wechat_mini'))throw new errors.AccessDenied('Login channel disabled')
-      account=await this.accounts.resolveVerified(identity)
-      const registered=!account
-      if(!account){
-        if(!await this.access.canUseChannel(appId,'wechat_mini','registration'))throw new errors.AccessDenied('Registration channel disabled')
-        if(typeof registration!=='string')throw new errors.InvalidGrant('registration_required')
-        if(Buffer.byteLength(registration)>8192)throw new errors.InvalidRequest('Registration payload too large')
-        let input:unknown
-        try{input=JSON.parse(registration)}catch{throw new errors.InvalidRequest('Invalid registration JSON')}
-        await this.access.requireWriteFields(appId,input)
-        const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-        account=await this.accounts.registerExternal(source,this.persons,input,identity,'wechat_mini')
+      const stamp=await this.external.bindingStamp(appId,'wechat_mini')
+      const verified=await this.external.verify(appId,'wechat_mini',code)
+      const identity={provider:verified.provider,namespace:verified.namespace,subject:verified.subject}
+      await this.external.requireBinding(appId,'wechat_mini',stamp)
+      let phone:string|undefined
+      if(typeof phoneCode==='string'){
+        if(await this.redis.set(this.prefix+'mini-phone-used:'+digest(identity.namespace+':'+phoneCode),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Phone code already used')
+        phone=await this.external.verifyMiniPhone(appId,phoneCode,stamp)
       }
-      if(!await this.admitLogin(account.personId,client.clientId,'wechat_mini',identity,registered))throw new errors.AccessDenied('Application access denied')
+      let input:Record<string,unknown>|undefined
+      if(registration!==undefined){
+        if(typeof registration!=='string'||Buffer.byteLength(registration)>8192)throw new errors.InvalidRequest('Registration payload too large')
+        try{input=JSON.parse(registration)}catch{throw new errors.InvalidRequest('Invalid registration JSON')}
+        if(!input||typeof input!=='object'||Array.isArray(input))throw new errors.InvalidRequest('Invalid registration JSON')
+        // An authorized number may populate the profile only with write permission.
+        if(phone&&(await this.access.fieldCodes(appId,'write')).has('mobile'))input.mobile=phone
+        await this.access.requireWriteFields(appId,input)
+      }
+      const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
+      const result=await this.accounts.wechatIdentity(source,this.persons,{identity,stamp,unionId:verified.unionId,unionScope:verified.unionScope,phone},{registration:input,bindUsername:bindUsername as string|undefined,bindPassword:bindPassword as string|undefined,newPassword:newPassword as string|undefined,expectedSub:expectedSub as string|undefined})
+      account=result.account
+      if(!await this.admitLogin(account.personId,client.clientId,'wechat_mini',identity,result.registered))throw new errors.AccessDenied('Application access denied')
     }catch(error){
       if(error instanceof errors.InvalidGrant||error instanceof errors.InvalidRequest||error instanceof errors.AccessDenied)throw error
+      const reason=(error as {code?:string})?.code
+      if(reason==='REGISTRATION_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'registration_required'})
+      if(reason==='PHONE_BINDING_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'account_binding_required'})
+      if(reason==='IDENTITY_CONFLICT'||reason==='PHONE_CHANGE_REQUIRES_ADMIN')throw Object.assign(new errors.InvalidGrant(),{error_description:'identity_conflict'})
+      if(reason==='INVALID_CREDENTIALS')throw Object.assign(new errors.InvalidGrant(),{error_description:'binding_credentials_invalid'})
+      if(reason==='INITIAL_PASSWORD_REUSE')throw Object.assign(new errors.InvalidGrant(),{error_description:'initial_password_reuse'})
+      if(reason==='INVALID_USERNAME')throw Object.assign(new errors.InvalidGrant(),{error_description:'login_identifier_required'})
+      if(reason==='REGISTRATION_CLOSED'||reason==='FORBIDDEN')throw new errors.AccessDenied('Registration or login channel disabled')
       throw new errors.InvalidGrant('External login or registration failed')
     }
     return this.issueExternalSession(ctx,account.personId,nonce,MINI_GRANT)
@@ -268,7 +290,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private pendingKey(uid:string){return this.prefix+'pending:'+digest(uid)}
   private async pending(uid:string){
     const value=await this.redis.get(this.pendingKey(uid))
-    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};passwordSetupAccountId?:string;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
+    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};unionId?:string;unionScope?:string;passwordSetupAccountId?:string;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
   }
   private portalPendingKey(uid:string){return this.prefix+'portal-password:'+digest(uid)}
   private async portalPending(uid:string){
@@ -286,24 +308,25 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(proof.uid!==uid)throw new Error('Invalid state')
     const providerId=parseId(proof.providerId)
     await this.external.requirePortalBinding(providerId,proof.stamp)
-    const identity=await this.external.verifyPortal(providerId,code)
+    const verified=await this.external.verifyPortal(providerId,code)
+    const identity={provider:verified.provider,namespace:verified.namespace,subject:verified.subject}
     await this.external.requirePortalBinding(providerId,proof.stamp)
-    const account=await this.accounts.resolveVerified(identity)
+    const account=verified.unionId&&verified.unionScope?await this.accounts.resolvePortalWechat(providerId,proof.stamp,identity,verified.unionScope,verified.unionId):await this.accounts.resolveVerified(identity)
     if(!account)return response(res,403,'<h1>统一认证中心</h1><p>当前身份尚未绑定有效统一账号。请先通过已开放注册的业务应用完成注册或绑定，或联系管理员。</p>')
-    if(!account.hasPassword||account.initialPassword){
+    if(account.username&&(!account.hasPassword||account.initialPassword)){
       await this.redis.set(this.portalPendingKey(uid),this.secrets.seal({accountId:account.personId,providerId:proof.providerId,stamp:proof.stamp,identity},'portal-password:'+uid),{EX:600})
       this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
     }
     await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
   }
-  private async registrationForm(appId:bigint){
+  private async registrationForm(appId:bigint,requireEmail=false){
     const app=await this.access.getApp(appId)
     if(app.registrationPolicy!=='open')return null
     const allowed=await this.access.fieldCodes(appId,'write')
     const rules=(await this.persons.listFields()).filter(f=>f.enabled)
-    if(!registrationFieldStatus(rules,allowed).ready)return null
+    if(!registrationFieldStatus(rules,allowed,requireEmail).ready)return null
     return rules.filter(f=>allowed.has(f.code)).map(f=>{
-      const label=escape(f.code==='email'?'邮箱（登录账号）':f.name),name='field_'+escape(f.code),required=f.required||f.code==='email'?' required':''
+      const label=escape(f.code==='email'?'邮箱（登录账号）':f.name),name='field_'+escape(f.code),required=f.required||(requireEmail&&f.code==='email')?' required':''
       const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
       if(f.type==='single_select'||f.type==='boolean'){
         const values=f.type==='boolean'?[{code:'true',name:'是'},{code:'false',name:'否'}]:options
@@ -417,7 +440,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const action='/oidc/interaction/'+encodeURIComponent(uid)
     if(details.prompt.name==='login'){
       const message=error?'<p role="alert">'+escape(error)+'</p>':''
-      const loginFields='<label>邮箱 / 已有账号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
+      const loginFields='<label>邮箱 / 已验证手机号 / 已有账号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
       if(client.clientId===ADMIN_CLIENT){
         const proof=await this.portalPending(uid)
         if(proof){
@@ -443,7 +466,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const app=await this.access.getApp(appId)
         const registrationAllowed=await this.access.canUseChannel(appId,method,'registration')
         const form=registrationAllowed?await this.registrationForm(appId):null
-        const blocked=app.registrationPolicy!=='open'?'当前应用已关闭注册，未开放自主注册。':!registrationAllowed?'当前登录渠道未开放自主注册，请联系应用管理员。':'注册字段尚未配置完整（邮箱及必填字段需有写权限），请联系管理员。'
+        const blocked=app.registrationPolicy!=='open'?'当前应用已关闭注册，未开放自主注册。':!registrationAllowed?'当前登录渠道未开放自主注册，请联系应用管理员。':'注册字段尚未配置完整（必填字段需有写权限），请联系管理员。'
         const register=form!==null?'<details class="entry-card" id="register-option"'+(retry==='register'?' open':'')+'><summary><strong>我是新用户 · 注册新账号</strong><span>没有统一账号，注册并自动绑定当前身份。</span></summary><p class="help">填写资料即可创建统一账号，无需先拥有账号或密码。若管理员配置默认初始密码，须验证已绑定身份后设置个人密码，才能使用密码登录。已有人员档案请联系管理员核验，避免重复建档。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册并绑定</button></form></details>':'<section class="entry-card unavailable" id="register-option"><h2>我是新用户 · 注册暂不可用</h2><p>'+blocked+'</p></section>'
         const bind='<details class="entry-card" id="bind-option"'+(retry==='bind'?' open':'')+'><summary><strong>我已有账号 · 绑定已有账号</strong><span>使用已有账号和密码验证身份并完成绑定。</span></summary><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form><p class="help">已有人员档案但尚无密码？请联系管理员核验并设置凭证。</p></details>'
         return response(res,200,intro+'<p class="verified" role="status">第三方身份已验证'+(pending.kind==='wecom_web'?' · 企业微信':'')+'</p><p>首次使用，请选择账号接入方式。完成注册或绑定后，后续可直接使用已绑定的身份登录。</p>'+message+'<div class="entry-options">'+register+bind+'</div>'+(app.accessPolicy==='authorized'?'<p class="notice help">注册成功不代表已取得应用访问权限；可能需要管理员另行授权。</p>':app.accessPolicy==='auto'&&!await this.access.canUseChannel(appId,method,'autoGrant')?'<p class="notice help">当前登录渠道未开启自动授权，注册或绑定后可能仍需管理员授权。</p>':'') ,formOrigins)
@@ -456,8 +479,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(!bindingOnly&&!passwordSetup&&client.clientId!==ADMIN_CLIENT){
         const appId=parseId(client.clientId)
         if(await this.access.canUseChannel(appId,'password','registration')){
-          const fields=await this.registrationForm(appId)
-          passwordRegister=fields===null?'<hr><p>注册字段尚未配置完整（邮箱及必填字段需有写权限），请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>注册新人员及密码账号；已有人员请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+fields+'<label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册并进入应用</button></form></details>'
+          const fields=await this.registrationForm(appId,true)
+          passwordRegister=fields===null?'<hr><p>注册字段尚未配置完整（必填字段需有写权限），请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>注册新人员及密码账号；已有人员请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+fields+'<label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册并进入应用</button></form></details>'
         }
       }
       const passwordAllowed=client.clientId===ADMIN_CLIENT||await this.access.canUseChannel(parseId(client.clientId),'password')
@@ -493,10 +516,16 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(pending.uid!==uid||pending.clientId!==String(details.params.client_id)||(details.params.authsys_bind==='wecom'&&pending.provider!=='wecom_web'))throw new Error('Invalid state')
         if(!await this.access.canUseChannel(parseId(pending.clientId),pending.provider))throw new Error('Login channel disabled')
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
-        const identity=await this.external.verify(parseId(pending.clientId),pending.provider,code)
+        const verified=await this.external.verify(parseId(pending.clientId),pending.provider,code)
+        const identity={provider:verified.provider,namespace:verified.namespace,subject:verified.subject}
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         if(!await this.access.canUseChannel(parseId(pending.clientId),pending.provider))throw new Error('Login channel disabled')
-        const account=await this.accounts.resolveVerified(identity)
+        let account
+        if(pending.provider==='wechat_web'&&verified.unionId&&verified.unionScope){
+          const appId=parseId(pending.clientId)
+          try{account=(await this.accounts.wechatIdentity(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,{identity,stamp:pending.stamp,channel:'wechat_web',unionId:verified.unionId,unionScope:verified.unionScope},{lookupOnly:true})).account}
+          catch(error){if((error as {code?:string})?.code!=='IDENTITY_NOT_BOUND')throw error;account=null}
+        }else account=await this.accounts.resolveVerified(identity)
         if(details.params.authsys_setup_password==='1'||pending.passwordSetup===true){
           if(!account||(account.hasPassword&&!account.initialPassword)||!await this.access.canUseChannel(parseId(pending.clientId),'password')||!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity))return response(res,403,'<h1>统一认证中心</h1><p>当前身份未绑定、已有密码或无应用权限。请使用普通登录，或联系管理员。</p>')
           await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity,passwordSetupAccountId:account.personId},'pending:'+uid),{EX:600})
@@ -506,7 +535,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity)){if(details.params.authsys_bind==='wecom')return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>');await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
         }
-        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity},'pending:'+uid),{EX:600})
+        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity,unionId:verified.unionId,unionScope:verified.unionScope},'pending:'+uid),{EX:600})
         res.writeHead(303,{Location:'/oidc/interaction/'+uid,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
       }
       if(req.method==='GET'){await this.render(req,res,uid);return}
@@ -580,7 +609,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(mode==='register_password'){
           if(workbench||bindingOnly||pending||clientId===ADMIN_CLIENT||data.has('provider'))throw new Error('Invalid registration')
           const appId=parseId(clientId)
-          if(!await this.access.canUseChannel(appId,'password','registration')||await this.registrationForm(appId)===null){await this.render(req,res,uid,'当前应用不允许密码自主注册。');return}
+          if(!await this.access.canUseChannel(appId,'password','registration')||await this.registrationForm(appId,true)===null){await this.render(req,res,uid,'当前应用不允许密码自主注册。');return}
           if(!await this.limit('registration-ip:'+this.requestIp(req),10,600)||!await this.limit('registration-app:'+clientId,100,600))return response(res,429,'<p>注册请求过于频繁，请稍后重试。</p>')
           let account
           try{
@@ -594,14 +623,14 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(!pending||pending.clientId!==clientId||data.has('provider'))throw new Error('Invalid registration')
           const appId=parseId(clientId)
           if(!await this.access.canUseChannel(appId,workbench?'wecom_workbench':pending.kind,'registration')){await this.render(req,res,uid,'当前应用或登录渠道已关闭注册。','register');return}
-          if(await this.registrationForm(appId)===null){await this.render(req,res,uid,'注册字段尚未配置完整（邮箱及必填字段需有写权限），请联系管理员。','register');return}
+          if(await this.registrationForm(appId)===null){await this.render(req,res,uid,'注册字段尚未配置完整（必填字段需有写权限），请联系管理员。','register');return}
           let account
           try{
             const input=await this.registrationValues(appId,data)
             if(workbench)await this.requireWorkbenchBinding(details,pending)
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-            account=await this.accounts.registerExternal(source,this.persons,input,pending.identity,workbench?'wecom_workbench':pending.kind)
+            account=pending.kind==='wechat_web'&&pending.unionId&&pending.unionScope?(await this.accounts.wechatIdentity(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:'wechat_web',unionId:pending.unionId,unionScope:pending.unionScope},{registration:input})).account:await this.accounts.registerExternal(source,this.persons,input,pending.identity,workbench?'wecom_workbench':pending.kind)
           }catch{await this.render(req,res,uid,'无法注册。请检查邮箱及填写资料；已有档案请联系管理员核验，或登录已有账号。','register');return}
           await this.redis.del(this.pendingKey(uid))
           if(!await this.admitLogin(account.personId,clientId,workbench?'wecom_workbench':pending.kind,pending.identity,true)){
@@ -627,7 +656,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(workbench)await this.requireWorkbenchBinding(details,pending)
           await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
           const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId:parseId(clientId),accountId:parseId(account.personId)})
-          try{await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。','bind');return}
+          try{if(pending.kind==='wechat_web'&&pending.unionId&&pending.unionScope)await this.accounts.wechatIdentity(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:'wechat_web',unionId:pending.unionId,unionScope:pending.unionScope},{bindUsername:username,bindPassword:password});else await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。','bind');return}
           if(!await this.admitLogin(account.personId,clientId,workbench?'wecom_workbench':pending.kind,pending.identity))return response(res,403,'<h1>统一认证中心</h1><p>当前账号没有此应用的访问权限，请联系管理员。</p>')
         }
         await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:mode==='bind'?['federated','pwd']:['pwd']}},{mergeWithLastSubmission:false})

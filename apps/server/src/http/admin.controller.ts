@@ -275,7 +275,7 @@ export class AdminController{
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),registrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write')),grants:await this.access.grants(appId)}
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),registrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write')),externalRegistrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write'),false),grants:await this.access.grants(appId)}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
@@ -302,7 +302,7 @@ export class AdminController{
   async authProviders(@Headers('authorization') h:string){await this.auth.admin(h);return this.external.catalog()}
   @Post('auth-providers')
   async createAuthProvider(@Headers('authorization') h:string,@Body() input:Parameters<ExternalLoginService['create']>[1]){
-    const c=await this.auth.admin(h);only(input,['name','kind','appId','agentId','secret']);return this.external.create(c.source,input)
+    const c=await this.auth.admin(h);only(input,['name','kind','appId','agentId','unionScope','secret']);return this.external.create(c.source,input)
   }
   @Post('auth-providers/:id/secret')
   async revealAuthProviderSecret(@Headers('authorization') h:string,@Param('id') id:string){
@@ -311,7 +311,7 @@ export class AdminController{
   }
   @Patch('auth-providers/:id')
   async updateAuthProvider(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret','kind','appId','agentId','confirmReconfigure'])
+    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret','kind','appId','agentId','unionScope','confirmReconfigure'])
     await this.external.update(c.source,parseId(id),body);return {ok:true}
   }
   @Delete('auth-providers/:id')

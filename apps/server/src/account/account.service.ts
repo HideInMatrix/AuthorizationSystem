@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common'
 import { DatabaseService } from '../prisma/database.module.js'
 import { AuditService, type Transaction } from '../common/audit.service.js'
 import { SnowflakeService } from '../common/snowflake.service.js'
-import type { OperationSource } from '../common/operation-source.js'
+import { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from '../access/lock.js'
 import {explicitPolicy,permitsChannel,providerKind,type RegistrationChannel} from '../access/channel-policy.js'
 import { hashPassword, verifyPassword, validatePassword, isInitialPassword, hashInitialPassword, verifyInitialPassword } from './password.js'
-import {normalizeEmail,normalizeLogin} from './email.js'
+import {normalizeEmail,normalizeLogin,normalizePhone} from './email.js'
 import {digest,ProtocolSecrets,portalProviderStamp} from '../oidc/secrets.js'
 import {PersonVault} from '../person/person-vault.js'
 import { PersonService } from '../person/person.service.js'
@@ -71,7 +71,8 @@ export class AccountService {
       const email=normalizeEmail(new PersonVault().open(p).extraFields.email)
       // Trusted server registration of an existing person uses their recorded email;
       // it never claims another person merely by matching email.
-      if(requireOpenRegistration){if(!email)throw new AccountError('INVALID_USERNAME');username=email}
+      if(requireOpenRegistration){if(!binding&&!email)throw new AccountError('INVALID_USERNAME');username=email}
+      else if(normalizePhone(username))throw new AccountError('INVALID_USERNAME')
       else if(email&&username&&username!==email)throw new AccountError('INVALID_USERNAME')
       else if(email&&!username&&binding)username=email
       if(p.passwordHash||await tx.orm.public.LoginIdentity.where({accountId:id}).first())throw new AccountError('ACCOUNT_EXISTS')
@@ -96,7 +97,7 @@ export class AccountService {
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(!app||app.status!=='active'||app.registrationPolicy!=='open'||(explicitPolicy(app.authConfig)&&(!registrationMethod||!await permitsChannel(tx,app,registrationMethod as RegistrationChannel,'registration'))))throw new AccountError('REGISTRATION_CLOSED')
       if(await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
-      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod==='wecom_workbench'&&!explicitPolicy(app.authConfig)?'wecom_web':registrationMethod??binding.provider,passwordHash:await this.initialRegistrationHash(tx)})
+      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod==='wecom_workbench'&&!explicitPolicy(app.authConfig)?'wecom_web':registrationMethod??binding.provider,passwordHash:await this.initialRegistrationHash(tx),requireEmail:false})
       const now=new Date()
       const row=await account(tx,id)
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
@@ -120,7 +121,9 @@ export class AccountService {
   async forPerson(personId:bigint){serializeId(personId);const row=await this.db.client.orm.public.Person.where({id:personId}).first();return row?dto(row):null}
   async authenticate(username:string,password:string){
     const normalized=normalizeLogin(username)??''
-    const row=normalized?await this.db.client.orm.public.Person.where({username:normalized}).first():null
+    const phone=normalizePhone(normalized)
+    const binding=phone?await this.db.client.orm.public.LoginIdentity.where({provider:'phone',namespace:'e164',subject:phone}).first():null
+    const row=phone?(binding?await this.db.client.orm.public.Person.where({id:binding.accountId}).first():null):normalized?await this.db.client.orm.public.Person.where({username:normalized}).first():null
     const valid=await verifyPassword(password,isInitialPassword(row?.passwordHash??null)?null:row?.passwordHash??null)
     if(!valid||!row||row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
     return dto(row)
@@ -131,7 +134,7 @@ export class AccountService {
     await this.audit.mutate(source,{action:'account.password.set',resourceType:'account',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await account(tx,id)
       const email=normalizeEmail(new PersonVault().open(row).extraFields.email)
-      if(email&&username!==email)throw new AccountError('INVALID_USERNAME')
+      if(normalizePhone(username)){if(!await tx.orm.public.LoginIdentity.where({accountId:id,provider:'phone',namespace:'e164',subject:username}).first())throw new AccountError('INVALID_USERNAME')}else if(email&&username!==email)throw new AccountError('INVALID_USERNAME')
       const found=await tx.orm.public.Person.where({username}).first()
       if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
       await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(new Date())})
@@ -212,6 +215,109 @@ export class AccountService {
     if(!row||row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
     return dto(row)
   }
+  async resolvePortalWechat(providerId:bigint,stamp:string,identity:ExternalIdentity,unionScope:string,unionId:string){
+    const direct=external(identity),union=external({provider:'wechat_union',namespace:unionScope,subject:unionId})
+    const [directId,aliasId]=await Promise.all([this.ids.next(),this.ids.next()])
+    return this.audit.mutate(OperationSource.system(),{action:'account.wechat.portal',resourceType:'account',authorizationSource:'personal_center'},async tx=>{
+      await lockAccess(tx)
+      const provider=await tx.orm.public.AuthProvider.where({id:providerId}).first()
+      if(!provider?.enabled||provider.kind!=='wechat_web'||provider.appId!==direct.namespace||direct.provider!=='wechat'||provider.unionScope!==unionScope||portalProviderStamp(provider)!==stamp)throw new AccountError('FORBIDDEN')
+      const a=await tx.orm.public.LoginIdentity.where(direct).first(),b=await tx.orm.public.LoginIdentity.where(union).first()
+      if(a&&b&&a.accountId!==b.accountId)throw new AccountError('IDENTITY_CONFLICT')
+      const id=a?.accountId??b?.accountId
+      if(id===undefined)return {account:null,changed:false}
+      const row=await account(tx,id)
+      if(row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
+      const now=new Date()
+      if(!a)await tx.orm.public.LoginIdentity.create({id:directId,accountId:id,...direct,createdAt:now,updatedAt:now})
+      if(!b)await tx.orm.public.LoginIdentity.create({id:aliasId,accountId:id,...union,createdAt:now,updatedAt:now})
+      return {account:dto(row),changed:!a||!b}
+    },undefined,result=>result.changed).then(r=>r.account)
+  }
+  /** Native login is anchored by immutable person ID. All aliases are
+   * verified server-side; a phone match alone is never an account claim. */
+  async wechatIdentity(source:OperationSource,persons:PersonService,proof:{identity:ExternalIdentity;unionId?:string;unionScope?:string;stamp:string;phone?:string;channel?:'wechat_mini'|'wechat_web'},options:{registration?:unknown;bindUsername?:string;bindPassword?:string;newPassword?:string;lookupOnly?:boolean;expectedSub?:string}){
+    if(!source.appId)throw new AccountError('FORBIDDEN')
+    const appId=source.appId,identity=external(proof.identity),channel=proof.channel??'wechat_mini'
+    if(identity.provider!=='wechat')throw new AccountError('INVALID_IDENTITY')
+    const union=proof.unionScope&&proof.unionId?external({provider:'wechat_union',namespace:proof.unionScope,subject:proof.unionId}):null
+    const phone=proof.phone?normalizePhone(proof.phone):null
+    if(proof.phone&&!phone)throw new AccountError('INVALID_IDENTITY')
+    const phoneAlias=phone?{provider:'phone',namespace:'e164',subject:phone}:null
+    const passwordHash=options.newPassword===undefined?undefined:await hashPassword(options.newPassword)
+    const [personId,identityId,unionId,phoneId]=await Promise.all([this.ids.next(),this.ids.next(),this.ids.next(),this.ids.next()])
+    return this.audit.mutate(source,{action:options.registration!==undefined?'account.register':'account.wechat.authenticate',resourceType:'account',authorizationSource:channel},async tx=>{
+      await lockAccess(tx)
+      const app=await tx.orm.public.Application.where({id:appId}).first()
+      if(!app||!await permitsChannel(tx,app,channel,'login'))throw new AccountError('FORBIDDEN')
+      if(passwordHash){
+        const setting=await tx.orm.public.RegistrationSettings.where({id:1}).first()
+        if(setting&&new ProtocolSecrets().open<string>(setting.defaultPasswordCipher,'registration-default-password')===options.newPassword)throw new AccountError('INITIAL_PASSWORD_REUSE')
+      }
+      let verified=false
+      for(const link of await tx.orm.public.ApplicationAuthProvider.where({appId}).all()){
+        const provider=await tx.orm.public.AuthProvider.where({id:link.providerId}).first()
+        if(provider?.enabled&&provider.kind===channel&&provider.appId===identity.namespace&&(!union||provider.unionScope===union.namespace)&&digest(provider.id+':'+link.createdAt.toISOString()+':'+provider.updatedAt.toISOString()+':'+provider.secretCipher)===proof.stamp)verified=true
+      }
+      if(!verified)throw new AccountError('FORBIDDEN')
+      const direct=await tx.orm.public.LoginIdentity.where(identity).first()
+      const unified=union?await tx.orm.public.LoginIdentity.where(union).first():null
+      if(direct&&unified&&direct.accountId!==unified.accountId)throw new AccountError('IDENTITY_CONFLICT')
+      const matched=direct?.accountId??unified?.accountId
+      if(options.expectedSub!==undefined&&String(matched)!==options.expectedSub)throw new AccountError('IDENTITY_CONFLICT')
+      const phoneBinding=phoneAlias?await tx.orm.public.LoginIdentity.where(phoneAlias).first():null
+      let id=matched,registered=false,changed=false
+      if(options.bindUsername!==undefined){
+        const login=normalizeLogin(options.bindUsername)
+        const number=normalizePhone(login)
+        const binding=number?await tx.orm.public.LoginIdentity.where({provider:'phone',namespace:'e164',subject:number}).first():null
+        const row=number?(binding?await tx.orm.public.Person.where({id:binding.accountId}).first():null):login?await tx.orm.public.Person.where({username:login}).first():null
+        const valid=await verifyPassword(options.bindPassword??'',row&&!isInitialPassword(row.passwordHash)?row.passwordHash:null)
+        if(!valid||!row||row.status!=='active'||(matched!==undefined&&matched!==row.id))throw new AccountError('INVALID_CREDENTIALS')
+        id=row.id
+      }
+      if(id===undefined){
+        if(options.lookupOnly)throw new AccountError('IDENTITY_NOT_BOUND')
+        if(!await permitsChannel(tx,app,channel,'registration'))throw new AccountError('REGISTRATION_CLOSED')
+        if(options.registration===undefined)throw new AccountError('REGISTRATION_REQUIRED')
+        if(phoneBinding)throw new AccountError('PHONE_BINDING_REQUIRED')
+        if(phone&&await tx.orm.public.Person.where({username:phone}).first())throw new AccountError('PHONE_BINDING_REQUIRED')
+        if(passwordHash&&!phone&&!(options.registration as {email?:unknown})?.email)throw new AccountError('INVALID_USERNAME')
+        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,requireEmail:false,username:phone??undefined,passwordHash:passwordHash??await this.initialRegistrationHash(tx)})
+        id=personId;registered=true
+      }
+      const row=await account(tx,id)
+      if(row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
+      if(phoneBinding&&phoneBinding.accountId!==id)throw new AccountError('PHONE_BINDING_REQUIRED')
+      const now=new Date()
+      const put=async(value:ExternalIdentity,aliasId:bigint)=>{
+        const existing=await tx.orm.public.LoginIdentity.where(value).first()
+        if(existing&&existing.accountId!==id)throw new AccountError('IDENTITY_CONFLICT')
+        if(!existing){await tx.orm.public.LoginIdentity.create({id:aliasId,accountId:id,...value,createdAt:now,updatedAt:now});changed=true}
+      }
+      await put(identity,identityId)
+      if(union)await put(union,unionId)
+      if(phoneAlias){
+        // A phone alias requires a new platform authorization, never a typed mobile field.
+        const other=await tx.orm.public.Person.where({username:phone!}).first()
+        if(other&&other.id!==id)throw new AccountError('PHONE_BINDING_REQUIRED')
+        const existingPhones=await tx.orm.public.LoginIdentity.where({accountId:id,provider:'phone',namespace:'e164'}).all()
+        if(existingPhones.some(p=>p.subject!==phone))throw new AccountError('PHONE_CHANGE_REQUIRES_ADMIN')
+        await put(phoneAlias,phoneId)
+      }
+      const username=row.username??phone??normalizeEmail(new PersonVault().open(row).extraFields.email)
+      if(username&&username!==row.username){
+        const other=await tx.orm.public.Person.where({username}).first()
+        if(other&&other.id!==id)throw new AccountError('USERNAME_EXISTS')
+      }
+      if(passwordHash&&!registered){
+        if(!username||(row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('FORBIDDEN')
+        if(isInitialPassword(row.passwordHash)&&await verifyInitialPassword(options.newPassword!,row.passwordHash))throw new AccountError('INITIAL_PASSWORD_REUSE')
+      }
+      if(username!==row.username||passwordHash&&!registered)await tx.orm.public.Person.where({id}).update({username,...(passwordHash&&!registered?{passwordHash}:{}),...source.updatedFields(now)})
+      return {account:dto(await account(tx,id)),registered,changed:changed||username!==row.username||passwordHash!==undefined}
+    },result=>BigInt(result.account.personId),result=>result.registered||result.changed)
+  }
   async identities(id:bigint){
     await this.get(id)
     return (await this.db.client.orm.public.LoginIdentity.where({accountId:id}).all()).map(r=>({id:serializeId(r.id),provider:r.provider,namespace:r.namespace,createdAt:r.createdAt.toISOString()}))
@@ -222,9 +328,15 @@ export class AccountService {
       await lockAccess(tx);const row=await account(tx,id)
       const bindings=await tx.orm.public.LoginIdentity.where({accountId:id}).all()
       if(!bindings.some(r=>r.id===loginId))throw new AccountError('NOT_FOUND')
-      if(row.status==='active'&&bindings.length===1&&!(row.username&&row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('LAST_LOGIN_REQUIRED')
+      const removed=bindings.find(r=>r.id===loginId)!
+      const remaining=bindings.filter(r=>r.id!==loginId)
+      const username=removed.provider==='phone'&&row.username===removed.subject?normalizeEmail(new PersonVault().open(row).extraFields.email):row.username
+      const conflict=username&&username!==row.username?await tx.orm.public.Person.where({username}).first():null
+      const nextUsername=conflict&&conflict.id!==id?null:username
+      const hasPersonalPassword=!!row.passwordHash&&!isInitialPassword(row.passwordHash)&&((nextUsername&&!normalizePhone(nextUsername))||remaining.some(r=>r.provider==='phone'))
+      if(row.status==='active'&&!remaining.some(r=>r.provider!=='phone')&&!hasPersonalPassword)throw new AccountError('LAST_LOGIN_REQUIRED')
       await tx.orm.public.LoginIdentity.where({id:loginId}).delete()
-      await tx.orm.public.Person.where({id}).update(source.updatedFields(new Date()))
+      await tx.orm.public.Person.where({id}).update({username:nextUsername,...source.updatedFields(new Date())})
       return revoke?await revoke(tx):false
     })
   }

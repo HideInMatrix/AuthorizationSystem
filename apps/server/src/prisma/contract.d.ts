@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'6b878bc0b385f9d2b64696b47bc994a8ec999dd3169f019168c9b4f87c204f6d'>;
+  StorageHashBase<'3245d66a7e5a9838eded640de51ebab16136741cea79227b1720334419179d07'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -426,6 +426,7 @@ export namespace Models {
     kind: FieldOutputTypes['public']['AuthProvider']['kind'];
     name: FieldOutputTypes['public']['AuthProvider']['name'];
     secretCipher: FieldOutputTypes['public']['AuthProvider']['secretCipher'];
+    unionScope: FieldOutputTypes['public']['AuthProvider']['unionScope'];
     updatedAt: FieldOutputTypes['public']['AuthProvider']['updatedAt'];
     applications: public_ApplicationAuthProvider[];
     readonly [RelationKeys]?: 'applications';
@@ -1423,6 +1424,12 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly union_scope: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly updated_at: {
@@ -3357,6 +3364,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly unionScope: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly updatedAt: {
                 readonly nullable: false;
                 readonly type: {
@@ -3391,6 +3402,7 @@ type ContractBase = Omit<
                 readonly kind: { readonly column: 'kind' };
                 readonly name: { readonly column: 'name' };
                 readonly secretCipher: { readonly column: 'secret_cipher' };
+                readonly unionScope: { readonly column: 'union_scope' };
                 readonly updatedAt: { readonly column: 'updated_at' };
               };
             };

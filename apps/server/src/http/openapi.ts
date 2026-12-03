@@ -55,7 +55,7 @@ const schemas:Record<string,Schema>={
   OidcConfig:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),hasSecret:bool}),
   OidcConfigured:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),clientSecret:nullable({type:'string',format:'password'})}),
   Grants:obj({operations:arr(en(...OPERATIONS)),fields:arr(grantField),organizations:arr(id),persons:arr(obj({personId:id,decision:en('allow','deny')}))}),
-  ExternalProvider:obj({id,name,kind:provider,appId:str,agentId:nullable(str),enabled:bool}),
+  ExternalProvider:obj({id,name,kind:provider,appId:str,agentId:nullable(str),unionScope:nullable(str),enabled:bool}),
   Administrator:obj({...adminProps,enabled:bool}),
   Me:obj({...adminProps,operations:arr(en(...OPERATIONS)),availableCapabilities:arr(en(...ADMIN_CAPABILITIES))}),
   PersonalProfile:obj({...adminProps,kind:en('super','normal','personal'),operations:arr(en(...OPERATIONS)),availableCapabilities:arr(en(...ADMIN_CAPABILITIES)),name:nullable(str),account:ref('Account'),bindings:arr(ref('LoginIdentity'))}),
@@ -63,7 +63,7 @@ const schemas:Record<string,Schema>={
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),registrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),registrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),externalRegistrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
@@ -156,9 +156,9 @@ admin('put','/applications/{id}/oidc','configureOidc','保存协议配置（保�
 admin('get','/auth-providers','authProviders','全局登录提供方列表',arr(obj({...schemas.ExternalProvider.properties as Record<string,Schema>,applicationIds:arr(id)})))
 admin('post','/applications/{id}/secret','revealApplicationSecret','查看应用密钥',obj({secret:{type:'string',format:'password',readOnly:true}}))
 admin('post','/applications/{id}/secret/rotate','rotateApplicationSecret','重新生成应用密钥',obj({secret:{type:'string',format:'password',readOnly:true}}),obj({confirmName:name}))
-admin('post','/auth-providers','createAuthProvider','创建登录提供方',ref('ExternalProvider'),obj({name,kind:provider,appId:str,agentId:str,secret:{type:'string',writeOnly:true}},['name','kind','appId','secret']))
+admin('post','/auth-providers','createAuthProvider','创建登录提供方',ref('ExternalProvider'),obj({name,kind:provider,appId:str,agentId:str,unionScope:nullable(str),secret:{type:'string',writeOnly:true}},['name','kind','appId','secret']))
 route('post','/v1/admin/auth-providers/{id}/secret','revealAuthProviderSecret','查看平台 Secret',obj({secret:{type:'string',format:'password',readOnly:true}}),undefined,[],'仅超级管理员；主动查看时解密并记录审计，响应禁止缓存。')
-admin('patch','/auth-providers/{id}','updateAuthProvider','修改登录提供方配置（平台标识变更须确认）',ok,optional({name,enabled:bool,kind:provider,appId:str,agentId:nullable(str),confirmReconfigure:bool,secret:{type:'string',writeOnly:true}}))
+admin('patch','/auth-providers/{id}','updateAuthProvider','修改登录提供方配置（平台标识变更须确认）',ok,optional({name,enabled:bool,kind:provider,appId:str,agentId:nullable(str),unionScope:nullable(str),confirmReconfigure:bool,secret:{type:'string',writeOnly:true}}))
 admin('delete','/auth-providers/{id}','removeAuthProvider','删除已停用且未被应用关联的提供方',ok)
 admin('put','/applications/{id}/auth-providers/{provider}','associateAuthProvider','关联或解除全局登录提供方',ok,obj({allowed:bool}))
 admin('put','/applications/{id}/organization-grants/{org}','orgGrant','组织准入',ok,obj({allowed:bool}))

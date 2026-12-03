@@ -1,0 +1,5 @@
+page { background: #f1f5f9; color: #16273a; font-size: 28rpx; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+button { box-sizing: border-box; font-size: 28rpx; line-height: 1.5; padding: 22rpx 24rpx; border-radius: 16rpx; }
+button::after { border: none; }
+button[disabled] { opacity: .55; }
+input, textarea { box-sizing: border-box; }

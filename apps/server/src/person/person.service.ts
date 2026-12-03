@@ -167,17 +167,21 @@ export class PersonService implements OnModuleInit {
   }
   /** Registration can create a new person in its caller's transaction, never
    * claim a person solely from a match on contact details. */
-  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null}){
+  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null;username?:string|null;requireEmail?:boolean}){
     const rules=await this.prepare(tx),values=this.inputValues(input,rules),entries=this.entries(values,rules)
     const emailRule=rules.find(r=>r.code==='email')
-    if(!emailRule?.enabled||emailRule.type!=='text'||!emailRule.uniqueEnabled||typeof values.email!=='string')throw new PersonError('FIELD_VALIDATION_FAILED','email')
-    if(!source.appId||!(await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId,fieldId:emailRule.id}).first())?.canWrite)throw new PersonError('FIELD_NOT_AVAILABLE','email')
+    const requireEmail=credentials.requireEmail??true
+    if(requireEmail&&(!emailRule?.enabled||emailRule.type!=='text'||!emailRule.uniqueEnabled||typeof values.email!=='string'))throw new PersonError('FIELD_VALIDATION_FAILED','email')
+    if(!source.appId)throw new PersonError('FIELD_NOT_AVAILABLE')
+    // Recheck all write grants under the same lock as the registration.
+    for(const rule of rules)if(values[rule.code]!==undefined&&values[rule.code]!==null&&!(await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId,fieldId:rule.id}).first())?.canWrite)throw new PersonError('FIELD_NOT_AVAILABLE',rule.code)
     if((await this.matches(tx,entries)).size)throw new PersonError('REGISTRATION_EXISTING_PERSON')
     this.required(values,rules)
-    if(await tx.orm.public.Person.where({username:values.email}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
-    await tx.orm.public.Person.create({id,status:'active',username:values.email,...credentials,...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
+    const username=credentials.username??(typeof values.email==='string'?values.email:null)
+    if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
+    await tx.orm.public.Person.create({id,status:'active',username,registrationMethod:credentials.registrationMethod,passwordHash:credentials.passwordHash,...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
     for(const {fieldId,valueKey} of entries)await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
-    return values.email
+    return username
   }
   async createOrMatch(source:OperationSource,input:unknown) {
     const id=await this.ids.next()

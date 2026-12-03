@@ -13,11 +13,11 @@ const reserved = new Set(['id','personId','status','extraFields','createdAt','up
 export const isBase = (code: string): code is BaseField => BASE_FIELDS.some(x=>x===code)
 
 /** Shared readiness check for the central registration page and administrator diagnostics. */
-export function registrationFieldStatus(rules:readonly Pick<FieldRule,'code'|'name'|'type'|'enabled'|'required'|'uniqueEnabled'>[],writable:ReadonlySet<string>){
+export function registrationFieldStatus(rules:readonly Pick<FieldRule,'code'|'name'|'type'|'enabled'|'required'|'uniqueEnabled'>[],writable:ReadonlySet<string>,requireEmail=true){
   const enabled=rules.filter(f=>f.enabled)
   const emailConfigured=enabled.some(f=>f.code==='email'&&f.type==='text'&&f.uniqueEnabled)
-  const missingWriteFields=enabled.filter(f=>(f.required||f.code==='email')&&!writable.has(f.code)).map(f=>({code:f.code,name:f.name}))
-  return {ready:emailConfigured&&missingWriteFields.length===0,emailConfigured,missingWriteFields}
+  const missingWriteFields=enabled.filter(f=>(f.required||(requireEmail&&f.code==='email'))&&!writable.has(f.code)).map(f=>({code:f.code,name:f.name}))
+  return {ready:(!requireEmail||emailConfigured)&&missingWriteFields.length===0,emailConfigured,missingWriteFields}
 }
 
 export class PersonError extends Error {

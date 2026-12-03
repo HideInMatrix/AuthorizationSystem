@@ -1,0 +1,16 @@
+{
+  "description": "AuthorizationSystem native mini program demo",
+  "appid": "touristappid",
+  "projectname": "authsys-mini-demo",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "libVersion": "3.0.0",
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true
+  },
+  "condition": {}
+}

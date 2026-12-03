@@ -337,6 +337,7 @@ model AuthProvider {
   kind String
   appId String @map("app_id")
   agentId String? @map("agent_id")
+  unionScope String? @map("union_scope")
   secretCipher String @map("secret_cipher")
   enabled Boolean
   createdAt DateTime @map("created_at")
