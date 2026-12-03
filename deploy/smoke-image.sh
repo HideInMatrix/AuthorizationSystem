@@ -63,17 +63,28 @@ curl -fsS "$origin/api/health" | grep -q '"status":"setup_required"'
 setup="$(docker logs "$app" 2>&1 | grep -oE 'http://127\.0\.0\.1:[0-9]+/setup/[0-9a-f]{64}' | tail -1)"
 [[ -n "$setup" ]]
 password="$(openssl rand -hex 24)"
-code="$(curl -sS --max-time 180 -o "$tmp/result" -w '%{http_code}' -H "Origin: $origin" \
+# The setup endpoint must reject a legacy non-email identifier without
+# initializing the database or consuming the one-time setup link.
+invalid_code="$(curl -sS --max-time 30 -o "$tmp/invalid-result" -w '%{http_code}' -H "Origin: $origin" \
   --data-urlencode 'rootName=Smoke group' --data-urlencode 'username=smokefixture' \
+  --data-urlencode "password=$password" --data-urlencode "confirm=$password" "$setup")"
+[[ "$invalid_code" == 200 ]] || { echo "Expected invalid email to redisplay setup; HTTP $invalid_code"; exit 1; }
+grep -q 'role="alert"' "$tmp/invalid-result" || { echo "Invalid email was not reported by setup"; exit 1; }
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM pg_tables WHERE schemaname='public'")" == 0 ]]
+code="$(curl -sS --max-time 180 -o "$tmp/result" -w '%{http_code}' -H "Origin: $origin" \
+  --data-urlencode 'rootName=Smoke group' --data-urlencode 'username=SmokeFixture@example.test' \
   --data-urlencode "password=$password" --data-urlencode "confirm=$password" "$setup")"
 [[ "$code" == 303 ]] || { echo "Container setup POST returned HTTP $code"; exit 1; }
 wait_status false
 curl -fsS "$origin/api/health" | grep -q '"status":"ok"'
 curl -fsS "$origin/oidc/.well-known/openid-configuration" | grep -q '"issuer":"http://127.0.0.1:'
 [[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.administrator WHERE kind='super'")" == 1 ]]
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.account WHERE username='smokefixture@example.test'")" == 1 ]]
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.person_field WHERE code='email' AND unique_enabled AND enabled")" == 1 ]]
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.person_unique_value v JOIN public.person_field f ON f.id=v.field_id JOIN public.account a ON a.person_id=v.person_id WHERE f.code='email' AND a.username='smokefixture@example.test'")" == 1 ]]
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' "$setup")" == 404 ]]
 docker restart "$app" >/dev/null
 wait_status false
 [[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.administrator WHERE kind='super'")" == 1 ]]
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' "$setup")" == 404 ]]
-echo "PASS: non-root packaged image, bridge-network dependencies, blank database web setup and restart"
+echo "PASS: non-root packaged image, bridge-network dependencies, blank database email setup, invalid identifier rejection, canonical email and unique index, restart"
