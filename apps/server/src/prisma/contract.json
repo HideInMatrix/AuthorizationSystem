@@ -4,10 +4,6 @@
   "target": "postgres",
   "profileHash": "3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2",
   "roots": {
-    "account": {
-      "model": "Account",
-      "namespace": "public"
-    },
     "administrator": {
       "model": "Administrator",
       "namespace": "public"
@@ -109,305 +105,6 @@
     "namespaces": {
       "public": {
         "models": {
-          "Account": {
-            "fields": {
-              "createdAppId": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              },
-              "createdAt": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "kind": "scalar",
-                  "typeParams": {
-                    "precision": 3
-                  }
-                }
-              },
-              "createdBy": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              },
-              "passwordHash": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "personId": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              },
-              "registrationMethod": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "status": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "updatedAppId": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              },
-              "updatedAt": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "kind": "scalar",
-                  "typeParams": {
-                    "precision": 3
-                  }
-                }
-              },
-              "updatedBy": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              },
-              "username": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              }
-            },
-            "relations": {
-              "administrator": {
-                "cardinality": "1:1",
-                "nullable": true,
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "accountId"
-                  ]
-                },
-                "to": {
-                  "model": "Administrator",
-                  "namespace": "public"
-                }
-              },
-              "createdAccounts": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "createdBy"
-                  ]
-                },
-                "to": {
-                  "model": "Account",
-                  "namespace": "public"
-                }
-              },
-              "createdApp": {
-                "cardinality": "N:1",
-                "nullable": true,
-                "on": {
-                  "localFields": [
-                    "createdAppId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "Application",
-                  "namespace": "public"
-                }
-              },
-              "createdPersons": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "createdBy"
-                  ]
-                },
-                "to": {
-                  "model": "Person",
-                  "namespace": "public"
-                }
-              },
-              "creator": {
-                "cardinality": "N:1",
-                "nullable": true,
-                "on": {
-                  "localFields": [
-                    "createdBy"
-                  ],
-                  "targetFields": [
-                    "personId"
-                  ]
-                },
-                "to": {
-                  "model": "Account",
-                  "namespace": "public"
-                }
-              },
-              "loginIdentities": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "accountId"
-                  ]
-                },
-                "to": {
-                  "model": "LoginIdentity",
-                  "namespace": "public"
-                }
-              },
-              "person": {
-                "cardinality": "N:1",
-                "nullable": false,
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "Person",
-                  "namespace": "public"
-                }
-              },
-              "updatedAccounts": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "updatedBy"
-                  ]
-                },
-                "to": {
-                  "model": "Account",
-                  "namespace": "public"
-                }
-              },
-              "updatedApp": {
-                "cardinality": "N:1",
-                "nullable": true,
-                "on": {
-                  "localFields": [
-                    "updatedAppId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "Application",
-                  "namespace": "public"
-                }
-              },
-              "updatedPersons": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "updatedBy"
-                  ]
-                },
-                "to": {
-                  "model": "Person",
-                  "namespace": "public"
-                }
-              },
-              "updater": {
-                "cardinality": "N:1",
-                "nullable": true,
-                "on": {
-                  "localFields": [
-                    "updatedBy"
-                  ],
-                  "targetFields": [
-                    "personId"
-                  ]
-                },
-                "to": {
-                  "model": "Account",
-                  "namespace": "public"
-                }
-              }
-            },
-            "storage": {
-              "fields": {
-                "createdAppId": {
-                  "column": "created_app_id"
-                },
-                "createdAt": {
-                  "column": "created_at"
-                },
-                "createdBy": {
-                  "column": "created_by"
-                },
-                "passwordHash": {
-                  "column": "password_hash"
-                },
-                "personId": {
-                  "column": "person_id"
-                },
-                "registrationMethod": {
-                  "column": "registration_method"
-                },
-                "status": {
-                  "column": "status"
-                },
-                "updatedAppId": {
-                  "column": "updated_app_id"
-                },
-                "updatedAt": {
-                  "column": "updated_at"
-                },
-                "updatedBy": {
-                  "column": "updated_by"
-                },
-                "username": {
-                  "column": "username"
-                }
-              },
-              "namespaceId": "public",
-              "table": "account"
-            }
-          },
           "Administrator": {
             "fields": {
               "accountId": {
@@ -468,11 +165,11 @@
                     "accountId"
                   ],
                   "targetFields": [
-                    "personId"
+                    "id"
                   ]
                 },
                 "to": {
-                  "model": "Account",
+                  "model": "Person",
                   "namespace": "public"
                 }
               },
@@ -712,21 +409,6 @@
                   "namespace": "public"
                 }
               },
-              "createdAccounts": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "id"
-                  ],
-                  "targetFields": [
-                    "createdAppId"
-                  ]
-                },
-                "to": {
-                  "model": "Account",
-                  "namespace": "public"
-                }
-              },
               "createdPersons": {
                 "cardinality": "1:N",
                 "on": {
@@ -800,21 +482,6 @@
                 },
                 "to": {
                   "model": "ApplicationPersonGrant",
-                  "namespace": "public"
-                }
-              },
-              "updatedAccounts": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "id"
-                  ],
-                  "targetFields": [
-                    "updatedAppId"
-                  ]
-                },
-                "to": {
-                  "model": "Account",
                   "namespace": "public"
                 }
               },
@@ -1767,11 +1434,11 @@
                     "accountId"
                   ],
                   "targetFields": [
-                    "personId"
+                    "id"
                   ]
                 },
                 "to": {
-                  "model": "Account",
+                  "model": "Person",
                   "namespace": "public"
                 }
               }
@@ -2239,6 +1906,20 @@
                   "kind": "scalar"
                 }
               },
+              "passwordHash": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "registrationMethod": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "status": {
                 "nullable": false,
                 "type": {
@@ -2269,10 +1950,17 @@
                   "codecId": "pg/int8@1",
                   "kind": "scalar"
                 }
+              },
+              "username": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
               }
             },
             "relations": {
-              "account": {
+              "administrator": {
                 "cardinality": "1:1",
                 "nullable": true,
                 "on": {
@@ -2280,11 +1968,11 @@
                     "id"
                   ],
                   "targetFields": [
-                    "personId"
+                    "accountId"
                   ]
                 },
                 "to": {
-                  "model": "Account",
+                  "model": "Administrator",
                   "namespace": "public"
                 }
               },
@@ -2319,6 +2007,21 @@
                   "namespace": "public"
                 }
               },
+              "createdPersons": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "createdBy"
+                  ]
+                },
+                "to": {
+                  "model": "Person",
+                  "namespace": "public"
+                }
+              },
               "creator": {
                 "cardinality": "N:1",
                 "nullable": true,
@@ -2327,11 +2030,11 @@
                     "createdBy"
                   ],
                   "targetFields": [
-                    "personId"
+                    "id"
                   ]
                 },
                 "to": {
-                  "model": "Account",
+                  "model": "Person",
                   "namespace": "public"
                 }
               },
@@ -2377,6 +2080,21 @@
                 },
                 "to": {
                   "model": "PersonRelation",
+                  "namespace": "public"
+                }
+              },
+              "loginIdentities": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "accountId"
+                  ]
+                },
+                "to": {
+                  "model": "LoginIdentity",
                   "namespace": "public"
                 }
               },
@@ -2441,6 +2159,21 @@
                   "namespace": "public"
                 }
               },
+              "updatedPersons": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "updatedBy"
+                  ]
+                },
+                "to": {
+                  "model": "Person",
+                  "namespace": "public"
+                }
+              },
               "updater": {
                 "cardinality": "N:1",
                 "nullable": true,
@@ -2449,11 +2182,11 @@
                     "updatedBy"
                   ],
                   "targetFields": [
-                    "personId"
+                    "id"
                   ]
                 },
                 "to": {
-                  "model": "Account",
+                  "model": "Person",
                   "namespace": "public"
                 }
               }
@@ -2484,6 +2217,12 @@
                 "name": {
                   "column": "name"
                 },
+                "passwordHash": {
+                  "column": "password_hash"
+                },
+                "registrationMethod": {
+                  "column": "registration_method"
+                },
                 "status": {
                   "column": "status"
                 },
@@ -2495,6 +2234,9 @@
                 },
                 "updatedBy": {
                   "column": "updated_by"
+                },
+                "username": {
+                  "column": "username"
                 }
               },
               "namespaceId": "public",
@@ -3182,226 +2924,6 @@
       "public": {
         "entries": {
           "table": {
-            "account": {
-              "checks": [
-                {
-                  "expression": "status IN ('active', 'disabled')",
-                  "name": "account_status_0f9c3c05",
-                  "prefix": "account_status"
-                }
-              ],
-              "columns": {
-                "created_app_id": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": true
-                },
-                "created_at": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "dataType": "pg/timestamptz",
-                  "nullable": false,
-                  "typeParams": {
-                    "precision": 3
-                  }
-                },
-                "created_by": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": true
-                },
-                "password_hash": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": true
-                },
-                "person_id": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": false
-                },
-                "registration_method": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": true
-                },
-                "status": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                },
-                "updated_app_id": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": true
-                },
-                "updated_at": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "dataType": "pg/timestamptz",
-                  "nullable": false,
-                  "typeParams": {
-                    "precision": 3
-                  }
-                },
-                "updated_by": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": true
-                },
-                "username": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": true
-                }
-              },
-              "foreignKeys": [
-                {
-                  "index": {
-                    "primaryKey": true
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "person_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  },
-                  "target": {
-                    "columns": [
-                      "id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "person"
-                  }
-                },
-                {
-                  "index": {
-                    "name": "account_created_app_id_idx_03a27e0d"
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "created_app_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  },
-                  "target": {
-                    "columns": [
-                      "id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "application"
-                  }
-                },
-                {
-                  "index": {
-                    "name": "account_updated_app_id_idx_0c2df4da"
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "updated_app_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  },
-                  "target": {
-                    "columns": [
-                      "id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "application"
-                  }
-                },
-                {
-                  "index": {
-                    "name": "account_created_by_idx_e13bb8bf"
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "created_by"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  },
-                  "target": {
-                    "columns": [
-                      "person_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  }
-                },
-                {
-                  "index": {
-                    "name": "account_updated_by_idx_65a72f86"
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "updated_by"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  },
-                  "target": {
-                    "columns": [
-                      "person_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "account"
-                  }
-                }
-              ],
-              "indexes": [
-                {
-                  "columns": [
-                    "created_app_id"
-                  ],
-                  "name": "account_created_app_id_idx_03a27e0d",
-                  "prefix": "account_created_app_id_idx",
-                  "unique": false
-                },
-                {
-                  "columns": [
-                    "created_by"
-                  ],
-                  "name": "account_created_by_idx_e13bb8bf",
-                  "prefix": "account_created_by_idx",
-                  "unique": false
-                },
-                {
-                  "columns": [
-                    "updated_app_id"
-                  ],
-                  "name": "account_updated_app_id_idx_0c2df4da",
-                  "prefix": "account_updated_app_id_idx",
-                  "unique": false
-                },
-                {
-                  "columns": [
-                    "updated_by"
-                  ],
-                  "name": "account_updated_by_idx_65a72f86",
-                  "prefix": "account_updated_by_idx",
-                  "unique": false
-                }
-              ],
-              "primaryKey": {
-                "columns": [
-                  "person_id"
-                ]
-              },
-              "uniques": [
-                {
-                  "columns": [
-                    "username"
-                  ]
-                }
-              ]
-            },
             "administrator": {
               "checks": [
                 {
@@ -3463,10 +2985,10 @@
                   },
                   "target": {
                     "columns": [
-                      "person_id"
+                      "id"
                     ],
                     "namespaceId": "public",
-                    "tableName": "account"
+                    "tableName": "person"
                   }
                 }
               ],
@@ -4503,10 +4025,10 @@
                   },
                   "target": {
                     "columns": [
-                      "person_id"
+                      "id"
                     ],
                     "namespaceId": "public",
-                    "tableName": "account"
+                    "tableName": "person"
                   }
                 }
               ],
@@ -4877,6 +4399,16 @@
                   "dataType": "pg/text",
                   "nullable": true
                 },
+                "password_hash": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "registration_method": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "status": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -4898,6 +4430,11 @@
                 "updated_by": {
                   "codecId": "pg/int8@1",
                   "dataType": "pg/int8",
+                  "nullable": true
+                },
+                "username": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
                   "nullable": true
                 }
               },
@@ -4946,7 +4483,7 @@
                   "index": {
                     "name": "person_created_by_idx_e13bb8bf"
                   },
-                  "onDelete": "restrict",
+                  "onDelete": "setNull",
                   "source": {
                     "columns": [
                       "created_by"
@@ -4956,17 +4493,17 @@
                   },
                   "target": {
                     "columns": [
-                      "person_id"
+                      "id"
                     ],
                     "namespaceId": "public",
-                    "tableName": "account"
+                    "tableName": "person"
                   }
                 },
                 {
                   "index": {
                     "name": "person_updated_by_idx_65a72f86"
                   },
-                  "onDelete": "restrict",
+                  "onDelete": "setNull",
                   "source": {
                     "columns": [
                       "updated_by"
@@ -4976,10 +4513,10 @@
                   },
                   "target": {
                     "columns": [
-                      "person_id"
+                      "id"
                     ],
                     "namespaceId": "public",
-                    "tableName": "account"
+                    "tableName": "person"
                   }
                 }
               ],
@@ -5022,7 +4559,13 @@
                   "id"
                 ]
               },
-              "uniques": []
+              "uniques": [
+                {
+                  "columns": [
+                    "username"
+                  ]
+                }
+              ]
             },
             "person_field": {
               "columns": {
@@ -5693,7 +5236,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "b3c582952d04668be1be7e3521eb6ad8b20a5a9e0da9fcda50be53a05e3040f2"
+    "storageHash": "1db6f0bec35f8218fd4ca2460b670cbd5aa953df1b58130b1f15d67d85d24a8b"
   },
   "capabilities": {
     "postgres": {

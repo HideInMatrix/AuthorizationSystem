@@ -79,9 +79,10 @@ wait_status false
 curl -fsS "$origin/api/health" | grep -q '"status":"ok"'
 curl -fsS "$origin/oidc/.well-known/openid-configuration" | grep -q '"issuer":"http://127.0.0.1:'
 [[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.administrator WHERE kind='super'")" == 1 ]]
-[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.account WHERE username='smokefixture@example.test'")" == 1 ]]
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.person WHERE username='smokefixture@example.test'")" == 1 ]]
 [[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.person_field WHERE code='email' AND unique_enabled AND enabled")" == 1 ]]
-[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.person_unique_value v JOIN public.person_field f ON f.id=v.field_id JOIN public.account a ON a.person_id=v.person_id WHERE f.code='email' AND a.username='smokefixture@example.test'")" == 1 ]]
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM public.person_unique_value v JOIN public.person_field f ON f.id=v.field_id JOIN public.person a ON a.id=v.person_id WHERE f.code='email' AND a.username='smokefixture@example.test'")" == 1 ]]
+[[ "$(docker exec "$pg" psql -X -At -U authsys -d authsys -c "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='account'")" == 0 ]]
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' "$setup")" == 404 ]]
 docker restart "$app" >/dev/null
 wait_status false

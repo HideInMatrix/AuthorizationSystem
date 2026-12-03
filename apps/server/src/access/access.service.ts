@@ -116,19 +116,19 @@ export class AccessService {
     serializeId(accountId);serializeId(appId)
     const rows=await this.db.client.query(this.db.client.raw.sql`
       WITH RECURSIVE member_nodes(id) AS (
-        SELECT m.organization_id FROM public.person_organization m JOIN public.account a ON a.person_id=m.person_id WHERE a.person_id=${accountId}
+        SELECT m.organization_id FROM public.person_organization m WHERE m.person_id=${accountId}
         UNION SELECT o.parent_id FROM public.organization o JOIN member_nodes n ON o.id=n.id WHERE o.parent_id IS NOT NULL
       )
-      SELECT CASE WHEN a.status<>'active' OR p.status<>'active' OR app.status<>'active' THEN 'disabled'
+      SELECT CASE WHEN p.status<>'active' OR app.status<>'active' THEN 'disabled'
         WHEN g.decision='deny' THEN 'denied'
         WHEN g.decision='allow' THEN 'allowed'
         WHEN app.access_policy='authenticated' THEN 'allowed'
         WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN member_nodes n ON n.id=x.organization_id WHERE x.app_id=app.id) THEN 'allowed'
         WHEN app.access_policy='auto' AND EXISTS(SELECT 1 FROM public.application_auto_grant ag WHERE ag.app_id=app.id AND ag.person_id=p.id) THEN 'allowed'
         ELSE 'denied' END AS decision
-      FROM public.account a JOIN public.person p ON p.id=a.person_id CROSS JOIN public.application app
+      FROM public.person p CROSS JOIN public.application app
       LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
-      WHERE a.person_id=${accountId} AND app.id=${appId}
+      WHERE p.id=${accountId} AND app.id=${appId}
     `.returnsRow({decision:'pg/text@1'}).build())
     return rows[0]?.decision==='allowed'
   }
@@ -137,9 +137,8 @@ export class AccessService {
     const db=tx??this.db.client
     const app=await db.orm.public.Application.where({id:appId}).first()
     if(!app||app.status!=='active'||app.accessPolicy!=='auto'||isDeletedApplication(app))return false
-    const account=await db.orm.public.Account.where({personId:accountId}).first()
     const person=await db.orm.public.Person.where({id:accountId}).first()
-    if(account?.status!=='active'||person?.status!=='active')return false
+    if(person?.status!=='active')return false
     if((await db.orm.public.ApplicationPersonGrant.where({appId,personId:accountId}).first())?.decision==='deny')return false
     const links=await db.orm.public.ApplicationAuthProvider.where({appId}).all()
     // A configured external channel is not bypassable using a password alone.
@@ -175,14 +174,14 @@ export class AccessService {
         SELECT person_id,organization_id FROM public.person_organization
         UNION SELECT n.person_id,o.parent_id FROM ancestors n JOIN public.organization o ON o.id=n.org_id WHERE o.parent_id IS NOT NULL
       ), members AS (
-        SELECT p.id::text AS "personId", COALESCE(a.created_app_id::text,'') AS "registeredAppId", COALESCE(a.registration_method,'') AS "registrationMethod",
-          COALESCE(a.created_at::text,'') AS "registeredAt", COALESCE(g.decision,'default') AS "manualDecision",
+        SELECT p.id::text AS "personId", COALESCE(p.created_app_id::text,'') AS "registeredAppId", COALESCE(p.registration_method,'') AS "registrationMethod",
+          COALESCE(p.created_at::text,'') AS "registeredAt", COALESCE(g.decision,'default') AS "manualDecision",
           COALESCE(ag.source,'') AS "autoSource", COALESCE(ag.created_at::text,'') AS "autoAt",
           COALESCE(CASE WHEN g.decision IS NOT NULL THEN g.updated_at
           WHEN app.access_policy='authenticated' THEN NULL
           WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id) THEN (SELECT min(x.created_at) FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id)
           WHEN app.access_policy='auto' THEN ag.created_at END::text,'') AS "grantAt",
-          CASE WHEN a.person_id IS NULL OR a.status<>'active' OR p.status<>'active' OR app.status<>'active' THEN 'disabled'
+          CASE WHEN p.status<>'active' OR app.status<>'active' THEN 'disabled'
           WHEN g.decision='deny' THEN 'denied' WHEN g.decision='allow' THEN 'allowed'
           WHEN app.access_policy='authenticated' THEN 'allowed'
           WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id) THEN 'allowed'
@@ -191,8 +190,8 @@ export class AccessService {
           WHEN app.access_policy='authenticated' THEN 'authenticated'
           WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN ancestors n ON n.org_id=x.organization_id WHERE x.app_id=app.id AND n.person_id=p.id) THEN 'organization'
           WHEN app.access_policy='auto' AND ag.person_id IS NOT NULL THEN 'automatic' ELSE 'none' END AS source,
-          (a.created_app_id=app.id OR g.person_id IS NOT NULL OR ag.person_id IS NOT NULL) AS related
-        FROM public.person p CROSS JOIN public.application app LEFT JOIN public.account a ON a.person_id=p.id
+          (p.created_app_id=app.id OR g.person_id IS NOT NULL OR ag.person_id IS NOT NULL) AS related
+        FROM public.person p CROSS JOIN public.application app
         LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
         LEFT JOIN public.application_auto_grant ag ON ag.app_id=app.id AND ag.person_id=p.id WHERE app.id=${appId}
       ) SELECT "personId","registeredAppId","registrationMethod","registeredAt","manualDecision","autoSource","autoAt","grantAt",decision,source
@@ -205,7 +204,7 @@ export class AccessService {
     const apps=await this.listApps()
     const person=await this.db.client.orm.public.Person.where({id:personId}).first()
     if(!person)throw new AccessError('NOT_FOUND')
-    const account=await this.db.client.orm.public.Account.where({personId}).first()
+    const account=person
     const manual=await this.db.client.orm.public.ApplicationPersonGrant.where({personId}).all(),automatic=await this.db.client.orm.public.ApplicationAutoGrant.where({personId}).all()
     const rows=await this.db.client.query(this.db.client.raw.sql`
       WITH RECURSIVE ancestors(id) AS (SELECT organization_id FROM public.person_organization WHERE person_id=${personId}
@@ -216,7 +215,7 @@ export class AccessService {
     return apps.map(app=>{
       const g=manual.find(r=>String(r.appId)===app.id),ag=automatic.find(r=>String(r.appId)===app.id)
       const source=g?.decision==='deny'?'manual_deny':g?.decision==='allow'?'manual':app.accessPolicy==='authenticated'?'authenticated':(app.accessPolicy==='authorized'||app.accessPolicy==='auto')&&orgs.has(app.id)?'organization':app.accessPolicy==='auto'&&ag?'automatic':'none'
-      const decision=app.status!=='active'||person.status!=='active'||account?.status!=='active'?'disabled':source==='none'||source==='manual_deny'?'denied':'allowed'
+      const decision=app.status!=='active'||person.status!=='active'?'disabled':source==='none'||source==='manual_deny'?'denied':'allowed'
       const grantAt=g?.updatedAt.toISOString()??(source==='organization'?new Date(orgs.get(app.id)!).toISOString():source==='automatic'?ag?.createdAt.toISOString()??null:null)
       return {appId:app.id,appName:app.name,source,decision,grantAt,manualDecision:g?.decision??'default',autoSource:ag?.source??null,autoAt:ag?.createdAt.toISOString()??null,registered:account?.createdAppId?.toString()===app.id}
     }).filter(r=>r.source!=='none'||r.autoSource||r.registered)
@@ -277,9 +276,9 @@ export class AccessService {
     const capabilities=[...new Set(input.capabilities)],organizations=[...new Set(input.organizationIds)]
     await this.audit.mutate(source,{action:'administrator.set',resourceType:'account',resourceId:accountId},async tx=>{
       await lockAccess(tx)
-      const account=await tx.orm.public.Account.where({personId:accountId}).first()
+      const account=await tx.orm.public.Person.where({id:accountId}).first()
       if(!account)throw new AccessError('NOT_FOUND')
-      if(input.enabled&&(account.status!=='active'||(await tx.orm.public.Person.where({id:account.personId}).first())?.status!=='active'))throw new AccessError('PERSON_UNAVAILABLE')
+      if(input.enabled&&account.status!=='active')throw new AccessError('PERSON_UNAVAILABLE')
       const existing=await tx.orm.public.Administrator.where({accountId}).first()
       if(existing?.kind==='super'&&existing.enabled&&(input.kind!=='super'||!input.enabled))throw new AccessError('SUPER_ADMIN_PROTECTED')
       for(const id of organizations)await requireOrg(tx,id)
@@ -292,11 +291,9 @@ export class AccessService {
   }
   async administrator(accountId:bigint){
     serializeId(accountId)
-    const a=await this.db.client.orm.public.Account.where({personId:accountId}).first()
+    const a=await this.db.client.orm.public.Person.where({id:accountId}).first()
     const row=await this.db.client.orm.public.Administrator.where({accountId}).first()
     if(!a||a.status!=='active'||!row?.enabled)return null
-    const p=await this.db.client.orm.public.Person.where({id:a.personId}).first()
-    if(p?.status!=='active')return null
     return {personId:String(accountId),kind:row.kind,capabilities:row.capabilities,organizationIds:(await this.db.client.orm.public.AdministratorOrg.where({accountId}).all()).map(r=>String(r.organizationId))}
   }
   async requireAdministrator(accountId:bigint,capability?:string,target?:{organizationId?:bigint;personId?:bigint}){
@@ -320,7 +317,7 @@ export class AccessService {
   async personSources(personId:bigint,includeAccount=true){
     const p=await this.db.client.orm.public.Person.where({id:personId}).first()
     if(!p)throw new AccessError('NOT_FOUND')
-    const a=includeAccount?await this.db.client.orm.public.Account.where({personId}).first():undefined
+    const a=includeAccount?p:undefined
     const lookup=async(id:bigint|null|undefined)=>{
       if(!id)return null
       const app=await this.db.client.orm.public.Application.where({id}).first()

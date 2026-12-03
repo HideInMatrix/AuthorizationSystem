@@ -13,7 +13,7 @@ import {PersonPage} from './pages/persons'
 import {ConfigPage} from './pages/config'
 import {AuthProvidersPage} from './pages/auth-providers'
 import {ApplicationsPage} from './pages/applications'
-import {AccountPage,AdministratorsPage,AuditPage,MySessionsPage} from './pages/security'
+import {AdministratorsPage,AuditPage,MySessionsPage} from './pages/security'
 import './index.css'
 import 'virtual:uno.css'
 
@@ -74,11 +74,10 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
 }
 const routes=[
   {id:'organizations',name:'组织管理',icon:FolderTree,cap:'organization.read',group:'人员与组织'},
-  {id:'persons',name:'人员档案',icon:Users,cap:'person.read',group:'人员与组织'},
+  {id:'persons',name:'人员管理',icon:Users,cap:'person.read',group:'人员与组织'},
   {id:'config',name:'基础配置',icon:Settings2,super:true,group:'人员与组织'},
   {id:'applications',name:'应用管理',icon:AppWindow,super:true,group:'应用与安全'},
   {id:'auth-providers',name:'认证管理',icon:KeyRound,super:true,group:'应用与安全'},
-  {id:'accounts',name:'统一账号',icon:KeyRound,super:true,group:'应用与安全'},
   {id:'administrators',name:'管理员',icon:Shield,super:true,group:'应用与安全'},
   {id:'audit',name:'操作审计',icon:ScrollText,super:true,group:'应用与安全'},
   {id:'me',name:'我的账号',icon:UserRound,group:'个人'},
@@ -89,7 +88,7 @@ function Workspace({user,me,onLogout}:{user:User;me:Me;onLogout:()=>void}){
   const active=allowed.find(r=>r.id===route)??allowed[0]??routes[routes.length-1]
   useEffect(()=>{const listener=()=>setRoute(location.hash.slice(1));window.addEventListener('hashchange',listener);return()=>window.removeEventListener('hashchange',listener)},[])
   function navigate(id:string){location.hash=id;setRoute(id)}
-  return <div className="app-shell"><aside className="sidebar"><Brand/>{['人员与组织','应用与安全','个人'].map(group=>{const rows=allowed.filter(r=>r.group===group);return rows.length>0&&<div key={group}><div className="nav-label">{group}</div><nav className="nav" aria-label={group}>{rows.map(r=><button key={r.id} aria-current={active.id===r.id?'page':undefined} aria-label={r.name} title={r.name} onClick={()=>navigate(r.id)}><r.icon size={18}/><span className="nav-text">{r.name}</span></button>)}</nav></div>})}<div className="side-foot">本地开发环境 · v0.1</div></aside><div className="workspace"><header className="topbar"><div className="crumb">管理后台 <ChevronRight size={14}/><span className="text-slate-700">{active.name}</span></div><div className="top-actions"><div className="who"><strong>{typeof user.profile.name==='string'?user.profile.name:'当前账号'}</strong> · {me.kind==='super'?'超级管理员':'普通管理员'}</div><Button className="secondary" onClick={onLogout}><LogOut size={15}/>退出</Button></div></header><main className="main-content" key={active.id}>{active.id==='organizations'?<OrganizationPage me={me}/>:active.id==='persons'?<PersonPage me={me}/>:active.id==='config'?<ConfigPage/>:active.id==='applications'?<ApplicationsPage me={me}/>:active.id==='auth-providers'?<AuthProvidersPage/>:active.id==='accounts'?<AccountPage/>:active.id==='administrators'?<AdministratorsPage me={me}/>:active.id==='audit'?<AuditPage/>:<MySessionsPage/>}</main></div></div>
+  return <div className="app-shell"><aside className="sidebar"><Brand/>{['人员与组织','应用与安全','个人'].map(group=>{const rows=allowed.filter(r=>r.group===group);return rows.length>0&&<div key={group}><div className="nav-label">{group}</div><nav className="nav" aria-label={group}>{rows.map(r=><button key={r.id} aria-current={active.id===r.id?'page':undefined} aria-label={r.name} title={r.name} onClick={()=>navigate(r.id)}><r.icon size={18}/><span className="nav-text">{r.name}</span></button>)}</nav></div>})}<div className="side-foot">统一认证中心 · v0.2</div></aside><div className="workspace"><header className="topbar"><div className="crumb">管理后台 <ChevronRight size={14}/><span className="text-slate-700">{active.name}</span></div><div className="top-actions"><div className="who"><strong>{typeof user.profile.name==='string'?user.profile.name:'当前账号'}</strong> · {me.kind==='super'?'超级管理员':'普通管理员'}</div><Button className="secondary" onClick={onLogout}><LogOut size={15}/>退出</Button></div></header><main className="main-content" key={active.id}>{active.id==='organizations'?<OrganizationPage me={me}/>:active.id==='persons'?<PersonPage me={me}/>:active.id==='config'?<ConfigPage/>:active.id==='applications'?<ApplicationsPage me={me}/>:active.id==='auth-providers'?<AuthProvidersPage/>:active.id==='administrators'?<AdministratorsPage me={me}/>:active.id==='audit'?<AuditPage/>:<MySessionsPage/>}</main></div></div>
 }
 function Authenticated({user,onLogout}:{user:User;onLogout:()=>void}){
   const me=useData<Me>('/admin/me')

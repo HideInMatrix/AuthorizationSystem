@@ -44,6 +44,10 @@ export class OidcStorage {
         const uid=payload.uid??null,sessionUid=payload.sessionUid??null
         await this.db.client.transaction(async tx=>{
           await lockStorage(tx)
+          if(payload.accountId){
+            const person=await tx.orm.public.Person.where({id:parseId(payload.accountId)}).first()
+            if(!person||person.status!=='active')throw new errors.InvalidGrant('Person unavailable')
+          }
           const clientId=recordClient(payload)
           if(clientId&&clientId!=='authsys-admin'){
             const application=await tx.orm.public.Application.where({id:parseId(clientId)}).first()
@@ -100,7 +104,9 @@ export class OidcStorage {
   async revoke(source:OperationSource,accountId:bigint,uid?:string){
     serializeId(accountId)
     if(uid!==undefined&&(typeof uid!=='string'||uid.length>200||!uid))throw new Error('INVALID_REQUEST')
-    return this.audit.mutate(source,{action:'session.revoke',resourceType:'account',resourceId:accountId},async tx=>{
+    return this.audit.mutate(source,{action:'session.revoke',resourceType:'account',resourceId:accountId},tx=>this.revokeInTransaction(tx,accountId,uid))
+  }
+  async revokeInTransaction(tx:Transaction,accountId:bigint,uid?:string){
       await lockStorage(tx)
       const rows=await tx.orm.public.OidcRecord.where({model:'Session',accountId:String(accountId)}).all()
       const sessions=rows.filter(r=>r.uid&&(uid===undefined||r.uid===uid))
@@ -115,7 +121,6 @@ export class OidcStorage {
       }
       if(uid===undefined)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE account_id=${String(accountId)} AND model<>'RevokedSession'`.affectedCount().build())
       return sessions.length
-    })
   }
   async rotateEncryption(){
     return this.db.client.transaction(async tx=>{

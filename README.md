@@ -58,7 +58,7 @@ test:db 包含基础、招生、账号/授权、OIDC/HTTP、第三方模拟测�
 
 测试应用位于 tests/test-app，已登记到本地开发库，访问入口 http://127.0.0.1:5180 。根目录运行 pnpm dev:test-app，按 [测试应用说明](tests/test-app/README.md) 在后台配置授权后操作。pnpm test:app 自动运行独立临时库的真实浏览器授权验收，也纳入 test:all。
 
-账号与人员共用人员 ID；账号仍独立存放凭证及状态，不再生成单独账号 ID。OIDC sub 等于人员 ID。历史迁移专项运行 pnpm test:shared-id。
+v0.2.0 起人员即统一账号：单一 person 表存储基础资料、登录凭证、唯一状态及首次来源，OIDC sub 等于 person.id。所有建档人员天然拥有统一账号，不要求立即设置登录凭证。旧 account 表及历史迁移链已删除；仅支持空库初始化。
 
 企业微信工作台免登接入说明：[docs/09-wecom-workbench.md](docs/09-wecom-workbench.md)，第三方应用显式调用后端接口，无 UA 自动识别。
 
@@ -72,4 +72,4 @@ test:db 包含基础、招生、账号/授权、OIDC/HTTP、第三方模拟测�
 
 ## 镜像发布
 
-GitHub Actions 工作流位于 `.github/workflows/docker-image.yml`，构建包含后端与管理后台的单个镜像并推送 GHCR。默认发布 linux/amd64，仅推送 v* 版本 Tag 时触发。1Panel 桥接网络、首次网页初始化、已有数据库显式升级及 HTTPS 代理见 [deploy/README.md](deploy/README.md)。
+GitHub Actions 工作流位于 `.github/workflows/docker-image.yml`，构建包含后端与管理后台的单个镜像并推送 GHCR。默认发布 linux/amd64，仅推送 v* 版本 Tag 时触发。1Panel 桥接网络、首次网页初始化、空库重建要求及 HTTPS 代理见 [deploy/README.md](deploy/README.md)。

@@ -6,7 +6,7 @@ import {initializeSystem} from './bootstrap.js'
 
 export async function needsSetup(db:DatabaseService){
   const p=db.client.orm.public
-  return !(await p.Organization.select('id').first()||await p.Person.select('id').first()||await p.Account.select('personId').first()||await p.Administrator.select('accountId').first()||await p.PersonField.select('id').first()||await p.Application.select('id').first())
+  return !(await p.Organization.select('id').first()||await p.Person.select('id').first()||await p.Administrator.select('accountId').first()||await p.PersonField.select('id').first()||await p.Application.select('id').first())
 }
 type SetupInput={rootName:string;username:string;password:string}
 type SetupHooks={required:()=>Promise<boolean>;initialize:(input:SetupInput)=>Promise<unknown>;description:string}

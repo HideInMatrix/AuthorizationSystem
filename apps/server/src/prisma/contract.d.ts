@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'b3c582952d04668be1be7e3521eb6ad8b20a5a9e0da9fcda50be53a05e3040f2'>;
+  StorageHashBase<'1db6f0bec35f8218fd4ca2460b670cbd5aa953df1b58130b1f15d67d85d24a8b'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -303,42 +303,6 @@ export type StorageColumnInputTypes = ColumnTypesFromStorage<
 >;
 
 export namespace Models {
-  export type public_Account = {
-    createdAppId: FieldOutputTypes['public']['Account']['createdAppId'];
-    createdAt: FieldOutputTypes['public']['Account']['createdAt'];
-    createdBy: FieldOutputTypes['public']['Account']['createdBy'];
-    passwordHash: FieldOutputTypes['public']['Account']['passwordHash'];
-    personId: FieldOutputTypes['public']['Account']['personId'];
-    registrationMethod: FieldOutputTypes['public']['Account']['registrationMethod'];
-    status: FieldOutputTypes['public']['Account']['status'];
-    updatedAppId: FieldOutputTypes['public']['Account']['updatedAppId'];
-    updatedAt: FieldOutputTypes['public']['Account']['updatedAt'];
-    updatedBy: FieldOutputTypes['public']['Account']['updatedBy'];
-    username: FieldOutputTypes['public']['Account']['username'];
-    administrator: public_Administrator | null;
-    createdAccounts: public_Account[];
-    createdApp: public_Application | null;
-    createdPersons: public_Person[];
-    creator: public_Account | null;
-    loginIdentities: public_LoginIdentity[];
-    person: public_Person;
-    updatedAccounts: public_Account[];
-    updatedApp: public_Application | null;
-    updatedPersons: public_Person[];
-    updater: public_Account | null;
-    readonly [RelationKeys]?:
-      | 'administrator'
-      | 'createdAccounts'
-      | 'createdApp'
-      | 'createdPersons'
-      | 'creator'
-      | 'loginIdentities'
-      | 'person'
-      | 'updatedAccounts'
-      | 'updatedApp'
-      | 'updatedPersons'
-      | 'updater';
-  };
   export type public_Administrator = {
     accountId: FieldOutputTypes['public']['Administrator']['accountId'];
     capabilities: FieldOutputTypes['public']['Administrator']['capabilities'];
@@ -346,7 +310,7 @@ export namespace Models {
     enabled: FieldOutputTypes['public']['Administrator']['enabled'];
     kind: FieldOutputTypes['public']['Administrator']['kind'];
     updatedAt: FieldOutputTypes['public']['Administrator']['updatedAt'];
-    account: public_Account;
+    account: public_Person;
     organizations: public_AdministratorOrg[];
     readonly [RelationKeys]?: 'account' | 'organizations';
   };
@@ -371,25 +335,21 @@ export namespace Models {
     apiGrants: public_ApplicationApiGrant[];
     authProviders: public_ApplicationAuthProvider[];
     autoGrants: public_ApplicationAutoGrant[];
-    createdAccounts: public_Account[];
     createdPersons: public_Person[];
     fieldGrants: public_ApplicationFieldGrant[];
     oidcClient: public_OidcClientConfig | null;
     organizationGrants: public_ApplicationOrgGrant[];
     personGrants: public_ApplicationPersonGrant[];
-    updatedAccounts: public_Account[];
     updatedPersons: public_Person[];
     readonly [RelationKeys]?:
       | 'apiGrants'
       | 'authProviders'
       | 'autoGrants'
-      | 'createdAccounts'
       | 'createdPersons'
       | 'fieldGrants'
       | 'oidcClient'
       | 'organizationGrants'
       | 'personGrants'
-      | 'updatedAccounts'
       | 'updatedPersons';
   };
   export type public_ApplicationApiGrant = {
@@ -488,7 +448,7 @@ export namespace Models {
     provider: FieldOutputTypes['public']['LoginIdentity']['provider'];
     subject: FieldOutputTypes['public']['LoginIdentity']['subject'];
     updatedAt: FieldOutputTypes['public']['LoginIdentity']['updatedAt'];
-    account: public_Account;
+    account: public_Person;
     readonly [RelationKeys]?: 'account';
   };
   export type public_OidcClientConfig = {
@@ -539,34 +499,43 @@ export namespace Models {
     idCard: FieldOutputTypes['public']['Person']['idCard'];
     mobile: FieldOutputTypes['public']['Person']['mobile'];
     name: FieldOutputTypes['public']['Person']['name'];
+    passwordHash: FieldOutputTypes['public']['Person']['passwordHash'];
+    registrationMethod: FieldOutputTypes['public']['Person']['registrationMethod'];
     status: FieldOutputTypes['public']['Person']['status'];
     updatedAppId: FieldOutputTypes['public']['Person']['updatedAppId'];
     updatedAt: FieldOutputTypes['public']['Person']['updatedAt'];
     updatedBy: FieldOutputTypes['public']['Person']['updatedBy'];
-    account: public_Account | null;
+    username: FieldOutputTypes['public']['Person']['username'];
+    administrator: public_Administrator | null;
     autoGrants: public_ApplicationAutoGrant[];
     createdApp: public_Application | null;
-    creator: public_Account | null;
+    createdPersons: public_Person[];
+    creator: public_Person | null;
     grants: public_ApplicationPersonGrant[];
     identities: public_PersonIdentity[];
     incoming: public_PersonRelation[];
+    loginIdentities: public_LoginIdentity[];
     organizations: public_PersonOrganization[];
     outgoing: public_PersonRelation[];
     uniqueValues: public_PersonUniqueValue[];
     updatedApp: public_Application | null;
-    updater: public_Account | null;
+    updatedPersons: public_Person[];
+    updater: public_Person | null;
     readonly [RelationKeys]?:
-      | 'account'
+      | 'administrator'
       | 'autoGrants'
       | 'createdApp'
+      | 'createdPersons'
       | 'creator'
       | 'grants'
       | 'identities'
       | 'incoming'
+      | 'loginIdentities'
       | 'organizations'
       | 'outgoing'
       | 'uniqueValues'
       | 'updatedApp'
+      | 'updatedPersons'
       | 'updater';
   };
   export type public_PersonField = {
@@ -643,7 +612,6 @@ export namespace Models {
 
 export declare const models: {
   public: {
-    Account: Models.public_Account;
     Administrator: Models.public_Administrator;
     AdministratorOrg: Models.public_AdministratorOrg;
     Application: Models.public_Application;
@@ -689,168 +657,6 @@ type ContractBase = Omit<
         readonly kind: 'postgres-schema';
         readonly entries: {
           readonly table: {
-            readonly account: {
-              columns: {
-                readonly created_app_id: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-                readonly created_at: {
-                  readonly dataType: 'pg/timestamptz';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly nullable: false;
-                  readonly typeParams: { readonly precision: 3 };
-                  readonly many: false;
-                };
-                readonly created_by: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-                readonly password_hash: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-                readonly person_id: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly registration_method: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-                readonly status: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly updated_app_id: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-                readonly updated_at: {
-                  readonly dataType: 'pg/timestamptz';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly nullable: false;
-                  readonly typeParams: { readonly precision: 3 };
-                  readonly many: false;
-                };
-                readonly updated_by: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-                readonly username: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
-              };
-              primaryKey: { readonly columns: readonly ['person_id'] };
-              uniques: readonly [{ readonly columns: readonly ['username'] }];
-              indexes: readonly [
-                {
-                  readonly name: 'account_created_app_id_idx_03a27e0d';
-                  readonly prefix: 'account_created_app_id_idx';
-                  readonly columns: readonly ['created_app_id'];
-                  readonly unique: false;
-                },
-                {
-                  readonly name: 'account_created_by_idx_e13bb8bf';
-                  readonly prefix: 'account_created_by_idx';
-                  readonly columns: readonly ['created_by'];
-                  readonly unique: false;
-                },
-                {
-                  readonly name: 'account_updated_app_id_idx_0c2df4da';
-                  readonly prefix: 'account_updated_app_id_idx';
-                  readonly columns: readonly ['updated_app_id'];
-                  readonly unique: false;
-                },
-                {
-                  readonly name: 'account_updated_by_idx_65a72f86';
-                  readonly prefix: 'account_updated_by_idx';
-                  readonly columns: readonly ['updated_by'];
-                  readonly unique: false;
-                },
-              ];
-              foreignKeys: readonly [
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'person';
-                    readonly columns: readonly ['id'];
-                  };
-                },
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['created_app_id'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'application';
-                    readonly columns: readonly ['id'];
-                  };
-                },
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['updated_app_id'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'application';
-                    readonly columns: readonly ['id'];
-                  };
-                },
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['created_by'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
-                  };
-                },
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['updated_by'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
-                  };
-                },
-              ];
-            };
             readonly administrator: {
               columns: {
                 readonly account_id: {
@@ -904,8 +710,8 @@ type ContractBase = Omit<
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
+                    readonly tableName: 'person';
+                    readonly columns: readonly ['id'];
                   };
                 },
               ];
@@ -1739,8 +1545,8 @@ type ContractBase = Omit<
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
+                    readonly tableName: 'person';
+                    readonly columns: readonly ['id'];
                   };
                 },
               ];
@@ -2039,6 +1845,18 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
+                readonly password_hash: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly registration_method: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly status: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -2064,9 +1882,15 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
+                readonly username: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
               };
               primaryKey: { readonly columns: readonly ['id'] };
-              uniques: readonly [];
+              uniques: readonly [{ readonly columns: readonly ['username'] }];
               indexes: readonly [
                 {
                   readonly name: 'person_created_app_id_idx_03a27e0d';
@@ -2126,8 +1950,8 @@ type ContractBase = Omit<
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
+                    readonly tableName: 'person';
+                    readonly columns: readonly ['id'];
                   };
                 },
                 {
@@ -2138,8 +1962,8 @@ type ContractBase = Omit<
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'account';
-                    readonly columns: readonly ['person_id'];
+                    readonly tableName: 'person';
+                    readonly columns: readonly ['id'];
                   };
                 },
               ];
@@ -2653,7 +2477,6 @@ type ContractBase = Omit<
   readonly target: 'postgres';
   readonly targetFamily: 'sql';
   readonly roots: {
-    readonly account: { readonly namespace: 'public' & NamespaceId; readonly model: 'Account' };
     readonly administrator: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'Administrator';
@@ -2749,208 +2572,6 @@ type ContractBase = Omit<
     readonly namespaces: {
       readonly public: {
         readonly models: {
-          readonly Account: {
-            readonly fields: {
-              readonly createdAppId: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-              readonly createdAt: {
-                readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'scalar';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly typeParams: { readonly precision: 3 };
-                };
-              };
-              readonly createdBy: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-              readonly passwordHash: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-              readonly personId: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-              readonly registrationMethod: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-              readonly status: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-              readonly updatedAppId: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-              readonly updatedAt: {
-                readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'scalar';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly typeParams: { readonly precision: 3 };
-                };
-              };
-              readonly updatedBy: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-              readonly username: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-            };
-            readonly relations: {
-              readonly administrator: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Administrator';
-                };
-                readonly cardinality: '1:1';
-                readonly nullable: true;
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['accountId'];
-                };
-              };
-              readonly createdAccounts: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['createdBy'];
-                };
-              };
-              readonly createdApp: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Application';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: true;
-                readonly on: {
-                  readonly localFields: readonly ['createdAppId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-              readonly createdPersons: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Person';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['createdBy'];
-                };
-              };
-              readonly creator: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: true;
-                readonly on: {
-                  readonly localFields: readonly ['createdBy'];
-                  readonly targetFields: readonly ['personId'];
-                };
-              };
-              readonly loginIdentities: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'LoginIdentity';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['accountId'];
-                };
-              };
-              readonly person: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Person';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: false;
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-              readonly updatedAccounts: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['updatedBy'];
-                };
-              };
-              readonly updatedApp: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Application';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: true;
-                readonly on: {
-                  readonly localFields: readonly ['updatedAppId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-              readonly updatedPersons: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Person';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['updatedBy'];
-                };
-              };
-              readonly updater: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: true;
-                readonly on: {
-                  readonly localFields: readonly ['updatedBy'];
-                  readonly targetFields: readonly ['personId'];
-                };
-              };
-            };
-            readonly storage: {
-              readonly table: 'account';
-              readonly namespaceId: 'public';
-              readonly fields: {
-                readonly createdAppId: { readonly column: 'created_app_id' };
-                readonly createdAt: { readonly column: 'created_at' };
-                readonly createdBy: { readonly column: 'created_by' };
-                readonly passwordHash: { readonly column: 'password_hash' };
-                readonly personId: { readonly column: 'person_id' };
-                readonly registrationMethod: { readonly column: 'registration_method' };
-                readonly status: { readonly column: 'status' };
-                readonly updatedAppId: { readonly column: 'updated_app_id' };
-                readonly updatedAt: { readonly column: 'updated_at' };
-                readonly updatedBy: { readonly column: 'updated_by' };
-                readonly username: { readonly column: 'username' };
-              };
-            };
-          };
           readonly Administrator: {
             readonly fields: {
               readonly accountId: {
@@ -2990,13 +2611,13 @@ type ContractBase = Omit<
               readonly account: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
+                  readonly model: 'Person';
                 };
                 readonly cardinality: 'N:1';
                 readonly nullable: false;
                 readonly on: {
                   readonly localFields: readonly ['accountId'];
-                  readonly targetFields: readonly ['personId'];
+                  readonly targetFields: readonly ['id'];
                 };
               };
               readonly organizations: {
@@ -3160,17 +2781,6 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['appId'];
                 };
               };
-              readonly createdAccounts: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['id'];
-                  readonly targetFields: readonly ['createdAppId'];
-                };
-              };
               readonly createdPersons: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -3225,17 +2835,6 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['appId'];
-                };
-              };
-              readonly updatedAccounts: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['id'];
-                  readonly targetFields: readonly ['updatedAppId'];
                 };
               };
               readonly updatedPersons: {
@@ -3862,13 +3461,13 @@ type ContractBase = Omit<
               readonly account: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
+                  readonly model: 'Person';
                 };
                 readonly cardinality: 'N:1';
                 readonly nullable: false;
                 readonly on: {
                   readonly localFields: readonly ['accountId'];
-                  readonly targetFields: readonly ['personId'];
+                  readonly targetFields: readonly ['id'];
                 };
               };
             };
@@ -4164,6 +3763,14 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly passwordHash: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly registrationMethod: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly status: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -4184,18 +3791,22 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
               };
+              readonly username: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
             };
             readonly relations: {
-              readonly account: {
+              readonly administrator: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
+                  readonly model: 'Administrator';
                 };
                 readonly cardinality: '1:1';
                 readonly nullable: true;
                 readonly on: {
                   readonly localFields: readonly ['id'];
-                  readonly targetFields: readonly ['personId'];
+                  readonly targetFields: readonly ['accountId'];
                 };
               };
               readonly autoGrants: {
@@ -4221,16 +3832,27 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly createdPersons: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Person';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['createdBy'];
+                };
+              };
               readonly creator: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
+                  readonly model: 'Person';
                 };
                 readonly cardinality: 'N:1';
                 readonly nullable: true;
                 readonly on: {
                   readonly localFields: readonly ['createdBy'];
-                  readonly targetFields: readonly ['personId'];
+                  readonly targetFields: readonly ['id'];
                 };
               };
               readonly grants: {
@@ -4264,6 +3886,17 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['toPersonId'];
+                };
+              };
+              readonly loginIdentities: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'LoginIdentity';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['accountId'];
                 };
               };
               readonly organizations: {
@@ -4311,16 +3944,27 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly updatedPersons: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Person';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['updatedBy'];
+                };
+              };
               readonly updater: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Account';
+                  readonly model: 'Person';
                 };
                 readonly cardinality: 'N:1';
                 readonly nullable: true;
                 readonly on: {
                   readonly localFields: readonly ['updatedBy'];
-                  readonly targetFields: readonly ['personId'];
+                  readonly targetFields: readonly ['id'];
                 };
               };
             };
@@ -4336,10 +3980,13 @@ type ContractBase = Omit<
                 readonly idCard: { readonly column: 'id_card' };
                 readonly mobile: { readonly column: 'mobile' };
                 readonly name: { readonly column: 'name' };
+                readonly passwordHash: { readonly column: 'password_hash' };
+                readonly registrationMethod: { readonly column: 'registration_method' };
                 readonly status: { readonly column: 'status' };
                 readonly updatedAppId: { readonly column: 'updated_app_id' };
                 readonly updatedAt: { readonly column: 'updated_at' };
                 readonly updatedBy: { readonly column: 'updated_by' };
+                readonly username: { readonly column: 'username' };
               };
             };
           };

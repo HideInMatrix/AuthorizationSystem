@@ -7,6 +7,7 @@ import { serializeId } from '../common/id.js'
 import { BASE_FIELDS, BASE_FIELD_NAMES, isBase, normalize, validateRule, UniqueKeys, PersonError, type FieldRule, type FieldValue, type FieldOption, type FieldType } from './person-fields.js'
 
 import {rotateUniqueIndex} from './unique-rotation.js'
+import {lockAccess} from '../access/lock.js'
 import { PersonVault,encryptProfiles } from './person-vault.js'
 
 type Values = Record<string,FieldValue>
@@ -166,20 +167,22 @@ export class PersonService implements OnModuleInit {
   }
   /** Registration can create a new person in its caller's transaction, never
    * claim a person solely from a match on contact details. */
-  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown){
+  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null}){
     const rules=await this.prepare(tx),values=this.inputValues(input,rules),entries=this.entries(values,rules)
     const emailRule=rules.find(r=>r.code==='email')
     if(!emailRule?.enabled||emailRule.type!=='text'||!emailRule.uniqueEnabled||typeof values.email!=='string')throw new PersonError('FIELD_VALIDATION_FAILED','email')
     if(!source.appId||!(await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId,fieldId:emailRule.id}).first())?.canWrite)throw new PersonError('FIELD_NOT_AVAILABLE','email')
     if((await this.matches(tx,entries)).size)throw new PersonError('REGISTRATION_EXISTING_PERSON')
     this.required(values,rules)
-    await tx.orm.public.Person.create({id,status:'active',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
+    if(await tx.orm.public.Person.where({username:values.email}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
+    await tx.orm.public.Person.create({id,status:'active',username:values.email,...credentials,...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
     for(const {fieldId,valueKey} of entries)await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
     return values.email
   }
   async createOrMatch(source:OperationSource,input:unknown) {
     const id=await this.ids.next()
     return this.audit.mutate(source,{action:'person.create_or_match',resourceType:'person'},async tx=>{
+      await lockAccess(tx)
       const rules=await this.prepare(tx)
       const values=this.inputValues(input,rules)
       const entries=this.entries(values,rules)
@@ -187,7 +190,9 @@ export class PersonService implements OnModuleInit {
       if(matches.size>1) throw new PersonError('PERSON_MATCH_CONFLICT')
       if(matches.size===1) return {personId:serializeId([...matches][0]),result:'matched' as const}
       this.required(values,rules)
-      await tx.orm.public.Person.create({id,status:'active',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
+      const username=typeof values.email==='string'?values.email:null
+      if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
+      await tx.orm.public.Person.create({id,status:'active',username,passwordHash:null,registrationMethod:source.appId?'application':source.accountId?'administrator':'system',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
       for(const {fieldId,valueKey} of entries) await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
       return {personId:serializeId(id),result:'created' as const}
     },result=>BigInt(result.personId))
@@ -195,6 +200,7 @@ export class PersonService implements OnModuleInit {
   async update(source:OperationSource,id:bigint,input:unknown) {
     serializeId(id)
     return this.audit.mutate(source,{action:'person.update',resourceType:'person',resourceId:id},async tx=>{
+      await lockAccess(tx)
       const rules=await this.prepare(tx)
       const row=await tx.orm.public.Person.where({id}).forNoKeyUpdate().first()
       if(!row) throw new PersonError('NOT_FOUND')
@@ -207,7 +213,10 @@ export class PersonService implements OnModuleInit {
       if([...matches].some(other=>other!==id)) throw new PersonError('PERSON_UNIQUE_CONFLICT')
       await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE person_id = ${id}`.affectedCount().build())
       for(const {fieldId,valueKey} of entries) await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
-      await tx.orm.public.Person.where({id}).update({...this.vault.seal(id,split(values)),...source.updatedFields(new Date())})
+      const username=!row.passwordHash&&!await tx.orm.public.LoginIdentity.where({accountId:id}).first()&&(!row.username||row.username===readValues(row,this.vault).email)?(typeof values.email==='string'?values.email:null):row.username
+      const conflict=username?await tx.orm.public.Person.where({username}).first():null
+      if(conflict&&conflict.id!==id)throw new PersonError('PERSON_UNIQUE_CONFLICT')
+      await tx.orm.public.Person.where({id}).update({username,...this.vault.seal(id,split(values)),...source.updatedFields(new Date())})
       const updated=await tx.orm.public.Person.where({id}).first()
       if(!updated) throw new PersonError('NOT_FOUND')
       return dto(updated,this.vault)
@@ -226,13 +235,37 @@ export class PersonService implements OnModuleInit {
     if(!row) throw new PersonError('NOT_FOUND')
     return dto(row,this.vault)
   }
+  /** Delete the unified person and all dependent access data atomically. */
+  async remove(source:OperationSource,id:bigint,confirmId:unknown,revoke:(tx:Transaction)=>Promise<unknown>){
+    serializeId(id)
+    if(confirmId!==String(id))throw new PersonError('PERSON_DELETE_CONFIRMATION')
+    return this.audit.mutate(source,{action:'person.delete',resourceType:'person',resourceId:id},async tx=>{
+      await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,1)`.returnsRow({locked:'pg/int4@1'}).build())
+      await lockAccess(tx);await lockRules(tx)
+      const row=await tx.orm.public.Person.where({id}).first()
+      if(!row)throw new PersonError('NOT_FOUND')
+      const admin=await tx.orm.public.Administrator.where({accountId:id}).first()
+      if(source.accountId===id||admin?.kind==='super')throw new PersonError('SUPER_ADMIN_PROTECTED')
+      await revoke(tx)
+      await tx.execute(tx.raw.sql`DELETE FROM public.administrator_org WHERE account_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.administrator WHERE account_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.login_identity WHERE account_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE person_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.application_person_grant WHERE person_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.person_identity WHERE person_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.person_organization WHERE person_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.person_relation WHERE from_person_id=${id} OR to_person_id=${id}`.affectedCount().build())
+      await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE person_id=${id}`.affectedCount().build())
+      await tx.orm.public.Person.where({id}).delete()
+    })
+  }
   async setStatus(source:OperationSource,id:bigint,status:'active'|'disabled') {
     serializeId(id)
     if(!['active','disabled'].includes(status)) throw new PersonError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'person.status',resourceType:'person',resourceId:id},async tx=>{
-      await this.prepare(tx)
+      await lockAccess(tx);await this.prepare(tx)
       if(!await tx.orm.public.Person.where({id}).first()) throw new PersonError('NOT_FOUND')
-      if(status==='disabled'){const account=await tx.orm.public.Account.where({personId:id}).first();if(account){const admin=await tx.orm.public.Administrator.where({accountId:account.personId}).first();if(admin?.kind==='super'&&admin.enabled)throw new PersonError('SUPER_ADMIN_PROTECTED')}}
+      if(status==='disabled'){const admin=await tx.orm.public.Administrator.where({accountId:id}).first();if(admin?.kind==='super'&&admin.enabled)throw new PersonError('SUPER_ADMIN_PROTECTED')}
       await tx.orm.public.Person.where({id}).update({status,...source.updatedFields(new Date())})
     })
   }

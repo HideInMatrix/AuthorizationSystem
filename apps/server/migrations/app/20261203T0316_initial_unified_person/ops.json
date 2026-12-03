@@ -17,55 +17,6 @@
     "postcheck": []
   },
   {
-    "id": "table.account",
-    "label": "Create table \"account\"",
-    "summary": "Creates table \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "table",
-        "name": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure table \"account\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"account\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "table \"account\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create table \"account\"",
-        "sql": "CREATE TABLE \"public\".\"account\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"id\" int8 NOT NULL,\n  \"password_hash\" text,\n  \"person_id\" int8 NOT NULL,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  \"username\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"account_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify table \"account\" exists",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
-        "params": [
-          "\"public\".\"account\"",
-          "r",
-          "p"
-        ],
-        "expectation": {
-          "expects": "present",
-          "object": "table \"account\""
-        }
-      }
-    ]
-  },
-  {
     "id": "table.administrator",
     "label": "Create table \"administrator\"",
     "summary": "Creates table \"administrator\"",
@@ -192,7 +143,7 @@
     "execute": [
       {
         "description": "create table \"application\"",
-        "sql": "CREATE TABLE \"public\".\"application\" (\n  \"access_policy\" text NOT NULL,\n  \"auth_config\" jsonb NOT NULL,\n  \"code\" text NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"name\" text NOT NULL,\n  \"registration_policy\" text NOT NULL,\n  \"status\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"application_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
+        "sql": "CREATE TABLE \"public\".\"application\" (\n  \"access_policy\" text NOT NULL,\n  \"auth_config\" jsonb NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"name\" text NOT NULL,\n  \"registration_policy\" text NOT NULL,\n  \"status\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"url\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"application_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
         "params": []
       }
     ],
@@ -257,6 +208,104 @@
         "expectation": {
           "expects": "present",
           "object": "table \"application_api_grant\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.application_auth_provider",
+    "label": "Create table \"application_auth_provider\"",
+    "summary": "Creates table \"application_auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "application_auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"application_auth_provider\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auth_provider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"application_auth_provider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"application_auth_provider\"",
+        "sql": "CREATE TABLE \"public\".\"application_auth_provider\" (\n  \"app_id\" int8 NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"provider_id\" int8 NOT NULL,\n  PRIMARY KEY (\"app_id\", \"provider_id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"application_auth_provider\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auth_provider\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"application_auth_provider\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.application_auto_grant",
+    "label": "Create table \"application_auto_grant\"",
+    "summary": "Creates table \"application_auto_grant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "application_auto_grant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"application_auto_grant\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"application_auto_grant\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"application_auto_grant\"",
+        "sql": "CREATE TABLE \"public\".\"application_auto_grant\" (\n  \"app_id\" int8 NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"person_id\" int8 NOT NULL,\n  \"source\" text NOT NULL,\n  PRIMARY KEY (\"app_id\", \"person_id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"application_auto_grant\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"application_auto_grant\""
         }
       }
     ]
@@ -458,6 +507,55 @@
     ]
   },
   {
+    "id": "table.auth_provider",
+    "label": "Create table \"auth_provider\"",
+    "summary": "Creates table \"auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"auth_provider\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"auth_provider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"auth_provider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"auth_provider\"",
+        "sql": "CREATE TABLE \"public\".\"auth_provider\" (\n  \"agent_id\" text,\n  \"app_id\" text NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"enabled\" bool NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"kind\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"secret_cipher\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"auth_provider_kind_3df20b9f\" CHECK (kind IN ('wechat_web', 'wechat_mini', 'wecom_web'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"auth_provider\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"auth_provider\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"auth_provider\""
+        }
+      }
+    ]
+  },
+  {
     "id": "table.identity_type",
     "label": "Create table \"identity_type\"",
     "summary": "Creates table \"identity_type\"",
@@ -556,6 +654,104 @@
     ]
   },
   {
+    "id": "table.oidc_client_config",
+    "label": "Create table \"oidc_client_config\"",
+    "summary": "Creates table \"oidc_client_config\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "oidc_client_config"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"oidc_client_config\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_client_config\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"oidc_client_config\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"oidc_client_config\"",
+        "sql": "CREATE TABLE \"public\".\"oidc_client_config\" (\n  \"app_id\" int8 NOT NULL,\n  \"mode\" text NOT NULL,\n  \"providers_cipher\" text,\n  \"redirect_uris\" jsonb NOT NULL,\n  \"secret_cipher\" text,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"app_id\"),\n  CONSTRAINT \"oidc_client_mode_513a6a24\" CHECK (mode IN ('public', 'confidential'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"oidc_client_config\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_client_config\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"oidc_client_config\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.oidc_record",
+    "label": "Create table \"oidc_record\"",
+    "summary": "Creates table \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"oidc_record\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"oidc_record\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"oidc_record\"",
+        "sql": "CREATE TABLE \"public\".\"oidc_record\" (\n  \"account_id\" text,\n  \"cipher\" text NOT NULL,\n  \"client_id\" text,\n  \"consumed\" bool NOT NULL,\n  \"expires_at\" timestamptz(3) NOT NULL,\n  \"grant_id\" text,\n  \"key_hash\" text NOT NULL,\n  \"model\" text NOT NULL,\n  \"session_uid\" text,\n  \"uid\" text,\n  \"user_code\" text,\n  PRIMARY KEY (\"model\", \"key_hash\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"oidc_record\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"oidc_record\""
+        }
+      }
+    ]
+  },
+  {
     "id": "table.organization",
     "label": "Create table \"organization\"",
     "summary": "Creates table \"organization\"",
@@ -633,7 +829,7 @@
     "execute": [
       {
         "description": "create table \"person\"",
-        "sql": "CREATE TABLE \"public\".\"person\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"extra_fields\" jsonb NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"id_card\" text,\n  \"mobile\" text,\n  \"name\" text,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"person_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
+        "sql": "CREATE TABLE \"public\".\"person\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"extra_fields\" jsonb NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"id_card\" text,\n  \"mobile\" text,\n  \"name\" text,\n  \"password_hash\" text,\n  \"registration_method\" text,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  \"username\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"person_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
         "params": []
       }
     ],
@@ -948,146 +1144,51 @@
     ]
   },
   {
-    "id": "unique.account.account_person_id_key",
-    "label": "Add unique constraint on \"account\" (person_id)",
+    "id": "table.snowflake_state",
+    "label": "Create table \"snowflake_state\"",
+    "summary": "Creates table \"snowflake_state\"",
     "operationClass": "additive",
     "target": {
       "id": "postgres",
       "details": {
         "schema": "public",
-        "objectType": "unique",
-        "name": "account_person_id_key",
-        "table": "account"
+        "objectType": "table",
+        "name": "snowflake_state"
       }
     },
     "precheck": [
       {
-        "description": "ensure constraint \"account_person_id_key\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "description": "ensure table \"snowflake_state\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
         "params": [
-          "account_person_id_key",
-          "public",
-          "\"public\".\"account\""
+          "\"public\".\"snowflake_state\""
         ],
         "expectation": {
           "expects": "absent",
-          "object": "constraint \"account_person_id_key\" on \"account\""
+          "object": "table \"snowflake_state\""
         }
       }
     ],
     "execute": [
       {
-        "description": "add unique constraint \"account_person_id_key\"",
-        "sql": "ALTER TABLE \"public\".\"account\" ADD CONSTRAINT \"account_person_id_key\" UNIQUE (\"person_id\")"
+        "description": "create table \"snowflake_state\"",
+        "sql": "CREATE TABLE \"public\".\"snowflake_state\" (\n  \"last_value\" int8 NOT NULL,\n  \"worker\" int4 NOT NULL,\n  PRIMARY KEY (\"worker\"),\n  CONSTRAINT \"snowflake_value_range_29a042a5\" CHECK (last_value >= -1 AND last_value <= 9007199254740991),\n  CONSTRAINT \"snowflake_worker_range_092ae0cf\" CHECK (worker >= 0 AND worker <= 1023)\n)",
+        "params": []
       }
     ],
     "postcheck": [
       {
-        "description": "verify unique constraint \"account_person_id_key\" exists on (person_id)",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "description": "verify table \"snowflake_state\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
         "params": [
-          "account_person_id_key",
-          "public",
-          "\"public\".\"account\"",
-          "u",
-          "[\"person_id\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "unique.account.account_username_key",
-    "label": "Add unique constraint on \"account\" (username)",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "unique",
-        "name": "account_username_key",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure constraint \"account_username_key\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "account_username_key",
-          "public",
-          "\"public\".\"account\""
+          "\"public\".\"snowflake_state\"",
+          "r",
+          "p"
         ],
         "expectation": {
-          "expects": "absent",
-          "object": "constraint \"account_username_key\" on \"account\""
+          "expects": "present",
+          "object": "table \"snowflake_state\""
         }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add unique constraint \"account_username_key\"",
-        "sql": "ALTER TABLE \"public\".\"account\" ADD CONSTRAINT \"account_username_key\" UNIQUE (\"username\")"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify unique constraint \"account_username_key\" exists on (username)",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
-        "params": [
-          "account_username_key",
-          "public",
-          "\"public\".\"account\"",
-          "u",
-          "[\"username\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "unique.application.application_code_key",
-    "label": "Add unique constraint on \"application\" (code)",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "unique",
-        "name": "application_code_key",
-        "table": "application"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure constraint \"application_code_key\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "application_code_key",
-          "public",
-          "\"public\".\"application\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "constraint \"application_code_key\" on \"application\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add unique constraint \"application_code_key\"",
-        "sql": "ALTER TABLE \"public\".\"application\" ADD CONSTRAINT \"application_code_key\" UNIQUE (\"code\")"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify unique constraint \"application_code_key\" exists on (code)",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
-        "params": [
-          "application_code_key",
-          "public",
-          "\"public\".\"application\"",
-          "u",
-          "[\"code\"]"
-        ]
       }
     ]
   },
@@ -1183,6 +1284,54 @@
           "\"public\".\"login_identity\"",
           "u",
           "[\"provider\",\"namespace\",\"subject\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.person.person_username_key",
+    "label": "Add unique constraint on \"person\" (username)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "person_username_key",
+        "table": "person"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"person_username_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_username_key",
+          "public",
+          "\"public\".\"person\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"person_username_key\" on \"person\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"person_username_key\"",
+        "sql": "ALTER TABLE \"public\".\"person\" ADD CONSTRAINT \"person_username_key\" UNIQUE (\"username\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"person_username_key\" exists on (username)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "person_username_key",
+          "public",
+          "\"public\".\"person\"",
+          "u",
+          "[\"username\"]"
         ]
       }
     ]
@@ -1380,198 +1529,6 @@
     ]
   },
   {
-    "id": "index.account.account_created_app_id_idx_03a27e0d",
-    "label": "Create index \"account_created_app_id_idx_03a27e0d\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "account_created_app_id_idx_03a27e0d",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"account_created_app_id_idx_03a27e0d\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"account_created_app_id_idx_03a27e0d\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"account_created_app_id_idx_03a27e0d\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"account_created_app_id_idx_03a27e0d\"",
-        "sql": "CREATE INDEX \"account_created_app_id_idx_03a27e0d\" ON \"public\".\"account\" (\"created_app_id\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"account_created_app_id_idx_03a27e0d\" exists on \"account\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"account_created_app_id_idx_03a27e0d\"",
-          "i",
-          "I",
-          "\"public\".\"account\"",
-          "btree",
-          "[\"created_app_id\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "index.account.account_created_by_idx_e13bb8bf",
-    "label": "Create index \"account_created_by_idx_e13bb8bf\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "account_created_by_idx_e13bb8bf",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"account_created_by_idx_e13bb8bf\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"account_created_by_idx_e13bb8bf\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"account_created_by_idx_e13bb8bf\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"account_created_by_idx_e13bb8bf\"",
-        "sql": "CREATE INDEX \"account_created_by_idx_e13bb8bf\" ON \"public\".\"account\" (\"created_by\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"account_created_by_idx_e13bb8bf\" exists on \"account\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"account_created_by_idx_e13bb8bf\"",
-          "i",
-          "I",
-          "\"public\".\"account\"",
-          "btree",
-          "[\"created_by\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "index.account.account_updated_app_id_idx_0c2df4da",
-    "label": "Create index \"account_updated_app_id_idx_0c2df4da\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "account_updated_app_id_idx_0c2df4da",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"account_updated_app_id_idx_0c2df4da\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"account_updated_app_id_idx_0c2df4da\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"account_updated_app_id_idx_0c2df4da\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"account_updated_app_id_idx_0c2df4da\"",
-        "sql": "CREATE INDEX \"account_updated_app_id_idx_0c2df4da\" ON \"public\".\"account\" (\"updated_app_id\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"account_updated_app_id_idx_0c2df4da\" exists on \"account\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"account_updated_app_id_idx_0c2df4da\"",
-          "i",
-          "I",
-          "\"public\".\"account\"",
-          "btree",
-          "[\"updated_app_id\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "index.account.account_updated_by_idx_65a72f86",
-    "label": "Create index \"account_updated_by_idx_65a72f86\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "account_updated_by_idx_65a72f86",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"account_updated_by_idx_65a72f86\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"account_updated_by_idx_65a72f86\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"account_updated_by_idx_65a72f86\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"account_updated_by_idx_65a72f86\"",
-        "sql": "CREATE INDEX \"account_updated_by_idx_65a72f86\" ON \"public\".\"account\" (\"updated_by\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"account_updated_by_idx_65a72f86\" exists on \"account\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"account_updated_by_idx_65a72f86\"",
-          "i",
-          "I",
-          "\"public\".\"account\"",
-          "btree",
-          "[\"updated_by\"]"
-        ]
-      }
-    ]
-  },
-  {
     "id": "index.administrator_org.administrator_org_account_id_idx_3b48271c",
     "label": "Create index \"administrator_org_account_id_idx_3b48271c\" on \"administrator_org\"",
     "operationClass": "additive",
@@ -1759,6 +1716,246 @@
           "\"public\".\"application_api_grant\"",
           "btree",
           "[\"app_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.application_auth_provider.application_auth_provider_app_id_idx_1cf06460",
+    "label": "Create index \"application_auth_provider_app_id_idx_1cf06460\" on \"application_auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "application_auth_provider_app_id_idx_1cf06460",
+        "table": "application_auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"application_auth_provider_app_id_idx_1cf06460\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auth_provider_app_id_idx_1cf06460\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"application_auth_provider_app_id_idx_1cf06460\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"application_auth_provider_app_id_idx_1cf06460\"",
+        "sql": "CREATE INDEX \"application_auth_provider_app_id_idx_1cf06460\" ON \"public\".\"application_auth_provider\" (\"app_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"application_auth_provider_app_id_idx_1cf06460\" exists on \"application_auth_provider\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auth_provider_app_id_idx_1cf06460\"",
+          "i",
+          "I",
+          "\"public\".\"application_auth_provider\"",
+          "btree",
+          "[\"app_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.application_auth_provider.application_auth_provider_provider_id_idx_d89e110d",
+    "label": "Create index \"application_auth_provider_provider_id_idx_d89e110d\" on \"application_auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "application_auth_provider_provider_id_idx_d89e110d",
+        "table": "application_auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"application_auth_provider_provider_id_idx_d89e110d\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auth_provider_provider_id_idx_d89e110d\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"application_auth_provider_provider_id_idx_d89e110d\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"application_auth_provider_provider_id_idx_d89e110d\"",
+        "sql": "CREATE INDEX \"application_auth_provider_provider_id_idx_d89e110d\" ON \"public\".\"application_auth_provider\" (\"provider_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"application_auth_provider_provider_id_idx_d89e110d\" exists on \"application_auth_provider\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auth_provider_provider_id_idx_d89e110d\"",
+          "i",
+          "I",
+          "\"public\".\"application_auth_provider\"",
+          "btree",
+          "[\"provider_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.application_auto_grant.application_auto_grant_app_id_idx_1cf06460",
+    "label": "Create index \"application_auto_grant_app_id_idx_1cf06460\" on \"application_auto_grant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "application_auto_grant_app_id_idx_1cf06460",
+        "table": "application_auto_grant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"application_auto_grant_app_id_idx_1cf06460\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant_app_id_idx_1cf06460\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"application_auto_grant_app_id_idx_1cf06460\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"application_auto_grant_app_id_idx_1cf06460\"",
+        "sql": "CREATE INDEX \"application_auto_grant_app_id_idx_1cf06460\" ON \"public\".\"application_auto_grant\" (\"app_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"application_auto_grant_app_id_idx_1cf06460\" exists on \"application_auto_grant\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant_app_id_idx_1cf06460\"",
+          "i",
+          "I",
+          "\"public\".\"application_auto_grant\"",
+          "btree",
+          "[\"app_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.application_auto_grant.application_auto_grant_person_id_app_id_idx_182fd825",
+    "label": "Create index \"application_auto_grant_person_id_app_id_idx_182fd825\" on \"application_auto_grant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "application_auto_grant_person_id_app_id_idx_182fd825",
+        "table": "application_auto_grant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"application_auto_grant_person_id_app_id_idx_182fd825\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant_person_id_app_id_idx_182fd825\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"application_auto_grant_person_id_app_id_idx_182fd825\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"application_auto_grant_person_id_app_id_idx_182fd825\"",
+        "sql": "CREATE INDEX \"application_auto_grant_person_id_app_id_idx_182fd825\" ON \"public\".\"application_auto_grant\" (\"person_id\", \"app_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"application_auto_grant_person_id_app_id_idx_182fd825\" exists on \"application_auto_grant\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant_person_id_app_id_idx_182fd825\"",
+          "i",
+          "I",
+          "\"public\".\"application_auto_grant\"",
+          "btree",
+          "[\"person_id\",\"app_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.application_auto_grant.application_auto_grant_person_id_idx_a46b3a83",
+    "label": "Create index \"application_auto_grant_person_id_idx_a46b3a83\" on \"application_auto_grant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "application_auto_grant_person_id_idx_a46b3a83",
+        "table": "application_auto_grant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"application_auto_grant_person_id_idx_a46b3a83\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant_person_id_idx_a46b3a83\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"application_auto_grant_person_id_idx_a46b3a83\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"application_auto_grant_person_id_idx_a46b3a83\"",
+        "sql": "CREATE INDEX \"application_auto_grant_person_id_idx_a46b3a83\" ON \"public\".\"application_auto_grant\" (\"person_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"application_auto_grant_person_id_idx_a46b3a83\" exists on \"application_auto_grant\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"application_auto_grant_person_id_idx_a46b3a83\"",
+          "i",
+          "I",
+          "\"public\".\"application_auto_grant\"",
+          "btree",
+          "[\"person_id\"]"
         ]
       }
     ]
@@ -2383,6 +2580,342 @@
           "\"public\".\"login_identity\"",
           "btree",
           "[\"account_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_account_id_model_idx_e7cbbae0",
+    "label": "Create index \"oidc_record_account_id_model_idx_e7cbbae0\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_account_id_model_idx_e7cbbae0",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_account_id_model_idx_e7cbbae0\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_account_id_model_idx_e7cbbae0\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_account_id_model_idx_e7cbbae0\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_account_id_model_idx_e7cbbae0\"",
+        "sql": "CREATE INDEX \"oidc_record_account_id_model_idx_e7cbbae0\" ON \"public\".\"oidc_record\" (\"account_id\", \"model\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_account_id_model_idx_e7cbbae0\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_account_id_model_idx_e7cbbae0\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"account_id\",\"model\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_client_id_model_idx_cd6e6738",
+    "label": "Create index \"oidc_record_client_id_model_idx_cd6e6738\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_client_id_model_idx_cd6e6738",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_client_id_model_idx_cd6e6738\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_client_id_model_idx_cd6e6738\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_client_id_model_idx_cd6e6738\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_client_id_model_idx_cd6e6738\"",
+        "sql": "CREATE INDEX \"oidc_record_client_id_model_idx_cd6e6738\" ON \"public\".\"oidc_record\" (\"client_id\", \"model\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_client_id_model_idx_cd6e6738\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_client_id_model_idx_cd6e6738\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"client_id\",\"model\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_expires_at_idx_35365ada",
+    "label": "Create index \"oidc_record_expires_at_idx_35365ada\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_expires_at_idx_35365ada",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_expires_at_idx_35365ada\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_expires_at_idx_35365ada\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_expires_at_idx_35365ada\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_expires_at_idx_35365ada\"",
+        "sql": "CREATE INDEX \"oidc_record_expires_at_idx_35365ada\" ON \"public\".\"oidc_record\" (\"expires_at\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_expires_at_idx_35365ada\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_expires_at_idx_35365ada\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"expires_at\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_grant_id_idx_9ec986d5",
+    "label": "Create index \"oidc_record_grant_id_idx_9ec986d5\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_grant_id_idx_9ec986d5",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_grant_id_idx_9ec986d5\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_grant_id_idx_9ec986d5\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_grant_id_idx_9ec986d5\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_grant_id_idx_9ec986d5\"",
+        "sql": "CREATE INDEX \"oidc_record_grant_id_idx_9ec986d5\" ON \"public\".\"oidc_record\" (\"grant_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_grant_id_idx_9ec986d5\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_grant_id_idx_9ec986d5\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"grant_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_session_uid_idx_651902b3",
+    "label": "Create index \"oidc_record_session_uid_idx_651902b3\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_session_uid_idx_651902b3",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_session_uid_idx_651902b3\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_session_uid_idx_651902b3\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_session_uid_idx_651902b3\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_session_uid_idx_651902b3\"",
+        "sql": "CREATE INDEX \"oidc_record_session_uid_idx_651902b3\" ON \"public\".\"oidc_record\" (\"session_uid\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_session_uid_idx_651902b3\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_session_uid_idx_651902b3\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"session_uid\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_uid_idx_47f7925b",
+    "label": "Create index \"oidc_record_uid_idx_47f7925b\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_uid_idx_47f7925b",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_uid_idx_47f7925b\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_uid_idx_47f7925b\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_uid_idx_47f7925b\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_uid_idx_47f7925b\"",
+        "sql": "CREATE INDEX \"oidc_record_uid_idx_47f7925b\" ON \"public\".\"oidc_record\" (\"uid\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_uid_idx_47f7925b\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_uid_idx_47f7925b\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"uid\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.oidc_record.oidc_record_user_code_idx_8c7cd94c",
+    "label": "Create index \"oidc_record_user_code_idx_8c7cd94c\" on \"oidc_record\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "oidc_record_user_code_idx_8c7cd94c",
+        "table": "oidc_record"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"oidc_record_user_code_idx_8c7cd94c\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_user_code_idx_8c7cd94c\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"oidc_record_user_code_idx_8c7cd94c\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"oidc_record_user_code_idx_8c7cd94c\"",
+        "sql": "CREATE INDEX \"oidc_record_user_code_idx_8c7cd94c\" ON \"public\".\"oidc_record\" (\"user_code\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"oidc_record_user_code_idx_8c7cd94c\" exists on \"oidc_record\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"oidc_record_user_code_idx_8c7cd94c\"",
+          "i",
+          "I",
+          "\"public\".\"oidc_record\"",
+          "btree",
+          "[\"user_code\"]"
         ]
       }
     ]
@@ -3347,266 +3880,6 @@
     ]
   },
   {
-    "id": "foreignKey.account.account_person_id_fkey",
-    "label": "Add foreign key \"account_person_id_fkey\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "account_person_id_fkey",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"account_person_id_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "account_person_id_fkey",
-          "public",
-          "\"public\".\"account\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"account_person_id_fkey\" on \"account\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"account_person_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_person_id_fkey\"\nFOREIGN KEY (\"person_id\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"account_person_id_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "account_person_id_fkey",
-          "public",
-          "\"public\".\"account\"",
-          "f",
-          "[\"person_id\"]",
-          "\"public\".\"person\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "foreignKey.account.account_created_app_id_fkey",
-    "label": "Add foreign key \"account_created_app_id_fkey\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "account_created_app_id_fkey",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"account_created_app_id_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "account_created_app_id_fkey",
-          "public",
-          "\"public\".\"account\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"account_created_app_id_fkey\" on \"account\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"account_created_app_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_created_app_id_fkey\"\nFOREIGN KEY (\"created_app_id\")\nREFERENCES \"public\".\"application\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"account_created_app_id_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "account_created_app_id_fkey",
-          "public",
-          "\"public\".\"account\"",
-          "f",
-          "[\"created_app_id\"]",
-          "\"public\".\"application\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "foreignKey.account.account_updated_app_id_fkey",
-    "label": "Add foreign key \"account_updated_app_id_fkey\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "account_updated_app_id_fkey",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"account_updated_app_id_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "account_updated_app_id_fkey",
-          "public",
-          "\"public\".\"account\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"account_updated_app_id_fkey\" on \"account\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"account_updated_app_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_updated_app_id_fkey\"\nFOREIGN KEY (\"updated_app_id\")\nREFERENCES \"public\".\"application\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"account_updated_app_id_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "account_updated_app_id_fkey",
-          "public",
-          "\"public\".\"account\"",
-          "f",
-          "[\"updated_app_id\"]",
-          "\"public\".\"application\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "foreignKey.account.account_created_by_fkey",
-    "label": "Add foreign key \"account_created_by_fkey\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "account_created_by_fkey",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"account_created_by_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "account_created_by_fkey",
-          "public",
-          "\"public\".\"account\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"account_created_by_fkey\" on \"account\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"account_created_by_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_created_by_fkey\"\nFOREIGN KEY (\"created_by\")\nREFERENCES \"public\".\"account\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"account_created_by_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "account_created_by_fkey",
-          "public",
-          "\"public\".\"account\"",
-          "f",
-          "[\"created_by\"]",
-          "\"public\".\"account\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "foreignKey.account.account_updated_by_fkey",
-    "label": "Add foreign key \"account_updated_by_fkey\" on \"account\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "account_updated_by_fkey",
-        "table": "account"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"account_updated_by_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "account_updated_by_fkey",
-          "public",
-          "\"public\".\"account\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"account_updated_by_fkey\" on \"account\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"account_updated_by_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"account\"\nADD CONSTRAINT \"account_updated_by_fkey\"\nFOREIGN KEY (\"updated_by\")\nREFERENCES \"public\".\"account\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"account_updated_by_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "account_updated_by_fkey",
-          "public",
-          "\"public\".\"account\"",
-          "f",
-          "[\"updated_by\"]",
-          "\"public\".\"account\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
     "id": "foreignKey.administrator.administrator_account_id_fkey",
     "label": "Add foreign key \"administrator_account_id_fkey\" on \"administrator\"",
     "operationClass": "additive",
@@ -3637,7 +3910,7 @@
     "execute": [
       {
         "description": "add FK \"administrator_account_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"administrator\"\nADD CONSTRAINT \"administrator_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"account\" (\"id\")\nON DELETE RESTRICT"
+        "sql": "ALTER TABLE \"public\".\"administrator\"\nADD CONSTRAINT \"administrator_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE RESTRICT"
       }
     ],
     "postcheck": [
@@ -3650,7 +3923,7 @@
           "\"public\".\"administrator\"",
           "f",
           "[\"account_id\"]",
-          "\"public\".\"account\"",
+          "\"public\".\"person\"",
           "[\"id\"]",
           "r",
           "a"
@@ -3807,6 +4080,214 @@
           "f",
           "[\"app_id\"]",
           "\"public\".\"application\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.application_auth_provider.application_auth_provider_app_id_fkey",
+    "label": "Add foreign key \"application_auth_provider_app_id_fkey\" on \"application_auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "application_auth_provider_app_id_fkey",
+        "table": "application_auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"application_auth_provider_app_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "application_auth_provider_app_id_fkey",
+          "public",
+          "\"public\".\"application_auth_provider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"application_auth_provider_app_id_fkey\" on \"application_auth_provider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"application_auth_provider_app_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"application_auth_provider\"\nADD CONSTRAINT \"application_auth_provider_app_id_fkey\"\nFOREIGN KEY (\"app_id\")\nREFERENCES \"public\".\"application\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"application_auth_provider_app_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "application_auth_provider_app_id_fkey",
+          "public",
+          "\"public\".\"application_auth_provider\"",
+          "f",
+          "[\"app_id\"]",
+          "\"public\".\"application\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.application_auth_provider.application_auth_provider_provider_id_fkey",
+    "label": "Add foreign key \"application_auth_provider_provider_id_fkey\" on \"application_auth_provider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "application_auth_provider_provider_id_fkey",
+        "table": "application_auth_provider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"application_auth_provider_provider_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "application_auth_provider_provider_id_fkey",
+          "public",
+          "\"public\".\"application_auth_provider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"application_auth_provider_provider_id_fkey\" on \"application_auth_provider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"application_auth_provider_provider_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"application_auth_provider\"\nADD CONSTRAINT \"application_auth_provider_provider_id_fkey\"\nFOREIGN KEY (\"provider_id\")\nREFERENCES \"public\".\"auth_provider\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"application_auth_provider_provider_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "application_auth_provider_provider_id_fkey",
+          "public",
+          "\"public\".\"application_auth_provider\"",
+          "f",
+          "[\"provider_id\"]",
+          "\"public\".\"auth_provider\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.application_auto_grant.application_auto_grant_app_id_fkey",
+    "label": "Add foreign key \"application_auto_grant_app_id_fkey\" on \"application_auto_grant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "application_auto_grant_app_id_fkey",
+        "table": "application_auto_grant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"application_auto_grant_app_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "application_auto_grant_app_id_fkey",
+          "public",
+          "\"public\".\"application_auto_grant\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"application_auto_grant_app_id_fkey\" on \"application_auto_grant\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"application_auto_grant_app_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"application_auto_grant\"\nADD CONSTRAINT \"application_auto_grant_app_id_fkey\"\nFOREIGN KEY (\"app_id\")\nREFERENCES \"public\".\"application\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"application_auto_grant_app_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "application_auto_grant_app_id_fkey",
+          "public",
+          "\"public\".\"application_auto_grant\"",
+          "f",
+          "[\"app_id\"]",
+          "\"public\".\"application\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.application_auto_grant.application_auto_grant_person_id_fkey",
+    "label": "Add foreign key \"application_auto_grant_person_id_fkey\" on \"application_auto_grant\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "application_auto_grant_person_id_fkey",
+        "table": "application_auto_grant"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"application_auto_grant_person_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "application_auto_grant_person_id_fkey",
+          "public",
+          "\"public\".\"application_auto_grant\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"application_auto_grant_person_id_fkey\" on \"application_auto_grant\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"application_auto_grant_person_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"application_auto_grant\"\nADD CONSTRAINT \"application_auto_grant_person_id_fkey\"\nFOREIGN KEY (\"person_id\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"application_auto_grant_person_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "application_auto_grant_person_id_fkey",
+          "public",
+          "\"public\".\"application_auto_grant\"",
+          "f",
+          "[\"person_id\"]",
+          "\"public\".\"person\"",
           "[\"id\"]",
           "r",
           "a"
@@ -4157,7 +4638,7 @@
     "execute": [
       {
         "description": "add FK \"login_identity_account_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"login_identity\"\nADD CONSTRAINT \"login_identity_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"account\" (\"id\")\nON DELETE RESTRICT"
+        "sql": "ALTER TABLE \"public\".\"login_identity\"\nADD CONSTRAINT \"login_identity_account_id_fkey\"\nFOREIGN KEY (\"account_id\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE RESTRICT"
       }
     ],
     "postcheck": [
@@ -4170,7 +4651,59 @@
           "\"public\".\"login_identity\"",
           "f",
           "[\"account_id\"]",
-          "\"public\".\"account\"",
+          "\"public\".\"person\"",
+          "[\"id\"]",
+          "r",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.oidc_client_config.oidc_client_config_app_id_fkey",
+    "label": "Add foreign key \"oidc_client_config_app_id_fkey\" on \"oidc_client_config\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "oidc_client_config_app_id_fkey",
+        "table": "oidc_client_config"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"oidc_client_config_app_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "oidc_client_config_app_id_fkey",
+          "public",
+          "\"public\".\"oidc_client_config\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"oidc_client_config_app_id_fkey\" on \"oidc_client_config\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"oidc_client_config_app_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"oidc_client_config\"\nADD CONSTRAINT \"oidc_client_config_app_id_fkey\"\nFOREIGN KEY (\"app_id\")\nREFERENCES \"public\".\"application\" (\"id\")\nON DELETE RESTRICT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"oidc_client_config_app_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "oidc_client_config_app_id_fkey",
+          "public",
+          "\"public\".\"oidc_client_config\"",
+          "f",
+          "[\"app_id\"]",
+          "\"public\".\"application\"",
           "[\"id\"]",
           "r",
           "a"
@@ -4365,7 +4898,7 @@
     "execute": [
       {
         "description": "add FK \"person_created_by_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"person\"\nADD CONSTRAINT \"person_created_by_fkey\"\nFOREIGN KEY (\"created_by\")\nREFERENCES \"public\".\"account\" (\"id\")\nON DELETE RESTRICT"
+        "sql": "ALTER TABLE \"public\".\"person\"\nADD CONSTRAINT \"person_created_by_fkey\"\nFOREIGN KEY (\"created_by\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE SET NULL"
       }
     ],
     "postcheck": [
@@ -4378,9 +4911,9 @@
           "\"public\".\"person\"",
           "f",
           "[\"created_by\"]",
-          "\"public\".\"account\"",
+          "\"public\".\"person\"",
           "[\"id\"]",
-          "r",
+          "n",
           "a"
         ]
       }
@@ -4417,7 +4950,7 @@
     "execute": [
       {
         "description": "add FK \"person_updated_by_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"person\"\nADD CONSTRAINT \"person_updated_by_fkey\"\nFOREIGN KEY (\"updated_by\")\nREFERENCES \"public\".\"account\" (\"id\")\nON DELETE RESTRICT"
+        "sql": "ALTER TABLE \"public\".\"person\"\nADD CONSTRAINT \"person_updated_by_fkey\"\nFOREIGN KEY (\"updated_by\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE SET NULL"
       }
     ],
     "postcheck": [
@@ -4430,9 +4963,9 @@
           "\"public\".\"person\"",
           "f",
           "[\"updated_by\"]",
-          "\"public\".\"account\"",
+          "\"public\".\"person\"",
           "[\"id\"]",
-          "r",
+          "n",
           "a"
         ]
       }

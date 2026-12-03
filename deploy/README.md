@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.1.11
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.0
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -67,35 +67,27 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 1. 从受保护的容器日志中获取 30 分钟有效的一次性初始化链接。
 2. 在配置好的 HTTPS 域名打开链接，填写集团名称、超级管理员邮箱（同时作为登录账号）及两次密码。
 3. 后端检查 Redis、获取数据库级初始化锁、重新确认空库，执行镜像内 Prisma 8 迁移图及契约校验。
-4. 在同一事务内创建根组织、基础字段、人员、账号及超级管理员；初始化成功后立即切换至完整后端并跳转管理后台，无需手动执行 Prisma 命令或重启容器。
+4. 在同一事务内创建根组织、基础字段、统一人员账号及超级管理员；初始化成功后立即切换至完整后端并跳转管理后台，无需手动执行 Prisma 命令或重启容器。
 5. 初始化链接立即失效；过期时重启未初始化的容器获取新链接。不要公开容器日志或代理中的初始化链接，初始化接口应禁止记录完整 URL。
 
 `/api/health` 在等待初始化时返回 code=0、data.status=setup_required（初始化服务可用，但业务尚未就绪）；完成后为 ok。`/api/setup-status` 的 data.required 表示是否仍需系统初始化。未初始化时业务 API 不开放。若 Redis/配置或迁移失败，请检查受保护日志；不要手工创建缺失表、清库或覆盖已有数据。
 
 已迁移但业务空库仍可使用原有一次性系统初始化页面。已初始化数据库直接启动且校验契约；旧版本或不匹配的非空数据库不会被当成新安装自动迁移。首次安装应只启动一个应用实例；数据库级锁保护首次 DDL，并保留管理员创建事务的重复保护。
 
-## 已有数据库升级
+## v0.2.0 空库重建（不兼容 v0.1.x 数据库）
 
-已有数据的版本升级依然需要先备份数据库和持久密钥，再由维护者执行显式迁移。v0.1.8 新增 application_auto_grant 表和 account.registration_method 可空字段。旧应用准入、人员、账号、Client Secret、身份绑定、人工授权及原始创建来源均保留，历史注册渠道未知时不回填猜测值。空数据库仍使用网页初始化流程。
+当前为 Demo 阶段，按已确认的方案取消历史数据迁移。person 与 account 合并；migrations 只保留从空契约创建最终结构的单个初始迁移及其快照。旧数据库不会自动升级，切勿对现有非空数据库执行新版迁移。
 
-将编排镜像修改为 v0.1.11 后，在编排目录执行以下命令；先备份已有数据库，停止旧中心服务后显式迁移，校验通过再启动：
+停止旧中心服务，备份需要保留的数据与密钥；在 1Panel 创建一个新的授权中心专用空数据库（或经确认后重建旧专用库）。为授权中心分配新的独立 Redis 逻辑库或仅清除该专用库旧数据。更新 DATABASE_URL/REDIS_URL、镜像至 v0.2.0 后启动，使用日志中的一次性网页初始化链接。重新登记应用、提供方、字段权限、应用 Client ID 与 Secret，并同步 Demo 与企业微信工作台入口。保留其他业务库、持久密钥与反向代理配置。
 
-```bash
-docker compose stop authorization-system
-docker compose pull authorization-system
-docker compose run --rm --no-deps authorization-system \
-  pnpm exec prisma db migrate --no-advance-ref --no-interactive
-docker compose run --rm --no-deps authorization-system \
-  pnpm exec prisma db verify --no-interactive
-docker compose up -d
-```
+首次初始化会自动执行唯一初始迁移并验证数据库契约，无需手动执行任何迁移命令。旧版回退需要对应的旧数据库备份，不能直接用 v0.2.0 数据库启动 v0.1.x。
 
 ## Linux 宿主机网络（备选方案）
 
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.1.11
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.0
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"

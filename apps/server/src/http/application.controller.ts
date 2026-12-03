@@ -62,7 +62,7 @@ export class ApplicationController{
     if(typeof body.code!=='string'||typeof body.provider!=='string')throw new AccessError('INVALID_REQUEST')
     if((await this.access.getApp(c.appId)).registrationPolicy!=='open')throw new AccessError('REGISTRATION_CLOSED')
     const verified=await this.external.verify(c.appId,body.provider as ProviderKind,body.code)
-    const account=await this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true,body.provider as ProviderKind)
+    const account=await this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true)
     await this.access.admitVerified(parseId(account.personId),c.appId,body.provider as ProviderKind,verified,true)
     return {...account,username:(await this.access.fieldCodes(c.appId,'read')).has('email')?account.username:null}
   }

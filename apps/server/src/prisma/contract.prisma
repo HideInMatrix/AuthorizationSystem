@@ -2,6 +2,9 @@
 
 model Person {
   id BigInt @id
+  username String? @unique
+  passwordHash String? @map("password_hash")
+  registrationMethod String? @map("registration_method")
   name String?
   mobile String?
   idCard String? @map("id_card")
@@ -15,9 +18,12 @@ model Person {
   updatedAt DateTime @map("updated_at")
   createdApp Application? @relation("PersonCreatedApp", fields: [createdAppId], references: [id], onDelete: Restrict)
   updatedApp Application? @relation("PersonUpdatedApp", fields: [updatedAppId], references: [id], onDelete: Restrict)
-  creator Account? @relation("PersonCreator", fields: [createdBy], references: [personId], onDelete: Restrict)
-  updater Account? @relation("PersonUpdater", fields: [updatedBy], references: [personId], onDelete: Restrict)
-  account Account? @relation("PersonAccount")
+  creator Person? @relation("PersonCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updater Person? @relation("PersonUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+  createdPersons Person[] @relation("PersonCreator")
+  updatedPersons Person[] @relation("PersonUpdater")
+  loginIdentities LoginIdentity[]
+  administrator Administrator?
   uniqueValues PersonUniqueValue[]
   organizations PersonOrganization[]
   identities PersonIdentity[]
@@ -140,33 +146,6 @@ model PersonRelation {
   @@map("person_relation")
 }
 
-model Account {
-  personId BigInt @id @map("person_id")
-  username String? @unique
-  passwordHash String? @map("password_hash")
-  registrationMethod String? @map("registration_method")
-  status String
-  createdAppId BigInt? @map("created_app_id")
-  createdBy BigInt? @map("created_by")
-  updatedAppId BigInt? @map("updated_app_id")
-  updatedBy BigInt? @map("updated_by")
-  createdAt DateTime @map("created_at")
-  updatedAt DateTime @map("updated_at")
-  person Person @relation("PersonAccount", fields: [personId], references: [id], onDelete: Restrict)
-  createdApp Application? @relation("AccountCreatedApp", fields: [createdAppId], references: [id], onDelete: Restrict)
-  updatedApp Application? @relation("AccountUpdatedApp", fields: [updatedAppId], references: [id], onDelete: Restrict)
-  creator Account? @relation("AccountCreator", fields: [createdBy], references: [personId], onDelete: Restrict)
-  updater Account? @relation("AccountUpdater", fields: [updatedBy], references: [personId], onDelete: Restrict)
-  createdAccounts Account[] @relation("AccountCreator")
-  updatedAccounts Account[] @relation("AccountUpdater")
-  createdPersons Person[] @relation("PersonCreator")
-  updatedPersons Person[] @relation("PersonUpdater")
-  loginIdentities LoginIdentity[]
-  administrator Administrator?
-  @@check(expression: sql`status IN ('active', 'disabled')`, name: "account_status")
-  @@map("account")
-}
-
 model LoginIdentity {
   id BigInt @id
   accountId BigInt @map("account_id")
@@ -175,7 +154,7 @@ model LoginIdentity {
   subject String
   createdAt DateTime @map("created_at")
   updatedAt DateTime @map("updated_at")
-  account Account @relation(fields: [accountId], references: [personId], onDelete: Restrict)
+  account Person @relation(fields: [accountId], references: [id], onDelete: Restrict)
   @@unique([provider, namespace, subject])
   @@index([accountId])
   @@map("login_identity")
@@ -193,8 +172,6 @@ model Application {
   updatedAt DateTime @map("updated_at")
   createdPersons Person[] @relation("PersonCreatedApp")
   updatedPersons Person[] @relation("PersonUpdatedApp")
-  createdAccounts Account[] @relation("AccountCreatedApp")
-  updatedAccounts Account[] @relation("AccountUpdatedApp")
   organizationGrants ApplicationOrgGrant[]
   personGrants ApplicationPersonGrant[]
   autoGrants ApplicationAutoGrant[]
@@ -273,7 +250,7 @@ model Administrator {
   capabilities Json(storage: jsonb)
   createdAt DateTime @map("created_at")
   updatedAt DateTime @map("updated_at")
-  account Account @relation(fields: [accountId], references: [personId], onDelete: Restrict)
+  account Person @relation(fields: [accountId], references: [id], onDelete: Restrict)
   organizations AdministratorOrg[]
   @@check(expression: sql`kind IN ('super', 'normal')`, name: "administrator_kind")
   @@map("administrator")

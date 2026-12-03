@@ -11,7 +11,7 @@
 ```yaml
 services:
   authsys-workbench-demo:
-    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.1.11
+    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.2.0
     container_name: authsys-workbench-demo
     restart: unless-stopped
     env_file:
@@ -87,3 +87,7 @@ location ^~ /workbench-demo/ {
 接口说明见 docs/09-wecom-workbench.md。v0.1.5 之前已完成真实平台基础登录验证；v0.1.6 新增绑定流程仍需真机验收。本地 HTTPS 集成测试模拟平台返回，但其余授权码、PKCE、ID Token、UserInfo 及业务会话均通过真实服务执行。
 
 开放注册时，配置 email 字段写权限，注册页填写邮箱即可生成唯一登录名，不需要额外填写用户名。
+
+### v0.2.0 空库初始化
+
+授权中心重建后必须重新登记应用并替换 CLIENT_ID、CLIENT_SECRET 与工作台入口参数；Demo 协议和路径不变。

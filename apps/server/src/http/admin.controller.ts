@@ -65,14 +65,14 @@ export class AdminController{
     const rows=await this.db.client.query(this.db.client.raw.sql`
       WITH RECURSIVE scope(id) AS (SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
         UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id)
-      SELECT p.id::text AS id FROM public.person p LEFT JOIN public.account a ON a.person_id=p.id
+      SELECT p.id::text AS id FROM public.person p
       WHERE (${superAdmin} OR EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=p.id))
-      AND (${registeredApp}='' OR a.created_app_id::text=${registeredApp})
+      AND (${registeredApp}='' OR p.created_app_id::text=${registeredApp})
       AND (${createdApp}='' OR p.created_app_id::text=${createdApp})
-      AND (${method}='' OR COALESCE(a.registration_method,'unknown')=${method})
+      AND (${method}='' OR COALESCE(p.registration_method,'unknown')=${method})
       AND (${status}='' OR p.status=${status})
-      AND (${from}='' OR a.created_at>=NULLIF(${from},'')::timestamptz)
-      AND (${to}='' OR a.created_at<NULLIF(${to},'')::timestamptz)
+      AND (${from}='' OR p.created_at>=NULLIF(${from},'')::timestamptz)
+      AND (${to}='' OR p.created_at<NULLIF(${to},'')::timestamptz)
       ORDER BY p.id LIMIT ${size} OFFSET ${(page-1)*size}
     `.returnsRow({id:'pg/text@1'}).build())
     return {items:await Promise.all(rows.map(async r=>({...await this.persons.get(parseId(r.id)),...await this.access.personSources(parseId(r.id),includeAccount)})))}
@@ -83,13 +83,17 @@ export class AdminController{
   async person(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'person.read',{personId});const {admin}=await this.auth.adminIdentity(h);return {...await this.persons.get(personId),...await this.access.personSources(personId,admin.kind==='super'||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read')))}}
   @Patch('persons/:id')
   async updatePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){const personId=parseId(id),c=await this.auth.admin(h,'person.write',{personId});return this.persons.update(c.source,personId,body)}
+  @Delete('persons/:id')
+  async deletePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),personId=parseId(id),body=only(input,['confirmId'])
+    await this.persons.remove(c.source,personId,body.confirmId,tx=>this.storage.revokeInTransaction(tx,personId))
+    return {ok:true}
+  }
   @Put('persons/:id/status')
   async personStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),personId=parseId(id),body=only(input,['status'])
-    const account=await this.accounts.forPerson(personId)
-    if(body.status==='disabled'&&account&&(await this.access.administrator(parseId(account.personId)))?.kind==='super')throw new AccessError('SUPER_ADMIN_PROTECTED')
-    await this.persons.setStatus(c.source,personId,body.status as 'active'|'disabled')
-    if(body.status==='disabled'&&account)await this.storage.revoke(c.source,parseId(account.personId))
+    await this.accounts.setStatus(c.source,personId,body.status as 'active'|'disabled')
+    if(body.status==='disabled')await this.storage.revoke(c.source,personId)
     return {ok:true}
   }
   @Get('persons/:id/organizations')
@@ -186,14 +190,14 @@ export class AdminController{
     const page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100),appId=q.registeredAppId===undefined?'':String(parseId(q.registeredAppId)),method=typeof q.registrationMethod==='string'?q.registrationMethod:'',status=typeof q.status==='string'?q.status:'',from=registrationDate(q.registeredFrom),to=registrationDate(q.registeredTo)
     if(status&&!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
     const rows=await this.db.client.query(this.db.client.raw.sql`
-      SELECT person_id::text AS id FROM public.account WHERE (${appId}='' OR created_app_id::text=${appId}) AND (${method}='' OR COALESCE(registration_method,'unknown')=${method})
+      SELECT id::text AS id FROM public.person WHERE (${appId}='' OR created_app_id::text=${appId}) AND (${method}='' OR COALESCE(registration_method,'unknown')=${method})
       AND (${status}='' OR status=${status}) AND (${from}='' OR created_at>=NULLIF(${from},'')::timestamptz) AND (${to}='' OR created_at<NULLIF(${to},'')::timestamptz)
-      ORDER BY person_id LIMIT ${size} OFFSET ${(page-1)*size}
+      ORDER BY id LIMIT ${size} OFFSET ${(page-1)*size}
     `.returnsRow({id:'pg/text@1'}).build())
     return Promise.all(rows.map(async r=>({...await this.accounts.get(parseId(r.id)),...await this.access.personSources(parseId(r.id))})))
   }
   @Get('persons/:id/account')
-  async personAccount(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'account.read',{personId});const account=await this.accounts.forPerson(personId);return account?{...account,...await this.access.personSources(personId)}:null}
+  async personAccount(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'account.read',{personId});return {...await this.accounts.get(personId),...await this.access.personSources(personId)}}
   @Post('persons/:id/account')
   async createAccount(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),body=only(input,['username','password'])

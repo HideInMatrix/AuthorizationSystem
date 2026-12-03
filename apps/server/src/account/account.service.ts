@@ -21,11 +21,11 @@ function usernameOf(value:string){
   if(!username)throw new AccountError('INVALID_USERNAME')
   return username
 }
-type AccountRow={personId:bigint;username:string|null;passwordHash:string|null;status:string;createdAt:Date;updatedAt:Date}
-function dto(row:AccountRow){return {personId:serializeId(row.personId),username:row.username,hasPassword:!!row.passwordHash,status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}}
+type AccountRow={id:bigint;username:string|null;passwordHash:string|null;status:string;createdAt:Date;updatedAt:Date}
+function dto(row:AccountRow){return {personId:serializeId(row.id),username:row.username,hasPassword:!!row.passwordHash,status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}}
 async function account(tx:Transaction,id:bigint){
   serializeId(id)
-  const row=await tx.orm.public.Account.where({personId:id}).first()
+  const row=await tx.orm.public.Person.where({id}).first()
   if(!row)throw new AccountError('NOT_FOUND')
   return row
 }
@@ -34,7 +34,7 @@ export class AccountService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
   /** Caller must independently establish control of the person and external credential.
    * Never use createOrMatch result alone as evidence of identity. */
-  async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false,registrationMethod?:string){
+  async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false){
     serializeId(personId)
     let username=input.username===undefined?null:usernameOf(input.username)
     if((username===null)!==(input.password===undefined))throw new AccountError('PASSWORD_PAIR_REQUIRED')
@@ -53,11 +53,13 @@ export class AccountService {
       if(requireOpenRegistration){if(!email)throw new AccountError('INVALID_USERNAME');username=email}
       else if(email&&username&&username!==email)throw new AccountError('INVALID_USERNAME')
       else if(email&&!username&&binding)username=email
-      if(await tx.orm.public.Account.where({personId}).first())throw new AccountError('ACCOUNT_EXISTS')
-      if(username&&await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
+      if(p.passwordHash||await tx.orm.public.LoginIdentity.where({accountId:id}).first())throw new AccountError('ACCOUNT_EXISTS')
+      const found=username?await tx.orm.public.Person.where({username}).first():null
+      if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
       if(binding&&await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
       const now=new Date()
-      const row=await tx.orm.public.Account.create({personId,username,passwordHash,registrationMethod:registrationMethod??(binding?binding.provider:source.accountId?'administrator':'system'),status:'active',...source.createdFields(now)})
+      await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(now)})
+      const row=await account(tx,id)
       if(binding&&loginId!==null)await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
     })
@@ -73,10 +75,9 @@ export class AccountService {
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(app?.status!=='active'||app.registrationPolicy!=='open')throw new AccountError('REGISTRATION_CLOSED')
       if(await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
-      const username=await persons.createForRegistration(tx,source,personId,input)
-      if(await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
+      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod??binding.provider,passwordHash:null})
       const now=new Date()
-      const row=await tx.orm.public.Account.create({personId,username,passwordHash:null,registrationMethod:registrationMethod??binding.provider,status:'active',...source.createdFields(now)})
+      const row=await account(tx,id)
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
     })
@@ -89,32 +90,30 @@ export class AccountService {
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(app?.status!=='active'||app.registrationPolicy!=='open'||(await tx.orm.public.ApplicationAuthProvider.where({appId}).first()))throw new AccountError('REGISTRATION_CLOSED')
-      const username=await persons.createForRegistration(tx,source,personId,input)
-      if(await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
-      const now=new Date()
-      return dto(await tx.orm.public.Account.create({personId,username,passwordHash,registrationMethod:'password',status:'active',...source.createdFields(now)}))
+      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:'password',passwordHash})
+      return dto(await account(tx,personId))
     })
   }
-  async get(id:bigint){serializeId(id);const row=await this.db.client.orm.public.Account.where({personId:id}).first();if(!row)throw new AccountError('NOT_FOUND');return dto(row)}
-  async list(page=1,size=20){return (await this.db.client.orm.public.Account.orderBy(r=>r.personId.asc()).offset((page-1)*size).limit(size).all()).map(dto)}
-  async forPerson(personId:bigint){serializeId(personId);const row=await this.db.client.orm.public.Account.where({personId}).first();return row?dto(row):null}
+  async get(id:bigint){serializeId(id);const row=await this.db.client.orm.public.Person.where({id}).first();if(!row)throw new AccountError('NOT_FOUND');return dto(row)}
+  async list(page=1,size=20){return (await this.db.client.orm.public.Person.orderBy(r=>r.id.asc()).offset((page-1)*size).limit(size).all()).map(dto)}
+  async forPerson(personId:bigint){serializeId(personId);const row=await this.db.client.orm.public.Person.where({id:personId}).first();return row?dto(row):null}
   async authenticate(username:string,password:string){
     const normalized=normalizeLogin(username)??''
-    const row=normalized?await this.db.client.orm.public.Account.where({username:normalized}).first():null
+    const row=normalized?await this.db.client.orm.public.Person.where({username:normalized}).first():null
     const valid=await verifyPassword(password,row?.passwordHash??null)
     if(!valid||!row||row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
-    const person=await this.db.client.orm.public.Person.where({id:row.personId}).first()
-    if(!person||person.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
     return dto(row)
   }
   /** Internal administrative reset or independently verified account owner only. */
   async setPassword(source:OperationSource,id:bigint,usernameInput:string,password:string){
     const username=usernameOf(usernameInput),passwordHash=await hashPassword(password)
     await this.audit.mutate(source,{action:'account.password.set',resourceType:'account',resourceId:id},async tx=>{
-      await lockAccess(tx);await account(tx,id)
-      const found=await tx.orm.public.Account.where({username}).first()
-      if(found&&found.personId!==id)throw new AccountError('USERNAME_EXISTS')
-      await tx.orm.public.Account.where({personId:id}).update({username,passwordHash,...source.updatedFields(new Date())})
+      await lockAccess(tx);const row=await account(tx,id)
+      const email=normalizeEmail(new PersonVault().open(row).extraFields.email)
+      if(email&&username!==email)throw new AccountError('INVALID_USERNAME')
+      const found=await tx.orm.public.Person.where({username}).first()
+      if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
+      await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(new Date())})
     })
   }
   async changePassword(source:OperationSource,id:bigint,oldPassword:string,newPassword:string){
@@ -123,28 +122,26 @@ export class AccountService {
     await this.audit.mutate(source,{action:'account.password.change',resourceType:'account',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await account(tx,id)
       if(row.status!=='active'||!row.username||!await verifyPassword(oldPassword,row.passwordHash))throw new AccountError('INVALID_CREDENTIALS')
-      await tx.orm.public.Account.where({personId:id}).update({passwordHash,...source.updatedFields(new Date())})
+      await tx.orm.public.Person.where({id}).update({passwordHash,...source.updatedFields(new Date())})
     })
   }
   async bindVerified(source:OperationSource,id:bigint,input:ExternalIdentity){
     const value=external(input),loginId=await this.ids.next()
     return this.audit.mutate(source,{action:'account.identity.bind',resourceType:'account',resourceId:id},async tx=>{
-      await lockAccess(tx);await account(tx,id)
+      await lockAccess(tx);if((await account(tx,id)).status!=='active')throw new AccountError('PERSON_UNAVAILABLE')
       const existing=await tx.orm.public.LoginIdentity.where(value).first()
       if(existing){if(existing.accountId!==id)throw new AccountError('IDENTITY_BOUND');return serializeId(existing.id)}
       const now=new Date()
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...value,createdAt:now,updatedAt:now})
-      await tx.orm.public.Account.where({personId:id}).update(source.updatedFields(now))
+      await tx.orm.public.Person.where({id}).update(source.updatedFields(now))
       return serializeId(loginId)
     })
   }
   async resolveVerified(input:ExternalIdentity){
     const binding=await this.db.client.orm.public.LoginIdentity.where(external(input)).first()
     if(!binding)return null
-    const row=await this.db.client.orm.public.Account.where({personId:binding.accountId}).first()
+    const row=await this.db.client.orm.public.Person.where({id:binding.accountId}).first()
     if(!row||row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
-    const person=await this.db.client.orm.public.Person.where({id:row.personId}).first()
-    if(!person||person.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
     return dto(row)
   }
   async identities(id:bigint){
@@ -159,17 +156,16 @@ export class AccountService {
       if(!bindings.some(r=>r.id===loginId))throw new AccountError('NOT_FOUND')
       if(row.status==='active'&&bindings.length===1&&!(row.username&&row.passwordHash))throw new AccountError('LAST_LOGIN_REQUIRED')
       await tx.orm.public.LoginIdentity.where({id:loginId}).delete()
-      await tx.orm.public.Account.where({personId:id}).update(source.updatedFields(new Date()))
+      await tx.orm.public.Person.where({id}).update(source.updatedFields(new Date()))
     })
   }
   async setStatus(source:OperationSource,id:bigint,status:'active'|'disabled'){
     if(!['active','disabled'].includes(status))throw new AccountError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'account.status',resourceType:'account',resourceId:id},async tx=>{
-      await lockAccess(tx);const row=await account(tx,id)
-      if(status==='active'&&!(row.username&&row.passwordHash)&&!await tx.orm.public.LoginIdentity.where({accountId:id}).first())throw new AccountError('LAST_LOGIN_REQUIRED')
+      await lockAccess(tx);await account(tx,id)
       const admin=await tx.orm.public.Administrator.where({accountId:id}).first()
       if(status==='disabled'&&admin?.kind==='super'&&admin.enabled)throw new AccountError('SUPER_ADMIN_PROTECTED')
-      await tx.orm.public.Account.where({personId:id}).update({status,...source.updatedFields(new Date())})
+      await tx.orm.public.Person.where({id}).update({status,...source.updatedFields(new Date())})
     })
   }
 }

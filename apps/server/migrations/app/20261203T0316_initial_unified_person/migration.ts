@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/d9466ea6cea5312dec814feccaf3ca1db6b11e6d67ada749a60f4821fac78ec2/contract';
-import endContract from '../../snapshots/d9466ea6cea5312dec814feccaf3ca1db6b11e6d67ada749a60f4821fac78ec2/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/1db6f0bec35f8218fd4ca2460b670cbd5aa953df1b58130b1f15d67d85d24a8b/contract';
+import endContract from '../../snapshots/1db6f0bec35f8218fd4ca2460b670cbd5aa953df1b58130b1f15d67d85d24a8b/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -16,33 +16,6 @@ export default class M extends Migration<never, End> {
   override get operations() {
     return [
       this.createSchema({ schema: 'public' }),
-      this.createTable({
-        schema: 'public',
-        table: 'account',
-        columns: [
-          col('created_app_id', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
-          col('created_at', 'timestamptz(3)', {
-            notNull: true,
-            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
-          }),
-          col('created_by', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
-          col('id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
-          col('password_hash', 'text', { codecRef: { codecId: 'pg/text@1' } }),
-          col('person_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
-          col('status', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('updated_app_id', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
-          col('updated_at', 'timestamptz(3)', {
-            notNull: true,
-            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
-          }),
-          col('updated_by', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
-          col('username', 'text', { codecRef: { codecId: 'pg/text@1' } }),
-        ],
-        constraints: [
-          primaryKey(['id']),
-          checkExpression('account_status_0f9c3c05', sql`status IN ('active', 'disabled')`),
-        ],
-      }),
       this.createTable({
         schema: 'public',
         table: 'administrator',
@@ -84,7 +57,6 @@ export default class M extends Migration<never, End> {
         columns: [
           col('access_policy', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('auth_config', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
-          col('code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('created_at', 'timestamptz(3)', {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
@@ -97,6 +69,7 @@ export default class M extends Migration<never, End> {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
+          col('url', 'text', { codecRef: { codecId: 'pg/text@1' } }),
         ],
         constraints: [
           primaryKey(['id']),
@@ -115,6 +88,33 @@ export default class M extends Migration<never, End> {
           col('operation_code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
         ],
         constraints: [primaryKey(['app_id', 'operation_code'])],
+      }),
+      this.createTable({
+        schema: 'public',
+        table: 'application_auth_provider',
+        columns: [
+          col('app_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('created_at', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('provider_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+        ],
+        constraints: [primaryKey(['app_id', 'provider_id'])],
+      }),
+      this.createTable({
+        schema: 'public',
+        table: 'application_auto_grant',
+        columns: [
+          col('app_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('created_at', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('person_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('source', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+        ],
+        constraints: [primaryKey(['app_id', 'person_id'])],
       }),
       this.createTable({
         schema: 'public',
@@ -193,6 +193,34 @@ export default class M extends Migration<never, End> {
       }),
       this.createTable({
         schema: 'public',
+        table: 'auth_provider',
+        columns: [
+          col('agent_id', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('app_id', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('created_at', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('enabled', 'bool', { notNull: true, codecRef: { codecId: 'pg/bool@1' } }),
+          col('id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('kind', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('name', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('secret_cipher', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('updated_at', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+        ],
+        constraints: [
+          primaryKey(['id']),
+          checkExpression(
+            'auth_provider_kind_3df20b9f',
+            sql`kind IN ('wechat_web', 'wechat_mini', 'wecom_web')`,
+          ),
+        ],
+      }),
+      this.createTable({
+        schema: 'public',
         table: 'identity_type',
         columns: [
           col('code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
@@ -229,6 +257,46 @@ export default class M extends Migration<never, End> {
           }),
         ],
         constraints: [primaryKey(['id'])],
+      }),
+      this.createTable({
+        schema: 'public',
+        table: 'oidc_client_config',
+        columns: [
+          col('app_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('mode', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('providers_cipher', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('redirect_uris', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('secret_cipher', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('updated_at', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+        ],
+        constraints: [
+          primaryKey(['app_id']),
+          checkExpression('oidc_client_mode_513a6a24', sql`mode IN ('public', 'confidential')`),
+        ],
+      }),
+      this.createTable({
+        schema: 'public',
+        table: 'oidc_record',
+        columns: [
+          col('account_id', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('cipher', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('client_id', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('consumed', 'bool', { notNull: true, codecRef: { codecId: 'pg/bool@1' } }),
+          col('expires_at', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('grant_id', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('key_hash', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('model', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('session_uid', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('uid', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('user_code', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+        ],
+        constraints: [primaryKey(['model', 'key_hash'])],
       }),
       this.createTable({
         schema: 'public',
@@ -269,6 +337,8 @@ export default class M extends Migration<never, End> {
           col('id_card', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('mobile', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('name', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('password_hash', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('registration_method', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('status', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('updated_app_id', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
           col('updated_at', 'timestamptz(3)', {
@@ -276,6 +346,7 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
           col('updated_by', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
+          col('username', 'text', { codecRef: { codecId: 'pg/text@1' } }),
         ],
         constraints: [
           primaryKey(['id']),
@@ -385,23 +456,21 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [primaryKey(['id'])],
       }),
-      this.addUnique({
+      this.createTable({
         schema: 'public',
-        table: 'account',
-        constraint: 'account_person_id_key',
-        columns: ['person_id'],
-      }),
-      this.addUnique({
-        schema: 'public',
-        table: 'account',
-        constraint: 'account_username_key',
-        columns: ['username'],
-      }),
-      this.addUnique({
-        schema: 'public',
-        table: 'application',
-        constraint: 'application_code_key',
-        columns: ['code'],
+        table: 'snowflake_state',
+        columns: [
+          col('last_value', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('worker', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+        ],
+        constraints: [
+          primaryKey(['worker']),
+          checkExpression(
+            'snowflake_value_range_29a042a5',
+            sql`last_value >= -1 AND last_value <= 9007199254740991`,
+          ),
+          checkExpression('snowflake_worker_range_092ae0cf', sql`worker >= 0 AND worker <= 1023`),
+        ],
       }),
       this.addUnique({
         schema: 'public',
@@ -414,6 +483,12 @@ export default class M extends Migration<never, End> {
         table: 'login_identity',
         constraint: 'login_identity_provider_namespace_subject_key',
         columns: ['provider', 'namespace', 'subject'],
+      }),
+      this.addUnique({
+        schema: 'public',
+        table: 'person',
+        constraint: 'person_username_key',
+        columns: ['username'],
       }),
       this.addUnique({
         schema: 'public',
@@ -441,30 +516,6 @@ export default class M extends Migration<never, End> {
       }),
       this.createIndex({
         schema: 'public',
-        table: 'account',
-        index: 'account_created_app_id_idx_03a27e0d',
-        columns: ['created_app_id'],
-      }),
-      this.createIndex({
-        schema: 'public',
-        table: 'account',
-        index: 'account_created_by_idx_e13bb8bf',
-        columns: ['created_by'],
-      }),
-      this.createIndex({
-        schema: 'public',
-        table: 'account',
-        index: 'account_updated_app_id_idx_0c2df4da',
-        columns: ['updated_app_id'],
-      }),
-      this.createIndex({
-        schema: 'public',
-        table: 'account',
-        index: 'account_updated_by_idx_65a72f86',
-        columns: ['updated_by'],
-      }),
-      this.createIndex({
-        schema: 'public',
         table: 'administrator_org',
         index: 'administrator_org_account_id_idx_3b48271c',
         columns: ['account_id'],
@@ -486,6 +537,36 @@ export default class M extends Migration<never, End> {
         table: 'application_api_grant',
         index: 'application_api_grant_app_id_idx_1cf06460',
         columns: ['app_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'application_auth_provider',
+        index: 'application_auth_provider_app_id_idx_1cf06460',
+        columns: ['app_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'application_auth_provider',
+        index: 'application_auth_provider_provider_id_idx_d89e110d',
+        columns: ['provider_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'application_auto_grant',
+        index: 'application_auto_grant_app_id_idx_1cf06460',
+        columns: ['app_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'application_auto_grant',
+        index: 'application_auto_grant_person_id_app_id_idx_182fd825',
+        columns: ['person_id', 'app_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'application_auto_grant',
+        index: 'application_auto_grant_person_id_idx_a46b3a83',
+        columns: ['person_id'],
       }),
       this.createIndex({
         schema: 'public',
@@ -564,6 +645,48 @@ export default class M extends Migration<never, End> {
         table: 'login_identity',
         index: 'login_identity_account_id_idx_3b48271c',
         columns: ['account_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_account_id_model_idx_e7cbbae0',
+        columns: ['account_id', 'model'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_client_id_model_idx_cd6e6738',
+        columns: ['client_id', 'model'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_expires_at_idx_35365ada',
+        columns: ['expires_at'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_grant_id_idx_9ec986d5',
+        columns: ['grant_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_session_uid_idx_651902b3',
+        columns: ['session_uid'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_uid_idx_47f7925b',
+        columns: ['uid'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'oidc_record',
+        index: 'oidc_record_user_code_idx_8c7cd94c',
+        columns: ['user_code'],
       }),
       this.createIndex({
         schema: 'public',
@@ -688,61 +811,11 @@ export default class M extends Migration<never, End> {
       }),
       this.addForeignKey({
         schema: 'public',
-        table: 'account',
-        foreignKey: {
-          name: 'account_person_id_fkey',
-          columns: ['person_id'],
-          references: { schema: 'public', table: 'person', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
-        table: 'account',
-        foreignKey: {
-          name: 'account_created_app_id_fkey',
-          columns: ['created_app_id'],
-          references: { schema: 'public', table: 'application', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
-        table: 'account',
-        foreignKey: {
-          name: 'account_updated_app_id_fkey',
-          columns: ['updated_app_id'],
-          references: { schema: 'public', table: 'application', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
-        table: 'account',
-        foreignKey: {
-          name: 'account_created_by_fkey',
-          columns: ['created_by'],
-          references: { schema: 'public', table: 'account', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
-        table: 'account',
-        foreignKey: {
-          name: 'account_updated_by_fkey',
-          columns: ['updated_by'],
-          references: { schema: 'public', table: 'account', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
         table: 'administrator',
         foreignKey: {
           name: 'administrator_account_id_fkey',
           columns: ['account_id'],
-          references: { schema: 'public', table: 'account', columns: ['id'] },
+          references: { schema: 'public', table: 'person', columns: ['id'] },
           onDelete: 'restrict',
         },
       }),
@@ -773,6 +846,46 @@ export default class M extends Migration<never, End> {
           name: 'application_api_grant_app_id_fkey',
           columns: ['app_id'],
           references: { schema: 'public', table: 'application', columns: ['id'] },
+          onDelete: 'restrict',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'application_auth_provider',
+        foreignKey: {
+          name: 'application_auth_provider_app_id_fkey',
+          columns: ['app_id'],
+          references: { schema: 'public', table: 'application', columns: ['id'] },
+          onDelete: 'restrict',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'application_auth_provider',
+        foreignKey: {
+          name: 'application_auth_provider_provider_id_fkey',
+          columns: ['provider_id'],
+          references: { schema: 'public', table: 'auth_provider', columns: ['id'] },
+          onDelete: 'restrict',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'application_auto_grant',
+        foreignKey: {
+          name: 'application_auto_grant_app_id_fkey',
+          columns: ['app_id'],
+          references: { schema: 'public', table: 'application', columns: ['id'] },
+          onDelete: 'restrict',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'application_auto_grant',
+        foreignKey: {
+          name: 'application_auto_grant_person_id_fkey',
+          columns: ['person_id'],
+          references: { schema: 'public', table: 'person', columns: ['id'] },
           onDelete: 'restrict',
         },
       }),
@@ -842,7 +955,17 @@ export default class M extends Migration<never, End> {
         foreignKey: {
           name: 'login_identity_account_id_fkey',
           columns: ['account_id'],
-          references: { schema: 'public', table: 'account', columns: ['id'] },
+          references: { schema: 'public', table: 'person', columns: ['id'] },
+          onDelete: 'restrict',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'oidc_client_config',
+        foreignKey: {
+          name: 'oidc_client_config_app_id_fkey',
+          columns: ['app_id'],
+          references: { schema: 'public', table: 'application', columns: ['id'] },
           onDelete: 'restrict',
         },
       }),
@@ -882,8 +1005,8 @@ export default class M extends Migration<never, End> {
         foreignKey: {
           name: 'person_created_by_fkey',
           columns: ['created_by'],
-          references: { schema: 'public', table: 'account', columns: ['id'] },
-          onDelete: 'restrict',
+          references: { schema: 'public', table: 'person', columns: ['id'] },
+          onDelete: 'setNull',
         },
       }),
       this.addForeignKey({
@@ -892,8 +1015,8 @@ export default class M extends Migration<never, End> {
         foreignKey: {
           name: 'person_updated_by_fkey',
           columns: ['updated_by'],
-          references: { schema: 'public', table: 'account', columns: ['id'] },
-          onDelete: 'restrict',
+          references: { schema: 'public', table: 'person', columns: ['id'] },
+          onDelete: 'setNull',
         },
       }),
       this.addForeignKey({
