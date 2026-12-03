@@ -151,7 +151,7 @@ admin('post','/applications/{id}/secret','revealApplicationSecret','查看应用
 admin('post','/applications/{id}/secret/rotate','rotateApplicationSecret','重新生成应用密钥',obj({secret:{type:'string',format:'password',readOnly:true}}),obj({confirmName:name}))
 admin('post','/auth-providers','createAuthProvider','创建登录提供方',ref('ExternalProvider'),obj({name,kind:provider,appId:str,agentId:str,secret:{type:'string',writeOnly:true}},['name','kind','appId','secret']))
 route('post','/v1/admin/auth-providers/{id}/secret','revealAuthProviderSecret','查看平台 Secret',obj({secret:{type:'string',format:'password',readOnly:true}}),undefined,[],'仅超级管理员；主动查看时解密并记录审计，响应禁止缓存。')
-admin('patch','/auth-providers/{id}','updateAuthProvider','修改名称、状态或轮换平台密钥',ok,optional({name,enabled:bool,secret:{type:'string',writeOnly:true}}))
+admin('patch','/auth-providers/{id}','updateAuthProvider','修改登录提供方配置（平台标识变更须确认）',ok,optional({name,enabled:bool,kind:provider,appId:str,agentId:nullable(str),confirmReconfigure:bool,secret:{type:'string',writeOnly:true}}))
 admin('delete','/auth-providers/{id}','removeAuthProvider','删除未被应用关联的提供方',ok)
 admin('put','/applications/{id}/auth-providers/{provider}','associateAuthProvider','关联或解除全局登录提供方',ok,obj({allowed:bool}))
 admin('put','/applications/{id}/organization-grants/{org}','orgGrant','组织准入',ok,obj({allowed:bool}))

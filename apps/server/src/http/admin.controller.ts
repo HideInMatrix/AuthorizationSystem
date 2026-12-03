@@ -294,7 +294,7 @@ export class AdminController{
   }
   @Patch('auth-providers/:id')
   async updateAuthProvider(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret'])
+    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret','kind','appId','agentId','confirmReconfigure'])
     await this.external.update(c.source,parseId(id),body);return {ok:true}
   }
   @Delete('auth-providers/:id')

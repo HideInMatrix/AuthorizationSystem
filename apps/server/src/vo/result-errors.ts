@@ -50,6 +50,8 @@ export const RESULT_ERRORS={
   CODE_EXISTS:{code:409,msg:"编码已存在。"},
   REGISTRATION_CLOSED:{code:403,msg:"应用已关闭注册。"},
   REGISTRATION_EXISTING_PERSON:{code:409,msg:"已有人员档案，请通过可信身份绑定流程开通账号。"},
+  PROVIDER_SECRET_REQUIRED:{code:400,msg:"修改登录渠道或 AppID / CorpID 时必须填写对应平台 Secret。"},
+  PROVIDER_RECONFIGURE_CONFIRMATION:{code:400,msg:"平台标识变更会影响关联应用，请确认后保存。"},
   PROVIDER_CHANNEL_CONFLICT:{code:409,msg:"该应用已关联同渠道提供方，请先解除原关联。"},
   EXTERNAL_PROVIDER_UNAVAILABLE:{code:400,msg:"第三方登录尚未配置。"},
   EXTERNAL_CREDENTIAL_INVALID:{code:400,msg:"第三方登录凭证无效。"},

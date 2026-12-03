@@ -7,6 +7,7 @@ import {lockAccess} from '../access/lock.js'
 import {ProtocolSecrets,digest} from './secrets.js'
 import {SnowflakeService} from '../common/snowflake.service.js'
 import {AccessError} from '../access/access.service.js'
+import {revokeApplicationRecords} from './application-records.js'
 
 export const PROVIDERS=['wechat_web','wechat_mini','wecom_web'] as const
 export type ProviderKind=typeof PROVIDERS[number]
@@ -79,14 +80,46 @@ export class ExternalLoginService{
       return this.dto(row)
     })
   }
-  async update(source:OperationSource,id:bigint,input:{name?:unknown;enabled?:unknown;secret?:unknown}){
+  async update(source:OperationSource,id:bigint,input:{name?:unknown;enabled?:unknown;secret?:unknown;kind?:unknown;appId?:unknown;agentId?:unknown;confirmReconfigure?:unknown}){
     const name=input.name===undefined?undefined:this.name(input.name)
     if(input.enabled!==undefined&&typeof input.enabled!=='boolean')throw new AccessError('INVALID_REQUEST')
+    if(input.confirmReconfigure!==undefined&&typeof input.confirmReconfigure!=='boolean')throw new AccessError('INVALID_REQUEST')
     const secret=input.secret===undefined?undefined:text(input.secret)
     await this.audit.mutate(source,{action:'auth_provider.update',resourceType:'auth_provider',resourceId:id},async tx=>{
       await lockAccess(tx)
-      if(!await tx.orm.public.AuthProvider.where({id}).first())throw new AccessError('NOT_FOUND')
-      await tx.orm.public.AuthProvider.where({id}).update({...name===undefined?{}:{name},...input.enabled===undefined?{}:{enabled:input.enabled as boolean},...secret===undefined?{}:{secretCipher:this.secrets.seal(secret,'auth-provider:'+id)},updatedAt:new Date()})
+      const row=await tx.orm.public.AuthProvider.where({id}).first()
+      if(!row)throw new AccessError('NOT_FOUND')
+      const kind=input.kind===undefined?row.kind:input.kind
+      const appId=input.appId===undefined?row.appId:input.appId
+      const agentId=kind==='wecom_web'?(input.agentId===undefined?row.agentId:input.agentId):null
+      if(kind!=='wecom_web'&&input.agentId!==undefined&&input.agentId!==null)throw new AccessError('INVALID_CONFIG')
+      const namespaceChanged=kind!==row.kind||appId!==row.appId
+      const reconfigured=namespaceChanged||agentId!==row.agentId
+      // A new platform namespace must have an explicitly supplied credential.
+      if(namespaceChanged&&secret===undefined)throw new AccessError('PROVIDER_SECRET_REQUIRED')
+      const config=configOf({kind:kind as ProviderKind,appId:appId as string,agentId:agentId as string|undefined,secret:secret??this.secrets.open<string>(row.secretCipher,'auth-provider:'+id)})
+      if(reconfigured&&input.confirmReconfigure!==true)throw new AccessError('PROVIDER_RECONFIGURE_CONFIRMATION')
+      if(reconfigured){
+        const links=await tx.orm.public.ApplicationAuthProvider.where({providerId:id}).all()
+        for(const link of links){
+          for(const other of await tx.orm.public.ApplicationAuthProvider.where({appId:link.appId}).all()){
+            if(other.providerId!==id&&(await tx.orm.public.AuthProvider.where({id:other.providerId}).first())?.kind===config.kind)throw new AccessError('PROVIDER_CHANNEL_CONFLICT')
+          }
+        }
+        // Old automatic memberships are not proof of access to a replacement
+        // platform application. Preserve other channels and explicit exceptions.
+        // Do not rewrite or delete LoginIdentity: its namespace is immutable.
+        for(const link of links){
+          await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${link.appId} AND source IN (${row.kind},${'registration:'+row.kind})`.affectedCount().build())
+          await revokeApplicationRecords(tx,String(link.appId))
+        }
+      }
+      if(!reconfigured&&(name===undefined||name===row.name)&&(input.enabled===undefined||input.enabled===row.enabled)&&secret===undefined)return
+      await tx.orm.public.AuthProvider.where({id}).update({
+        ...name===undefined?{}:{name},...input.enabled===undefined?{}:{enabled:input.enabled as boolean},
+        kind:config.kind,appId:config.appId,agentId:config.agentId??null,
+        ...secret===undefined&&!reconfigured?{}:{secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id)},updatedAt:new Date()
+      })
     })
   }
   async remove(source:OperationSource,id:bigint){

@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.1.10
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.1.11
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -78,7 +78,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 
 已有数据的版本升级依然需要先备份数据库和持久密钥，再由维护者执行显式迁移。v0.1.8 新增 application_auto_grant 表和 account.registration_method 可空字段。旧应用准入、人员、账号、Client Secret、身份绑定、人工授权及原始创建来源均保留，历史注册渠道未知时不回填猜测值。空数据库仍使用网页初始化流程。
 
-将编排镜像修改为 v0.1.10 后，在编排目录执行以下命令；先备份已有数据库，停止旧中心服务后显式迁移，校验通过再启动：
+将编排镜像修改为 v0.1.11 后，在编排目录执行以下命令；先备份已有数据库，停止旧中心服务后显式迁移，校验通过再启动：
 
 ```bash
 docker compose stop authorization-system
@@ -95,7 +95,7 @@ docker compose up -d
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.1.10
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.1.11
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -122,3 +122,7 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 ### v0.1.10
 
 修正镜像发布冒烟测试的初始化邮箱参数，增加非法用户名拒绝、邮箱规范化及唯一索引验证；无新增业务逻辑及数据库迁移。
+
+### v0.1.11
+
+认证管理支持原地修改平台标识及渠道，无数据库迁移。变更需确认，并保留提供方 ID、应用关联、原账号和身份绑定；撤销受影响应用协议凭证及原渠道自动授权，人工权限保持。仅升级授权中心即可，Demo 环境不变。
