@@ -264,9 +264,9 @@ export class AccessService {
       }else if(!codes.has(key))throw new AccessError('FORBIDDEN')
     }
   }
-  async projectPerson(appId:bigint,row:{personId:string;name:unknown;mobile:unknown;idCard:unknown;extraFields:unknown}){
+  async projectPerson(appId:bigint,row:{personId:string;name:unknown;mobile:unknown;idCard:unknown;email:unknown;extraFields:unknown}){
     const codes=await this.fieldCodes(appId,'read'),out:Record<string,unknown>={personId:row.personId}
-    for(const key of ['name','mobile','idCard'] as const)if(codes.has(key))out[key]=row[key]
+    for(const key of ['name','mobile','idCard','email'] as const)if(codes.has(key))out[key]=row[key]
     const extras=Object.fromEntries(Object.entries(row.extraFields as Record<string,unknown>).filter(([key])=>codes.has(key)))
     if(Object.keys(extras).length)out.extraFields=extras
     return out

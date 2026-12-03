@@ -15,11 +15,11 @@ const obj=(properties:Record<string,Schema>,required=Object.keys(properties),ext
 const optional=(properties:Record<string,Schema>)=>obj(properties,[])
 const status=en('active','disabled'),name={type:'string',minLength:1,maxLength:200},code={type:'string',pattern:'^[a-zA-Z][a-zA-Z0-9_]{0,63}$'}
 const password={type:'string',format:'password',minLength:12,maxLength:512,writeOnly:true}
-const username={type:'string',pattern:'^[a-zA-Z0-9_.-]{3,64}$'}
+const username={type:'string',maxLength:254,description:'邮箱登录名（新注册）；兼容已有传统用户名'}
 const provider=en('wechat_web','wechat_mini','wecom_web')
 const dynamic:Schema={anyOf:[str,{type:'number'},bool,arr(str),{type:'null'}]}
 const extra:Schema={type:'object',additionalProperties:dynamic}
-const personFields={name:nullable(str),mobile:nullable(str),idCard:nullable(str),extraFields:extra}
+const personFields={name:nullable(str),mobile:nullable(str),idCard:nullable(str),email:nullable({type:'string',format:'email'}),extraFields:extra}
 const fieldMutable={name,type:en('text','number','date','datetime','single_select','multi_select','boolean'),required:bool,uniqueEnabled:bool,enabled:bool,options:nullable(arr(obj({code:str,name}))),sort:integer}
 const {type:fieldType,...fieldPatch}=fieldMutable
 const appMutable={name,url:nullable({type:'string',format:'uri'}),registrationPolicy:en('closed','open'),accessPolicy:en('authorized','authenticated','auto'),returnIdentities:bool}

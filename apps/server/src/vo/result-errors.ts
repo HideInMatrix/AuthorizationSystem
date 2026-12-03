@@ -10,7 +10,7 @@ export const RESULT_ERRORS={
   INVALID_CODE:{code:400,msg:"编码格式不正确。"},
   INVALID_CONFIG:{code:400,msg:"配置不合法。"},
   INVALID_POLICY:{code:400,msg:"策略不合法。"},
-  INVALID_USERNAME:{code:400,msg:"用户名须为 3–64 位字母、数字或 _ . -。"},
+  INVALID_USERNAME:{code:400,msg:"请输入有效邮箱；已有传统用户名仍可登录。"},
   INVALID_PASSWORD:{code:400,msg:"密码至少 12 个字符。"},
   INVALID_CREDENTIALS:{code:401,msg:"用户名或密码错误。"},
   INVALID_IDENTITY:{code:400,msg:"登录身份不合法。"},

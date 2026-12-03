@@ -1,11 +1,13 @@
 import { createHmac, createHash } from 'node:crypto'
+import {normalizeEmail} from '../account/email.js'
 
 export const FIELD_TYPES = ['text','number','date','datetime','single_select','multi_select','boolean'] as const
 export type FieldType = typeof FIELD_TYPES[number]
 export type FieldValue = string | number | boolean | string[] | null
 export type FieldRule = { id: bigint; code: string; name: string; type: string; required: boolean; uniqueEnabled: boolean; enabled: boolean; options: unknown; sort: number }
 export type FieldOption = { code: string; name: string }
-export const BASE_FIELDS = ['name','mobile','idCard'] as const
+export const BASE_FIELDS = ['name','mobile','idCard','email'] as const
+export const BASE_FIELD_NAMES=['姓名','手机号','身份证号','邮箱'] as const
 export type BaseField = typeof BASE_FIELDS[number]
 const reserved = new Set(['id','personId','status','extraFields','createdAt','updatedAt','createdAppId','createdBy','updatedAppId','updatedBy','__proto__','constructor','prototype'])
 export const isBase = (code: string): code is BaseField => BASE_FIELDS.some(x=>x===code)
@@ -26,6 +28,7 @@ export function validateRule(rule: FieldRule): void {
       !FIELD_TYPES.some(x=>x===rule.type) || !Number.isSafeInteger(rule.sort) || Math.abs(rule.sort)>2147483647 ||
       typeof rule.required !== 'boolean' || typeof rule.enabled !== 'boolean' || typeof rule.uniqueEnabled !== 'boolean') throw new PersonError('INVALID_FIELD_RULE',rule.code)
   if (isBase(rule.code) && (rule.type !== 'text' || !rule.enabled)) throw new PersonError('INVALID_FIELD_RULE',rule.code)
+  if(rule.code==='email'&&!rule.uniqueEnabled)throw new PersonError('INVALID_FIELD_RULE',rule.code)
   if (rule.uniqueEnabled && (!rule.enabled || ['boolean','multi_select'].includes(rule.type))) throw new PersonError('INVALID_FIELD_RULE',rule.code)
   if (rule.required && !rule.enabled) throw new PersonError('INVALID_FIELD_RULE',rule.code)
   if (['single_select','multi_select'].includes(rule.type)) {
@@ -50,6 +53,7 @@ export function normalize(rule: FieldRule, raw: unknown): FieldValue {
   switch(rule.type) {
     case 'text': {
       if (typeof raw!=='string' || raw.length>10000 || raw.includes('\u0000')) return fail()
+      if(rule.code==='email')return raw.trim()?normalizeEmail(raw)??fail():null
       return raw.trim() || null
     }
     case 'number': {

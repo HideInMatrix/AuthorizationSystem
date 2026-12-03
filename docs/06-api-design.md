@@ -162,3 +162,7 @@ OIDC UserInfo 返回当前认证主体的 sub 以及应用获准读取的信息�
 ### v0.1.8 自动授权及来源查询
 
 accessPolicy 支持 auto（新应用默认）、authorized（指定）、authenticated（认证后访问）；已有策略不自动变更。自动授权记录由真实身份认证服务端创建，管理员个人 deny 优先，default 恢复规则，不直接覆盖自动记录。新增超级管理员 GET /api/v1/admin/registration-sources（含已删除应用）、GET /api/v1/admin/applications/:id/members?page=1&pageSize=20&filter=registered（all/registered/allowed/denied）、GET /api/v1/admin/persons/:id/applications。人员及账号列表支持 registeredAppId、registrationMethod、status、registeredFrom/registeredTo（UTC 日期，下界含、上界不含），人员另支持 createdAppId。管理员查询返回 createdSource、registeredSource、registrationMethod、registeredAt；普通管理员仍受组织范围和 account.read 约束，业务 API 不新增来源字段。自动授权的记录和审计原子提交，注册来源在账号创建事务中写入；不自动认领已有档案。
+
+### v0.1.9 邮箱字段
+
+人员接口增加 email 字段，邮箱资料继续存于加密人员档案内；应用读取邮箱须具有 email 读权限。注册表单以及小程序注册对象须提交邮箱，自动作为规范化的唯一 username。可信服务器为已知人员开通第三方账号时使用其已有邮箱；未授予邮箱读取权限时不在账号开通响应中返回邮箱登录名。已有账号的传统用户名仍可登录。

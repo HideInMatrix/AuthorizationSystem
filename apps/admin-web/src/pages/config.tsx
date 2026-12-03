@@ -13,17 +13,17 @@ function FieldsPage(){
   {editing&&<FieldEditor key={editing==='new'?'new':editing.id} existing={editing==='new'?undefined:editing} close={()=>setEditing(null)} reload={load.reload}/>}</>
 }
 function FieldEditor({existing,close,reload}:{existing?:FieldDef;close:()=>void;reload:()=>void}){
-  const [type,setType]=useState(existing?.type??'text'),actions=useActions(),base=!!existing&&['name','mobile','idCard'].includes(existing.code)
+  const [type,setType]=useState(existing?.type??'text'),actions=useActions(),base=!!existing&&['name','mobile','idCard','email'].includes(existing.code)
   const isOptions=type==='single_select'||type==='multi_select'
   return <Panel title={existing?'编辑字段：'+existing.name:'新增动态字段'} description="启用新的必填或唯一规则前，系统会检查已有档案。"><Form onSubmit={data=>actions.run(async()=>{
     const options=isOptions?value(data,'options').split('\n').map(s=>s.trim()).filter(Boolean).map(line=>{const pos=line.indexOf('|');if(pos<1)throw new Error('选项须为 编码|显示名称 格式');return {code:line.slice(0,pos).trim(),name:line.slice(pos+1).trim()}}):null
-    const body={name:value(data,'name'),required:checked(data,'required'),uniqueEnabled:!['boolean','multi_select'].includes(type)&&checked(data,'unique'),enabled:base||checked(data,'enabled'),sort:Number(value(data,'sort')),options}
+    const body={name:value(data,'name'),required:checked(data,'required'),uniqueEnabled:existing?.code==='email'||(!['boolean','multi_select'].includes(type)&&checked(data,'unique')),enabled:base||checked(data,'enabled'),sort:Number(value(data,'sort')),options}
     if(existing)await api('/admin/person-fields/'+existing.id,'PATCH',body)
     else await api('/admin/person-fields','POST',{...body,code:value(data,'code'),type})
     reload();close()
   })}><div className="form-grid"><Field label="字段名称"><Input name="name" required defaultValue={existing?.name}/></Field><Field label="字段编码" help="创建后不可更改"><Input name="code" required pattern="[a-zA-Z][a-zA-Z0-9_]{0,63}" defaultValue={existing?.code} disabled={!!existing}/></Field><Field label="数据类型"><Select value={type} onChange={e=>setType(e.target.value)} disabled={!!existing}>{Object.entries(typeNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}</Select></Field><Field label="显示排序"><Input name="sort" type="number" required defaultValue={existing?.sort??0}/></Field></div>
   {isOptions&&<Field label="可选项" help="每行一个选项，格式：编码|显示名称"><Textarea name="options" required defaultValue={existing?.options?.map(o=>o.code+'|'+o.name).join('\n')} placeholder={'a|选项一\nb|选项二'}/></Field>}
-  <div className="check-grid"><Check name="enabled" defaultChecked={existing?.enabled??true} label="启用字段" disabled={base}/><Check name="required" defaultChecked={existing?.required??false} label="必填"/><Check name="unique" defaultChecked={existing?.uniqueEnabled??false} disabled={['boolean','multi_select'].includes(type)} label="参与唯一性检测"/></div><FormButtons busy={actions.busy} cancel={close}/></Form></Panel>
+  <div className="check-grid"><Check name="enabled" defaultChecked={existing?.enabled??true} label="启用字段" disabled={base}/><Check name="required" defaultChecked={existing?.required??false} label="必填"/><Check name="unique" defaultChecked={existing?.code==='email'||(existing?.uniqueEnabled??false)} disabled={existing?.code==='email'||['boolean','multi_select'].includes(type)} label="参与唯一性检测"/></div><FormButtons busy={actions.busy} cancel={close}/></Form></Panel>
 }
 function TypesPage({relation}:{relation:boolean}){
   const path=relation?'/admin/relation-types':'/admin/identity-types',load=useData<(IdentityType|RelationType)[]>(path),[editing,setEditing]=useState<IdentityType|RelationType|'new'|null>(null),actions=useActions()

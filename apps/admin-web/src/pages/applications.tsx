@@ -23,7 +23,7 @@ function DeleteApplication({app,cancel,onDeleted}:{app:App;cancel:()=>void;onDel
     </Form>
   </Panel>
 }
-function PolicyFields({app}:{app?:App}){return <><Field label="注册策略" help="开放注册允许自主创建账号；未关联第三方渠道的应用允许密码注册，自动授权策略下注册后直接加入。"><Select name="registrationPolicy" defaultValue={app?.registrationPolicy??'closed'}><option value="closed">关闭注册</option><option value="open">开放注册</option></Select></Field><Field label="应用准入" help="自动授权：可信登录后加入应用，个人禁止优先；配置第三方渠道时新成员须经对应渠道认证。"><Select name="accessPolicy" defaultValue={app?.accessPolicy??'auto'}><option value="auto">自动授权（推荐）</option><option value="authorized">指定授权</option><option value="authenticated">认证后访问</option></Select></Field></>}
+function PolicyFields({app}:{app?:App}){return <><Field label="注册策略" help="开放注册需授予邮箱字段写权限；邮箱自动作为登录账号。未关联第三方渠道的应用允许密码注册，自动授权策略下注册后直接加入。"><Select name="registrationPolicy" defaultValue={app?.registrationPolicy??'closed'}><option value="closed">关闭注册</option><option value="open">开放注册</option></Select></Field><Field label="应用准入" help="自动授权：可信登录后加入应用，个人禁止优先；配置第三方渠道时新成员须经对应渠道认证。"><Select name="accessPolicy" defaultValue={app?.accessPolicy??'auto'}><option value="auto">自动授权（推荐）</option><option value="authorized">指定授权</option><option value="authenticated">认证后访问</option></Select></Field></>}
 function ApplicationDetail({id,me,close,onChange,onDelete}:{id:string;me:Me;close:()=>void;onChange:()=>void;onDelete:(app:App)=>void}){
   const load=useData<AppDetail>('/admin/applications/'+id),[tab,setTab]=useState('basic'),actions=useActions()
   const path='/admin/applications/'+id

@@ -5,6 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {isIP} from 'node:net'
 import {publicOrigins,trustedProxies} from './proxy.js'
+import {normalizeLogin} from '../account/email.js'
 import { AccountService } from '../account/account.service.js'
 import { AccessService,AccessError,type AutoMethod,type VerifiedIdentity } from '../access/access.service.js'
 import { PersonService } from '../person/person.service.js'
@@ -78,7 +79,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       }},
       pkce:{required:()=>true},
       scopes:['openid','profile'],
-      claims:{openid:['sub'],profile:['name','mobile','idCard','extraFields','identities']},
+      claims:{openid:['sub'],profile:['name','mobile','idCard','email','extraFields','identities']},
       conformIdTokenClaims:true,
       // No offline_access scope or refresh grant: the provider's default
       // issuance policy will not issue Refresh Tokens.
@@ -258,15 +259,15 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(app.registrationPolicy!=='open')return null
     const allowed=await this.access.fieldCodes(appId,'write')
     const rules=(await this.persons.listFields()).filter(f=>f.enabled)
-    if(rules.some(f=>f.required&&!allowed.has(f.code)))return null
+    if(!rules.some(f=>f.code==='email'&&f.type==='text'&&f.uniqueEnabled&&allowed.has(f.code))||rules.some(f=>f.required&&!allowed.has(f.code)))return null
     return rules.filter(f=>allowed.has(f.code)).map(f=>{
-      const label=escape(f.name),name='field_'+escape(f.code),required=f.required?' required':''
+      const label=escape(f.code==='email'?'邮箱（登录账号）':f.name),name='field_'+escape(f.code),required=f.required||f.code==='email'?' required':''
       const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
       if(f.type==='single_select'||f.type==='boolean'){
         const values=f.type==='boolean'?[{code:'true',name:'是'},{code:'false',name:'否'}]:options
         return '<label>'+label+'<select name="'+name+'"'+required+'><option value="">请选择</option>'+values.map(o=>'<option value="'+escape(o.code)+'">'+escape(o.name)+'</option>').join('')+'</select></label>'
       }
-      return '<label>'+label+(f.type==='multi_select'?'（以逗号分隔选项编码）':'')+'<input name="'+name+'"'+required+' maxlength="1000"'+(f.type==='date'?' type="date"':'')+'></label>'
+      return '<label>'+label+(f.type==='multi_select'?'（以逗号分隔选项编码）':'')+'<input name="'+name+'"'+required+' maxlength="'+(f.code==='email'?254:1000)+'"'+(f.code==='email'?' type="email" autocomplete="email"':f.type==='date'?' type="date"':'')+'></label>'
     }).join('')
   }
   private async registrationValues(appId:bigint,data:URLSearchParams){
@@ -386,12 +387,12 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const action='/oidc/interaction/'+encodeURIComponent(uid)
     if(details.prompt.name==='login'){
       const message=error?'<p role="alert">'+escape(error)+'</p>':''
-      const loginFields='<label>用户名<input name="username" required maxlength="64" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
+      const loginFields='<label>邮箱 / 已有账号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
       if(pending&&pending.clientId===client.clientId){
         const appId=parseId(client.clientId)
         const app=await this.access.getApp(appId)
         const form=await this.registrationForm(appId)
-        const register=app.registrationPolicy==='open'?(form===null?'<hr><p>注册字段尚未配置完整，请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>填写资料后将创建并激活统一账号，同时绑定已验证的第三方身份。已有人员档案请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册并绑定</button></form></details>'):''
+        const register=app.registrationPolicy==='open'?(form===null?'<hr><p>注册字段尚未配置完整（邮箱及必填字段需有写权限），请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>填写资料后将创建并激活统一账号，同时绑定已验证的第三方身份。已有人员档案请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册并绑定</button></form></details>'):''
         return response(res,200,intro+message+'<p>第三方身份已验证。可登录已有账号确认绑定。</p><p>首次绑定完成后自动进入应用，后续无需再次绑定。</p><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form>'+register,formOrigins)
       }
       const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&p.kind!=='wechat_mini'):[]
@@ -401,7 +402,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const appId=parseId(client.clientId),app=await this.access.getApp(appId)
         if(app.registrationPolicy==='open'&&(await this.external.list(appId)).length===0){
           const fields=await this.registrationForm(appId)
-          passwordRegister=fields===null?'<hr><p>注册字段尚未配置完整，请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>注册新人员及密码账号；已有人员请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+fields+'<label>用户名<input name="username" required maxlength="64" autocomplete="username"></label><label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册并进入应用</button></form></details>'
+          passwordRegister=fields===null?'<hr><p>注册字段尚未配置完整（邮箱及必填字段需有写权限），请联系管理员。</p>':'<hr><details'+(error?' open':'')+'><summary>没有统一账号？注册新账号</summary><p>注册新人员及密码账号；已有人员请联系管理员核验。</p><form action="'+action+'" method="post">'+hidden+fields+'<label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册并进入应用</button></form></details>'
         }
       }
       return response(res,200,intro+message+(bindingOnly?'<p>请先完成企业微信身份验证。</p>':'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>')+buttons+passwordRegister,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
@@ -477,8 +478,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           let account
           try{
             const input=await this.registrationValues(appId,data)
-            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('username')??'',data.get('password')??'')
-          }catch{await this.render(req,res,uid,'无法注册。请检查用户名、密码和资料；已有人员档案请联系管理员核验。');return}
+            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('password')??'')
+          }catch{await this.render(req,res,uid,'无法注册。请检查邮箱、密码和资料；已有人员档案请联系管理员核验。');return}
           if(!await this.admitLogin(account.personId,clientId,'password',undefined,true))return response(res,403,'<h1>统一认证中心</h1><p>注册成功，账号已激活；当前应用需要管理员授权。</p>')
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false});return
         }
@@ -486,7 +487,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(!pending||pending.clientId!==clientId||data.has('provider'))throw new Error('Invalid registration')
           const appId=parseId(clientId)
           if((await this.access.getApp(appId)).registrationPolicy!=='open'){await this.render(req,res,uid,'当前应用已关闭注册。');return}
-          if(await this.registrationForm(appId)===null){await this.render(req,res,uid,'注册字段尚未配置完整，请联系管理员。');return}
+          if(await this.registrationForm(appId)===null){await this.render(req,res,uid,'注册字段尚未配置完整（邮箱及必填字段需有写权限），请联系管理员。');return}
           let account
           try{
             const input=await this.registrationValues(appId,data)
@@ -494,7 +495,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
             account=await this.accounts.registerExternal(source,this.persons,input,pending.identity,pending.kind)
-          }catch{await this.render(req,res,uid,'无法注册。请检查填写资料；已有档案请联系管理员核验，或登录已有账号。');return}
+          }catch{await this.render(req,res,uid,'无法注册。请检查邮箱及填写资料；已有档案请联系管理员核验，或登录已有账号。');return}
           await this.redis.del(this.pendingKey(uid))
           if(!await this.admitLogin(account.personId,clientId,pending.kind,pending.identity,true)){
             if(hosted||bindingOnly)return response(res,403,'<h1>统一认证中心</h1><p>注册成功，统一账号已激活并绑定第三方身份。</p><p>当前应用需要管理员授权。请获得访问权限后重新打开应用，无需再次注册。</p>')
@@ -503,7 +504,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
         }
         const username=data.get('username')??'',password=data.get('password')??''
-        if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+username.toLowerCase(),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
+        if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+(normalizeLogin(username)??username.toLowerCase()),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
         let account
         try{account=await this.accounts.authenticate(username,password)}catch{await this.render(req,res,uid,'用户名或密码错误');return}
         const joining=mode==='bind'&&pending&&pending.clientId===clientId

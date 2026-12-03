@@ -6,6 +6,8 @@ import type { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from '../access/lock.js'
 import { hashPassword, verifyPassword } from './password.js'
+import {normalizeEmail,normalizeLogin} from './email.js'
+import {PersonVault} from '../person/person-vault.js'
 import { PersonService } from '../person/person.service.js'
 export class AccountError extends Error {constructor(readonly code:string){super(code)}}
 type ExternalIdentity={provider:string;namespace:string;subject:string}
@@ -15,8 +17,9 @@ function external(value:ExternalIdentity){
   return {provider:value.provider,namespace:value.namespace,subject:value.subject}
 }
 function usernameOf(value:string){
-  if(typeof value!=='string'||!/^[a-zA-Z0-9_.-]{3,64}$/.test(value))throw new AccountError('INVALID_USERNAME')
-  return value.toLowerCase()
+  const username=normalizeLogin(value)
+  if(!username)throw new AccountError('INVALID_USERNAME')
+  return username
 }
 type AccountRow={personId:bigint;username:string|null;passwordHash:string|null;status:string;createdAt:Date;updatedAt:Date}
 function dto(row:AccountRow){return {personId:serializeId(row.personId),username:row.username,hasPassword:!!row.passwordHash,status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}}
@@ -33,7 +36,7 @@ export class AccountService {
    * Never use createOrMatch result alone as evidence of identity. */
   async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false,registrationMethod?:string){
     serializeId(personId)
-    const username=input.username===undefined?null:usernameOf(input.username)
+    let username=input.username===undefined?null:usernameOf(input.username)
     if((username===null)!==(input.password===undefined))throw new AccountError('PASSWORD_PAIR_REQUIRED')
     const binding=input.verifiedExternal===undefined?null:external(input.verifiedExternal)
     if(!username&&!binding)throw new AccountError('LOGIN_REQUIRED')
@@ -44,6 +47,12 @@ export class AccountService {
       if(requireOpenRegistration){const app=source.appId?await tx.orm.public.Application.where({id:source.appId}).first():null;if(app?.status!=='active'||app.registrationPolicy!=='open')throw new AccountError('REGISTRATION_CLOSED')}
       const p=await tx.orm.public.Person.where({id:personId}).first()
       if(!p||p.status!=='active')throw new AccountError('PERSON_UNAVAILABLE')
+      const email=normalizeEmail(new PersonVault().open(p).extraFields.email)
+      // Trusted server registration of an existing person uses their recorded email;
+      // it never claims another person merely by matching email.
+      if(requireOpenRegistration){if(!email)throw new AccountError('INVALID_USERNAME');username=email}
+      else if(email&&username&&username!==email)throw new AccountError('INVALID_USERNAME')
+      else if(email&&!username&&binding)username=email
       if(await tx.orm.public.Account.where({personId}).first())throw new AccountError('ACCOUNT_EXISTS')
       if(username&&await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
       if(binding&&await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
@@ -64,23 +73,24 @@ export class AccountService {
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(app?.status!=='active'||app.registrationPolicy!=='open')throw new AccountError('REGISTRATION_CLOSED')
       if(await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
-      await persons.createForRegistration(tx,source,personId,input)
+      const username=await persons.createForRegistration(tx,source,personId,input)
+      if(await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
       const now=new Date()
-      const row=await tx.orm.public.Account.create({personId,username:null,passwordHash:null,registrationMethod:registrationMethod??binding.provider,status:'active',...source.createdFields(now)})
+      const row=await tx.orm.public.Account.create({personId,username,passwordHash:null,registrationMethod:registrationMethod??binding.provider,status:'active',...source.createdFields(now)})
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
     })
   }
   /** Public application registration, only when no external channel is configured. */
-  async registerPassword(source:OperationSource,persons:PersonService,input:unknown,usernameInput:string,password:string){
+  async registerPassword(source:OperationSource,persons:PersonService,input:unknown,password:string){
     if(!source.appId)throw new AccountError('FORBIDDEN')
-    const appId=source.appId,username=usernameOf(usernameInput),passwordHash=await hashPassword(password),personId=await this.ids.next()
+    const appId=source.appId,passwordHash=await hashPassword(password),personId=await this.ids.next()
     return this.audit.mutate(source,{action:'account.register',resourceType:'account',resourceId:personId,relatedResourceId:personId,authorizationSource:'password'},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(app?.status!=='active'||app.registrationPolicy!=='open'||(await tx.orm.public.ApplicationAuthProvider.where({appId}).first()))throw new AccountError('REGISTRATION_CLOSED')
+      const username=await persons.createForRegistration(tx,source,personId,input)
       if(await tx.orm.public.Account.where({username}).first())throw new AccountError('USERNAME_EXISTS')
-      await persons.createForRegistration(tx,source,personId,input)
       const now=new Date()
       return dto(await tx.orm.public.Account.create({personId,username,passwordHash,registrationMethod:'password',status:'active',...source.createdFields(now)}))
     })
@@ -89,7 +99,7 @@ export class AccountService {
   async list(page=1,size=20){return (await this.db.client.orm.public.Account.orderBy(r=>r.personId.asc()).offset((page-1)*size).limit(size).all()).map(dto)}
   async forPerson(personId:bigint){serializeId(personId);const row=await this.db.client.orm.public.Account.where({personId}).first();return row?dto(row):null}
   async authenticate(username:string,password:string){
-    const normalized=typeof username==='string'&&/^[a-zA-Z0-9_.-]{3,64}$/.test(username)?username.toLowerCase():''
+    const normalized=normalizeLogin(username)??''
     const row=normalized?await this.db.client.orm.public.Account.where({username:normalized}).first():null
     const valid=await verifyPassword(password,row?.passwordHash??null)
     if(!valid||!row||row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')

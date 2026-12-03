@@ -2,9 +2,9 @@ import { Injectable,type OnModuleInit } from '@nestjs/common'
 import { DatabaseService } from '../prisma/database.module.js'
 import { AuditService, type Transaction } from '../common/audit.service.js'
 import { SnowflakeService } from '../common/snowflake.service.js'
-import type { OperationSource } from '../common/operation-source.js'
+import { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
-import { BASE_FIELDS, isBase, normalize, validateRule, UniqueKeys, PersonError, type FieldRule, type FieldValue, type FieldOption, type FieldType } from './person-fields.js'
+import { BASE_FIELDS, BASE_FIELD_NAMES, isBase, normalize, validateRule, UniqueKeys, PersonError, type FieldRule, type FieldValue, type FieldOption, type FieldType } from './person-fields.js'
 
 import {rotateUniqueIndex} from './unique-rotation.js'
 import { PersonVault,encryptProfiles } from './person-vault.js'
@@ -29,11 +29,12 @@ function readValues(row:PersonRow,vault:PersonVault): Values {
 }
 function split(values:Values) {
   const extras:Values=Object.create(null)
-  for (const [key,value] of Object.entries(values)) if (!isBase(key) && value!==null) extras[key]=value
+  for (const [key,value] of Object.entries(values)) if ((!isBase(key)||key==='email') && value!==null) extras[key]=value
   return {name:values.name as string|null??null,mobile:values.mobile as string|null??null,idCard:values.idCard as string|null??null,extraFields:extras}
 }
 function dto(row:PersonRow,vault:PersonVault) {
-  return {personId:serializeId(row.id),...vault.open(row),status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}
+  const profile=vault.open(row),{email,...extraFields}=profile.extraFields
+  return {personId:serializeId(row.id),...profile,email:typeof email==='string'?email:null,extraFields,status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}
 }
 function ruleDto(rule:FieldRule) { return {...rule,id:serializeId(rule.id)} }
 
@@ -43,11 +44,18 @@ export class PersonService implements OnModuleInit {
   private readonly keys=new UniqueKeys(process.env.PERSON_UNIQUE_KEY)
   constructor(private readonly database:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService) {}
 
-  async onModuleInit(){await encryptProfiles(this.database,this.vault);await rotateUniqueIndex(this.database,this.vault,this.keys)}
+  async onModuleInit(){
+    await encryptProfiles(this.database,this.vault)
+    await rotateUniqueIndex(this.database,this.vault,this.keys)
+    const fields=await this.database.client.orm.public.PersonField.all()
+    // Add only the missing field definition on an initialized installation.
+    // Never guess existing people’s email addresses or change existing usernames.
+    if(!fields.some(f=>f.code==='email')&&BASE_FIELDS.filter(code=>code!=='email').every(code=>fields.some(f=>f.code===code)))await this.initializeFields(OperationSource.system())
+  }
 
   private async rules(tx:Transaction):Promise<FieldRule[]> {
     const rows=await tx.orm.public.PersonField.orderBy(f=>f.id.asc()).all()
-    if (!BASE_FIELDS.every(code=>rows.some(r=>r.code===code))) throw new PersonError('FIELD_RULES_NOT_INITIALIZED')
+    if (!BASE_FIELDS.filter(code=>code!=='email').every(code=>rows.some(r=>r.code===code))) throw new PersonError('FIELD_RULES_NOT_INITIALIZED')
     return rows
   }
   private async checkKey(tx:Transaction) {
@@ -65,11 +73,11 @@ export class PersonService implements OnModuleInit {
     return this.audit.mutate(source,{action:'person.field.initialize',resourceType:'person_field'},async tx=>{
       await lockRules(tx)
       const existing=await tx.orm.public.PersonField.all()
-      const names=['姓名','手机号','身份证号']
+      const names=BASE_FIELD_NAMES
       for (const [i,code] of BASE_FIELDS.entries()) {
         if(existing.some(r=>r.code===code)) continue
         const now=new Date()
-        await tx.orm.public.PersonField.create({id:ids[i],code,name:names[i],type:'text',required:false,uniqueEnabled:false,enabled:true,options:null,sort:i,createdAt:now,updatedAt:now})
+        await tx.orm.public.PersonField.create({id:ids[i],code,name:names[i],type:'text',required:false,uniqueEnabled:code==='email',enabled:true,options:null,sort:i,createdAt:now,updatedAt:now})
       }
       return (await this.rules(tx)).map(ruleDto)
     })
@@ -128,12 +136,12 @@ export class PersonService implements OnModuleInit {
       if(code==='extraFields') {
         for(const [extra,value] of Object.entries(object(raw))) {
           const rule=map.get(extra)
-          if(isBase(extra)||!rule?.enabled) throw new PersonError('FIELD_NOT_AVAILABLE',extra)
+          if((isBase(extra)&&extra!=='email')||!rule?.enabled||Object.hasOwn(values,extra)) throw new PersonError('FIELD_NOT_AVAILABLE',extra)
           values[extra]=normalize(rule,value)
         }
       } else {
         const rule=map.get(code)
-        if(!isBase(code)||!rule?.enabled) throw new PersonError('FIELD_NOT_AVAILABLE',code)
+        if(!isBase(code)||!rule?.enabled||Object.hasOwn(values,code)) throw new PersonError('FIELD_NOT_AVAILABLE',code)
         values[code]=normalize(rule,raw)
       }
     }
@@ -160,10 +168,14 @@ export class PersonService implements OnModuleInit {
    * claim a person solely from a match on contact details. */
   async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown){
     const rules=await this.prepare(tx),values=this.inputValues(input,rules),entries=this.entries(values,rules)
+    const emailRule=rules.find(r=>r.code==='email')
+    if(!emailRule?.enabled||emailRule.type!=='text'||!emailRule.uniqueEnabled||typeof values.email!=='string')throw new PersonError('FIELD_VALIDATION_FAILED','email')
+    if(!source.appId||!(await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId,fieldId:emailRule.id}).first())?.canWrite)throw new PersonError('FIELD_NOT_AVAILABLE','email')
     if((await this.matches(tx,entries)).size)throw new PersonError('REGISTRATION_EXISTING_PERSON')
     this.required(values,rules)
     await tx.orm.public.Person.create({id,status:'active',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
     for(const {fieldId,valueKey} of entries)await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
+    return values.email
   }
   async createOrMatch(source:OperationSource,input:unknown) {
     const id=await this.ids.next()

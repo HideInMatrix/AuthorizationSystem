@@ -1,6 +1,7 @@
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 import type {IncomingMessage,ServerResponse} from 'node:http'
 import type {DatabaseService} from './prisma/database.module.js'
+import {normalizeEmail} from './account/email.js'
 import {initializeSystem} from './bootstrap.js'
 
 export async function needsSetup(db:DatabaseService){
@@ -29,7 +30,7 @@ export class Setup {
       res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+this.adminOrigin+"; frame-ancestors 'none'; base-uri 'none'"})
       res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>系统初始化</title><style>body{margin:0;background:#f3f5f8;color:#203047;font:15px system-ui,sans-serif}main{max-width:420px;margin:8vh auto;padding:32px;background:white;border:1px solid #e1e6ed;border-radius:14px}h1{font-size:25px}p{line-height:1.7;color:#627083}label{display:block;margin:17px 0}input{box-sizing:border-box;width:100%;padding:11px;margin-top:7px;border:1px solid #bdc8d6;border-radius:7px;font:inherit}button{width:100%;padding:12px;background:#203b65;color:white;border:0;border-radius:7px;font:inherit}a{color:#203b65}</style><main>'+html+'</main></html>')
     }
-    const form=(message='')=>send(200,'<h1>首次初始化</h1><p>'+ (this.hooks?.description??'创建集团根组织与超级管理员。') +'此链接仅能使用一次。</p>'+(message?'<p role="alert">'+message+'</p>':'')+'<form method="post"><label>集团名称<input name="rootName" required maxlength="200"></label><label>管理员用户名<input name="username" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9_.\\-]{3,64}" autocomplete="username"></label><label>管理员密码<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><label>确认密码<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button type="submit">初始化系统</button></form>')
+    const form=(message='')=>send(200,'<h1>首次初始化</h1><p>'+ (this.hooks?.description??'创建集团根组织与超级管理员。') +'此链接仅能使用一次。</p>'+(message?'<p role="alert">'+message+'</p>':'')+'<form method="post"><label>集团名称<input name="rootName" required maxlength="200"></label><label>管理员邮箱（登录账号）<input name="username" type="email" required maxlength="254" autocomplete="username"></label><label>管理员密码<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><label>确认密码<input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button type="submit">初始化系统</button></form>')
     try{
       const token=(req.url??'').match(/^\/([a-f0-9]{64})$/)?.[1]??''
       if(!this.valid(token)||!await this.required()){send(404,'<h1>初始化链接无效</h1><p>链接已失效或系统已经初始化。</p>');return}
@@ -43,7 +44,7 @@ export class Setup {
         const data=new URLSearchParams(body)
         if(['rootName','username','password','confirm'].some(k=>data.getAll(k).length!==1)){form('请完整填写表单。');return}
         const rootName=data.get('rootName')!,username=data.get('username')!,password=data.get('password')!
-        if(password!==data.get('confirm')||password.length<12||Buffer.byteLength(password)>512||!rootName.trim()||rootName.length>200||!/^[a-zA-Z0-9_.-]{3,64}$/.test(username)){form('请检查集团名称、用户名及密码，两次密码必须一致。');return}
+        if(password!==data.get('confirm')||password.length<12||Buffer.byteLength(password)>512||!rootName.trim()||rootName.length>200||!normalizeEmail(username)){form('请检查集团名称、邮箱及密码，两次密码必须一致。');return}
         if(!this.valid(token)){send(404,'<h1>链接已失效</h1>');return}
         const input={rootName,username,password}
         if(this.hooks)await this.hooks.initialize(input)
