@@ -125,7 +125,9 @@ export class ExternalLoginService{
   async remove(source:OperationSource,id:bigint){
     await this.audit.mutate(source,{action:'auth_provider.remove',resourceType:'auth_provider',resourceId:id},async tx=>{
       await lockAccess(tx)
-      if(!await tx.orm.public.AuthProvider.where({id}).first())throw new AccessError('NOT_FOUND')
+      const row=await tx.orm.public.AuthProvider.where({id}).first()
+      if(!row)throw new AccessError('NOT_FOUND')
+      if(row.enabled)throw new AccessError('DELETE_REQUIRES_DISABLED')
       if(await tx.orm.public.ApplicationAuthProvider.where({providerId:id}).first())throw new AccessError('REFERENCE_CONFLICT')
       await tx.orm.public.AuthProvider.where({id}).delete()
     })

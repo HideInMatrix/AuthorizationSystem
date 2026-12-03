@@ -71,7 +71,7 @@ export class AccessService {
       const authConfig=configOf({...storedConfig(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.channelPolicy===undefined?{}:{channelPolicy:patch.channelPolicy})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
       if(row.accessPolicy==='auto'&&policy.accessPolicy!=='auto')await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${id}`.affectedCount().build())
-      if(JSON.stringify(explicitPolicy(row.authConfig))!==JSON.stringify(authConfig.channelPolicy))await revokeApplicationRecords(tx,String(id))
+      if((row.status==='active'&&status==='disabled')||JSON.stringify(explicitPolicy(row.authConfig))!==JSON.stringify(authConfig.channelPolicy))await revokeApplicationRecords(tx,String(id))
       await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
     })
   }
@@ -80,6 +80,7 @@ export class AccessService {
       await lockAccess(tx)
       const row=await requireApp(tx,id)
       if(typeof confirmName!=='string'||confirmName!==row.name)throw new AccessError('APP_DELETE_CONFIRMATION')
+      if(row.status!=='disabled')throw new AccessError('DELETE_REQUIRES_DISABLED')
       const now=new Date()
       // Keep the row for historical foreign keys and audit attribution.
       // The tombstone is not a public status and cannot be edited or restored.

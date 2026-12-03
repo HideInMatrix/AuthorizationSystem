@@ -185,6 +185,16 @@ export class AdminController{
     await this.auth.admin(h,'relation.write',{personId:row.fromPersonId===personId?row.toPersonId:row.fromPersonId})
     await this.affiliation.removeRelation(c.source,personId,relationId);return {ok:true}
   }
+  @Get('registration-settings')
+  async registrationSettings(@Headers('authorization') h:string){
+    await this.auth.admin(h);return this.accounts.registrationSettings()
+  }
+  @Put('registration-settings')
+  async setRegistrationSettings(@Headers('authorization') h:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['defaultPassword'])
+    if(!Object.hasOwn(body,'defaultPassword'))throw new AccessError('INVALID_REQUEST')
+    await this.accounts.setRegistrationPassword(c.source,body.defaultPassword);return {ok:true}
+  }
   @Get('accounts')
   async accountsList(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
     await this.auth.admin(h)
@@ -222,8 +232,10 @@ export class AdminController{
   async logins(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.admin(h);return this.accounts.identities(parseId(id))}
   @Delete('accounts/:id/identities/:login')
   async unbindLogin(@Headers('authorization') h:string,@Param('id') id:string,@Param('login') login:string){
-    const c=await this.auth.admin(h),accountId=parseId(id)
-    await this.accounts.unbind(c.source,accountId,parseId(login));await this.storage.revoke(c.source,accountId);return {ok:true}
+    const c=await this.auth.admin(h),accountId=parseId(id),own=c.principal.accountId===accountId
+    const session=own?await this.auth.runtime.currentSession(h).catch(()=>null):null
+    const revoked=await this.accounts.unbind(c.source,accountId,parseId(login),tx=>this.storage.revokeAfterUnbind(tx,accountId,session?.sessionId))
+    return {ok:true,reauthRequired:own&&revoked}
   }
   @Get('accounts/:id/sessions')
   async sessions(@Headers('authorization') h:string,@Param('id') id:string){

@@ -1,3 +1,4 @@
+import {Button} from '../components/ui/button'
 import {useState} from 'react'
 import {api,useData} from '../lib/api'
 import type {Field as FieldDef,IdentityType,RelationType} from '../lib/types'
@@ -5,7 +6,12 @@ import {PageTitle,Panel,DataState,Table,Status,Id,Input,Select,Textarea,Field,Ch
 const typeNames:Record<string,string>={text:'文本',number:'数字',date:'日期',datetime:'日期时间',single_select:'单选',multi_select:'多选',boolean:'布尔值'}
 export function ConfigPage(){
   const [tab,setTab]=useState('fields')
-  return <><PageTitle title="基础配置" description="动态维护人员字段、身份类型和关系类型，不预设业务身份或关系。"/><div className="segment">{[['fields','人员字段'],['identity','身份类型'],['relation','关系类型']].map(([key,name])=><button className={tab===key?'selected':''} key={key} onClick={()=>setTab(key)}>{name}</button>)}</div>{tab==='fields'?<FieldsPage/>:<TypesPage key={tab} relation={tab==='relation'}/>}</>
+  return <><PageTitle title="基础配置" description="动态维护人员字段、身份类型和关系类型，不预设业务身份或关系。"/><div className="segment">{[['fields','人员字段'],['identity','身份类型'],['relation','关系类型'],['registration','注册设置']].map(([key,name])=><button className={tab===key?'selected':''} key={key} onClick={()=>setTab(key)}>{name}</button>)}</div>{tab==='fields'?<FieldsPage/>:tab==='registration'?<RegistrationSettings/>:<TypesPage key={tab} relation={tab==='relation'}/>}</>
+}
+function RegistrationSettings(){
+  const load=useData<{configured:boolean;updatedAt:string|null}>('/admin/registration-settings'),actions=useActions()
+  const [password,setPassword]=useState(''),[confirm,setConfirm]=useState('')
+  return <Panel title="新用户默认初始密码" description="全局设置，仅影响此后通过第三方身份自主注册或受信应用开通的账号。"><DataState load={load}>{settings=><><div className="toolbar mb-3"><Status value={settings.configured}/><span>{settings.configured?'已配置初始密码':'尚未配置初始密码'}</span></div><p className="note mb-3">默认密码属于待激活凭证，不能单独用于登录或绑定已有人员。用户先通过已绑定第三方身份验证，再设置个人密码；不会覆盖现有账号。普通密码注册由用户自行设置密码。密码加密保存，不回显明文。</p><Form onSubmit={()=>actions.run(async()=>{if(password!==confirm)throw Error('两次密码不一致');await api('/admin/registration-settings','PUT',{defaultPassword:password});setPassword('');setConfirm('');load.reload()},'默认初始密码已保存')}><div className="form-grid"><Field label="默认初始密码" help="至少 12 个字符"><Input name="defaultPassword" type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" required minLength={12}/></Field><Field label="再次输入默认密码"><Input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} autoComplete="new-password" required minLength={12}/></Field></div><FormButtons busy={actions.busy} label="保存默认密码"/></Form>{settings.configured&&<Button className="secondary mt-3" disabled={actions.busy} onClick={()=>{if(window.confirm('清除仅影响后续新注册，不更改已有账号。继续？'))void actions.run(async()=>{await api('/admin/registration-settings','PUT',{defaultPassword:null});setPassword('');setConfirm('');load.reload()},'默认初始密码已清除')}}>清除默认密码</Button>}</>}</DataState></Panel>
 }
 function FieldsPage(){
   const load=useData<FieldDef[]>('/admin/person-fields'),[editing,setEditing]=useState<FieldDef|'new'|null>(null)

@@ -6,9 +6,9 @@ import type { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from '../access/lock.js'
 import {explicitPolicy,permitsChannel,providerKind,type RegistrationChannel} from '../access/channel-policy.js'
-import { hashPassword, verifyPassword } from './password.js'
+import { hashPassword, verifyPassword, validatePassword, isInitialPassword, hashInitialPassword, verifyInitialPassword } from './password.js'
 import {normalizeEmail,normalizeLogin} from './email.js'
-import {digest} from '../oidc/secrets.js'
+import {digest,ProtocolSecrets} from '../oidc/secrets.js'
 import {PersonVault} from '../person/person-vault.js'
 import { PersonService } from '../person/person.service.js'
 export class AccountError extends Error {constructor(readonly code:string){super(code)}}
@@ -24,7 +24,7 @@ function usernameOf(value:string){
   return username
 }
 type AccountRow={id:bigint;username:string|null;passwordHash:string|null;status:string;createdAt:Date;updatedAt:Date}
-function dto(row:AccountRow){return {personId:serializeId(row.id),username:row.username,hasPassword:!!row.passwordHash,status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}}
+function dto(row:AccountRow){return {personId:serializeId(row.id),username:row.username,hasPassword:!!row.passwordHash,initialPassword:isInitialPassword(row.passwordHash),status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}}
 async function account(tx:Transaction,id:bigint){
   serializeId(id)
   const row=await tx.orm.public.Person.where({id}).first()
@@ -34,6 +34,25 @@ async function account(tx:Transaction,id:bigint){
 @Injectable()
 export class AccountService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
+  async registrationSettings(){
+    const row=await this.db.client.orm.public.RegistrationSettings.where({id:1}).first()
+    return {configured:!!row,updatedAt:row?.updatedAt.toISOString()??null}
+  }
+  async setRegistrationPassword(source:OperationSource,password:unknown){
+    if(password!==null)validatePassword(password as string)
+    const cipher=password===null?null:new ProtocolSecrets().seal(password,'registration-default-password')
+    await this.audit.mutate(source,{action:'registration.password.configure',resourceType:'registration_settings',decision:cipher?'enabled':'disabled'},async tx=>{
+      await lockAccess(tx)
+      const old=await tx.orm.public.RegistrationSettings.where({id:1}).first()
+      if(cipher===null){if(old)await tx.orm.public.RegistrationSettings.where({id:1}).delete()}
+      else if(old)await tx.orm.public.RegistrationSettings.where({id:1}).update({defaultPasswordCipher:cipher,updatedAt:new Date()})
+      else await tx.orm.public.RegistrationSettings.create({id:1,defaultPasswordCipher:cipher,updatedAt:new Date()})
+    })
+  }
+  private async initialRegistrationHash(tx:Transaction){
+    const setting=await tx.orm.public.RegistrationSettings.where({id:1}).first()
+    return setting?hashInitialPassword(new ProtocolSecrets().open<string>(setting.defaultPasswordCipher,'registration-default-password')):null
+  }
   /** Caller must independently establish control of the person and external credential.
    * Never use createOrMatch result alone as evidence of identity. */
   async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false,channel?:RegistrationChannel){
@@ -60,7 +79,7 @@ export class AccountService {
       if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
       if(binding&&await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
       const now=new Date()
-      await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(now)})
+      await tx.orm.public.Person.where({id}).update({username,passwordHash:passwordHash??(requireOpenRegistration&&binding?await this.initialRegistrationHash(tx):null),...source.updatedFields(now)})
       const row=await account(tx,id)
       if(binding&&loginId!==null)await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
@@ -77,7 +96,7 @@ export class AccountService {
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(!app||app.status!=='active'||app.registrationPolicy!=='open'||(explicitPolicy(app.authConfig)&&(!registrationMethod||!await permitsChannel(tx,app,registrationMethod as RegistrationChannel,'registration'))))throw new AccountError('REGISTRATION_CLOSED')
       if(await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
-      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod==='wecom_workbench'&&!explicitPolicy(app.authConfig)?'wecom_web':registrationMethod??binding.provider,passwordHash:null})
+      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod==='wecom_workbench'&&!explicitPolicy(app.authConfig)?'wecom_web':registrationMethod??binding.provider,passwordHash:await this.initialRegistrationHash(tx)})
       const now=new Date()
       const row=await account(tx,id)
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
@@ -102,7 +121,7 @@ export class AccountService {
   async authenticate(username:string,password:string){
     const normalized=normalizeLogin(username)??''
     const row=normalized?await this.db.client.orm.public.Person.where({username:normalized}).first():null
-    const valid=await verifyPassword(password,row?.passwordHash??null)
+    const valid=await verifyPassword(password,isInitialPassword(row?.passwordHash??null)?null:row?.passwordHash??null)
     if(!valid||!row||row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
     return dto(row)
   }
@@ -127,7 +146,8 @@ export class AccountService {
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(!app||!await permitsChannel(tx,app,'password','login')||!await permitsChannel(tx,app,channel,'login'))throw new AccountError('FORBIDDEN')
       const row=await account(tx,id)
-      if(row.status!=='active'||row.passwordHash)throw new AccountError('FORBIDDEN')
+      if(row.status!=='active'||(row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('FORBIDDEN')
+      if(isInitialPassword(row.passwordHash)&&await verifyInitialPassword(password,row.passwordHash))throw new AccountError('INITIAL_PASSWORD_REUSE')
       if(!(await tx.orm.public.LoginIdentity.where({accountId:id,...value}).first()))throw new AccountError('FORBIDDEN')
       let verified=false
       for(const link of await tx.orm.public.ApplicationAuthProvider.where({appId}).all()){
@@ -147,7 +167,8 @@ export class AccountService {
     const passwordHash=await hashPassword(newPassword)
     await this.audit.mutate(source,{action:'account.password.change',resourceType:'account',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await account(tx,id)
-      if(row.status!=='active'||!row.username||!await verifyPassword(oldPassword,row.passwordHash))throw new AccountError('INVALID_CREDENTIALS')
+      if(row.status!=='active'||!row.username||!(isInitialPassword(row.passwordHash)?await verifyInitialPassword(oldPassword,row.passwordHash):await verifyPassword(oldPassword,row.passwordHash)))throw new AccountError('INVALID_CREDENTIALS')
+      if(isInitialPassword(row.passwordHash)&&await verifyInitialPassword(newPassword,row.passwordHash))throw new AccountError('INITIAL_PASSWORD_REUSE')
       await tx.orm.public.Person.where({id}).update({passwordHash,...source.updatedFields(new Date())})
     })
   }
@@ -174,15 +195,16 @@ export class AccountService {
     await this.get(id)
     return (await this.db.client.orm.public.LoginIdentity.where({accountId:id}).all()).map(r=>({id:serializeId(r.id),provider:r.provider,namespace:r.namespace,createdAt:r.createdAt.toISOString()}))
   }
-  async unbind(source:OperationSource,id:bigint,loginId:bigint){
+  async unbind(source:OperationSource,id:bigint,loginId:bigint,revoke?:(tx:Transaction)=>Promise<boolean>){
     serializeId(loginId)
-    await this.audit.mutate(source,{action:'account.identity.unbind',resourceType:'account',resourceId:id,relatedResourceId:loginId},async tx=>{
+    return this.audit.mutate(source,{action:'account.identity.unbind',resourceType:'account',resourceId:id,relatedResourceId:loginId},async tx=>{
       await lockAccess(tx);const row=await account(tx,id)
       const bindings=await tx.orm.public.LoginIdentity.where({accountId:id}).all()
       if(!bindings.some(r=>r.id===loginId))throw new AccountError('NOT_FOUND')
-      if(row.status==='active'&&bindings.length===1&&!(row.username&&row.passwordHash))throw new AccountError('LAST_LOGIN_REQUIRED')
+      if(row.status==='active'&&bindings.length===1&&!(row.username&&row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('LAST_LOGIN_REQUIRED')
       await tx.orm.public.LoginIdentity.where({id:loginId}).delete()
       await tx.orm.public.Person.where({id}).update(source.updatedFields(new Date()))
+      return revoke?await revoke(tx):false
     })
   }
   async setStatus(source:OperationSource,id:bigint,status:'active'|'disabled'){

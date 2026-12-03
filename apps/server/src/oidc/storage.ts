@@ -106,10 +106,34 @@ export class OidcStorage {
     if(uid!==undefined&&(typeof uid!=='string'||uid.length>200||!uid))throw new Error('INVALID_REQUEST')
     return this.audit.mutate(source,{action:'session.revoke',resourceType:'account',resourceId:accountId},tx=>this.revokeInTransaction(tx,accountId,uid))
   }
-  async revokeInTransaction(tx:Transaction,accountId:bigint,uid?:string){
+  /** Keep only the acting administrator's independently password-authenticated
+   * current session, never a federated or unknown-AMR session. */
+  async revokeAfterUnbind(tx:Transaction,accountId:bigint,currentAdminUid?:string){
+    await lockStorage(tx)
+    const row=currentAdminUid?await tx.orm.public.OidcRecord.where({model:'Session',accountId:String(accountId),uid:currentAdminUid}).first():null
+    if(row&&row.expiresAt.getTime()>Date.now()){
+      const payload=this.secrets.open<AdapterPayload>(row.cipher,row.model+':'+row.keyHash)
+      const grantId=payload.authorizations?.['authsys-admin']?.grantId
+      const grant=grantId?await tx.orm.public.OidcRecord.where({model:'Grant',keyHash:digest(grantId)}).first():null
+      if(payload.amr?.length===1&&payload.amr[0]==='pwd'&&grantId&&grant&&grant.accountId===String(accountId)&&grant.clientId==='authsys-admin'&&grant.expiresAt.getTime()>Date.now()){
+        await this.revokeInTransaction(tx,accountId,undefined,{uid:currentAdminUid!,keyHash:row.keyHash,grantId})
+        // Do not retain any business authorization under the preserved session.
+        for(const [client,authorization] of Object.entries(payload.authorizations??{})){
+          if(client==='authsys-admin')continue
+          if(authorization.grantId)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE grant_id=${authorization.grantId} OR (model='Grant' AND key_hash=${digest(authorization.grantId)})`.affectedCount().build())
+          delete payload.authorizations![client]
+        }
+        await tx.orm.public.OidcRecord.where({model:'Session',keyHash:row.keyHash}).update({cipher:this.secrets.seal(payload,'Session:'+row.keyHash)})
+        if(await tx.orm.public.OidcRecord.where({model:'Grant',keyHash:digest(grantId)}).first())return false
+      }
+    }
+    await this.revokeInTransaction(tx,accountId)
+    return true
+  }
+  async revokeInTransaction(tx:Transaction,accountId:bigint,uid?:string,keep?:{uid:string;keyHash:string;grantId:string}){
       await lockStorage(tx)
       const rows=await tx.orm.public.OidcRecord.where({model:'Session',accountId:String(accountId)}).all()
-      const sessions=rows.filter(r=>r.uid&&(uid===undefined||r.uid===uid))
+      const sessions=rows.filter(r=>r.uid&&r.uid!==keep?.uid&&(uid===undefined||r.uid===uid))
       if(uid!==undefined&&!sessions.length)throw new Error('NOT_FOUND')
       for(const row of sessions){
         const sessionUid=row.uid!,keyHash=digest(sessionUid)
@@ -119,7 +143,10 @@ export class OidcStorage {
         for(const grant of Object.values(payload.authorizations??{}))if(grant.grantId)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE grant_id=${grant.grantId} OR (model='Grant' AND key_hash=${digest(grant.grantId)})`.affectedCount().build())
         await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE session_uid=${sessionUid} OR (model='Session' AND key_hash=${row.keyHash})`.affectedCount().build())
       }
-      if(uid===undefined)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE account_id=${String(accountId)} AND model<>'RevokedSession'`.affectedCount().build())
+      if(uid===undefined){
+        if(keep)await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE account_id=${String(accountId)} AND model<>'RevokedSession' AND NOT (model='Session' AND key_hash=${keep.keyHash}) AND NOT (model='Grant' AND key_hash=${digest(keep.grantId)}) AND NOT (COALESCE(grant_id,'')=${keep.grantId} AND COALESCE(session_uid,'')=${keep.uid} AND COALESCE(client_id,'')='authsys-admin')`.affectedCount().build())
+        else await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE account_id=${String(accountId)} AND model<>'RevokedSession'`.affectedCount().build())
+      }
       return sessions.length
   }
   async rotateEncryption(){
@@ -127,6 +154,11 @@ export class OidcStorage {
       await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,3)`.returnsRow({locked:'pg/int4@1'}).build())
       await lockStorage(tx)
       let count=0
+      const setting=await tx.orm.public.RegistrationSettings.where({id:1}).first()
+      if(setting){
+        const cipher=this.secrets.rotate(setting.defaultPasswordCipher,'registration-default-password')
+        if(cipher!==setting.defaultPasswordCipher){await tx.orm.public.RegistrationSettings.where({id:1}).update({defaultPasswordCipher:cipher});count++}
+      }
       for(const row of await tx.orm.public.OidcClientConfig.all()){
         const secretCipher=row.secretCipher?this.secrets.rotate(row.secretCipher,'client:'+row.appId):null
         if(secretCipher!==row.secretCipher){await tx.orm.public.OidcClientConfig.where({appId:row.appId}).update({secretCipher});count++}

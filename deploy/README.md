@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.3
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.4
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -76,18 +76,18 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 
 ## v0.2.0 空库重建（不兼容 v0.1.x 数据库）
 
-当前为 Demo 阶段，按已确认的方案取消历史数据迁移。person 与 account 合并；migrations 只保留从空契约创建最终结构的单个初始迁移及其快照。旧数据库不会自动升级，切勿对现有非空数据库执行新版迁移。
+当前为 Demo 阶段，按已确认的方案取消历史数据迁移。person 与 account 合并；v0.2.0 以空契约建立统一人员模型的初始迁移及快照。v0.1.x 数据库不兼容该起点；不得对 v0.1.x 非空数据库直接执行迁移。v0.2.4 起可从 v0.2.x 的已知契约执行新增表迁移。
 
 停止旧中心服务，备份需要保留的数据与密钥；在 1Panel 创建一个新的授权中心专用空数据库（或经确认后重建旧专用库）。为授权中心分配新的独立 Redis 逻辑库或仅清除该专用库旧数据。更新 DATABASE_URL/REDIS_URL、镜像至 v0.2.0 后启动，使用日志中的一次性网页初始化链接。重新登记应用、提供方、字段权限、应用 Client ID 与 Secret，并同步 Demo 与企业微信工作台入口。保留其他业务库、持久密钥与反向代理配置。
 
-首次初始化会自动执行唯一初始迁移并验证数据库契约，无需手动执行任何迁移命令。旧版回退需要对应的旧数据库备份，不能直接用 v0.2.0 数据库启动 v0.1.x。
+首次初始化会自动执行当前迁移图并验证数据库契约，无需手动执行任何迁移命令。旧版回退需要对应的旧数据库备份，不能直接用 v0.2.0 数据库启动 v0.1.x。
 
 ## Linux 宿主机网络（备选方案）
 
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.3
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.4
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -130,3 +130,20 @@ v0.2.0 到 v0.2.1 不修改数据库契约，直接升级中心与可选 Demo �
 ### v0.2.3 首次身份接入页面
 
 同时升级认证中心和 Demo：新版注册/绑定页面、注册配置检查，删除托管跳转与配置。不迁移、不清库、不轮换密钥；已经开始但尚未完成的工作台认证请重新发起。
+
+
+### v0.2.4 初始密码与删除约束（包含新增表迁移）
+
+从 v0.2.0–v0.2.3 已初始化库升级时，不需要清库，不需要修改人员或应用凭据。先备份该专用 PostgreSQL 数据库和持久密钥，停止旧授权中心服务；使用新镜像和该服务的原环境执行一次显式迁移和验证。首次空库仍由初始化页面自动执行迁移。
+
+以本页 1Panel Compose 服务名为例，在原编排目录更新镜像版本后：
+
+```bash
+docker compose pull authorization-system
+docker compose stop authorization-system
+docker compose run --rm --no-deps --entrypoint node authorization-system node_modules/prisma/dist/prisma.js db migrate --no-advance-ref --no-interactive
+docker compose run --rm --no-deps --entrypoint node authorization-system node_modules/prisma/dist/prisma.js db verify --no-interactive
+docker compose up -d authorization-system
+```
+
+仅当迁移与验证成功后启动新服务。不要把命令用于其他业务库；若校验失败，停止升级并核对数据库契约和备份。迁移 20261203T0712_registration_default_password 只创建 registration_settings，不修改现有表或数据。v0.2.3 参考业务 Demo 接入协议不变，可选择更新 Demo 镜像。默认密码不会自动启用；首次由超级管理员在基础配置 → 注册设置配置。回退旧中心需使用对应旧数据库备份。

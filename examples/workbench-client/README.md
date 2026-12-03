@@ -11,7 +11,7 @@
 ```yaml
 services:
   authsys-workbench-demo:
-    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.2.3
+    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.2.4
     container_name: authsys-workbench-demo
     restart: unless-stopped
     env_file:
@@ -102,3 +102,7 @@ location ^~ /workbench-demo/ {
 ### v0.2.3 注册与绑定页面
 
 首次第三方身份验证后的注册及绑定选择由统一认证中心渲染，业务 Demo 不需要改变接入协议；v0.2.3 同时移除旧托管入口参数处理，部署时使用新版 Demo。
+
+### v0.2.4 初始密码
+
+中心可配置新第三方账号初始密码；初始密码不可单独登录，可通过现有 /auth/password/setup 入口在重新验证绑定身份后设置个人密码，或者由已认证用户调用个人密码修改接口。原有 Demo 的 OIDC 请求参数和回调无需改变。

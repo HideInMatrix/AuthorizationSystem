@@ -17,3 +17,12 @@ export async function verifyPassword(password:string,encoded:string|null) {
   const hash=await derive(password,match?Buffer.from(match[1],'hex'):Buffer.alloc(16))
   return !!match&&timingSafeEqual(hash,Buffer.from(match[2],'hex'))
 }
+
+// A shared initial password is not an independent proof of identity. Mark it
+// separately so it can only be replaced after verified account ownership.
+const INITIAL_PREFIX='initial:'
+export const isInitialPassword=(encoded:string|null)=>!!encoded?.startsWith(INITIAL_PREFIX)
+export const hashInitialPassword=async(password:string)=>INITIAL_PREFIX+await hashPassword(password)
+export function verifyInitialPassword(password:string,encoded:string|null){
+  return verifyPassword(password,isInitialPassword(encoded)?encoded!.slice(INITIAL_PREFIX.length):null)
+}

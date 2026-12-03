@@ -3,6 +3,8 @@ export const RESULT_ERRORS={
   RATE_LIMITED:{code:429,msg:"请求过于频繁，请稍后重试。"},
   UNAUTHENTICATED:{code:401,msg:"登录已失效，请重新登录。"},
   FORBIDDEN:{code:403,msg:"没有执行此操作的权限。"},
+  DELETE_REQUIRES_DISABLED:{code:409,msg:"请先停用该记录，再执行删除。"},
+  INITIAL_PASSWORD_REUSE:{code:400,msg:"新密码不能与默认初始密码相同。"},
   PERSON_DELETE_CONFIRMATION:{code:400,msg:"人员 ID 不匹配，请重新确认。"},
   APP_DELETE_CONFIRMATION:{code:400,msg:"应用名称不匹配，请重新确认。"},
   INVALID_REQUEST:{code:400,msg:"提交内容不符合要求。"},

@@ -47,7 +47,7 @@ const schemas:Record<string,Schema>={
   Relation:obj({relationId:id,relationTypeId:id,code,enabled:bool,relatedPersonId:id,direction:en('in','out'),relationName:str}),
   RelationMatch:obj({relationId:id,result:en('created','matched')}),
   RelationInput:obj({relationTypeId:id,relatedPersonId:id,direction:en('in','out')}),
-  Account:obj({personId:id,username:nullable(str),hasPassword:bool,status,createdAt:date,updatedAt:date}),
+  Account:obj({personId:id,username:nullable(str),hasPassword:bool,initialPassword:bool,status,createdAt:date,updatedAt:date}),
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
   Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(str)}),
   Revoke:obj({revoked:integer}),
@@ -112,7 +112,7 @@ admin('get','/persons','persons','人员列表',list(ref('AdminPerson')),undefin
 admin('post','/persons','createPerson','创建或匹配人员',match,input)
 admin('get','/persons/{id}','person','人员详情',ref('AdminPerson'))
 admin('patch','/persons/{id}','updatePerson','修改人员',person,input)
-admin('delete','/persons/{id}','deletePerson','永久删除人员及其登录、授权和关系',ok,obj({confirmId:id}))
+admin('delete','/persons/{id}','deletePerson','永久删除已停用人员及其登录、授权和关系',ok,obj({confirmId:id}))
 admin('put','/persons/{id}/status','personStatus','人员状态',ok,obj({status}))
 admin('get','/persons/{id}/organizations','memberships','人员归属',arr(id))
 admin('put','/persons/{id}/organizations/{org}','bind','绑定归属',ok)
@@ -132,13 +132,15 @@ admin('patch','/relation-types/{id}','updateRelationType','修改关系类型',r
 admin('get','/persons/{id}/relations','relations','人员关系',arr(relation),undefined,relQuery)
 admin('post','/persons/{id}/relations','addRelation','建立关系',ref('RelationMatch'),relationInput)
 admin('delete','/persons/{id}/relations/{rel}','removeRelation','移除关系',ok)
+admin('get','/registration-settings','registrationSettings','读取全局初始密码配置状态',obj({configured:bool,updatedAt:nullable(date)}))
+admin('put','/registration-settings','setRegistrationSettings','设置或清除新注册初始密码（仅超级管理员）',ok,obj({defaultPassword:nullable(password)}))
 admin('get','/accounts','accounts','账号列表',arr(ref('AdminAccount')),undefined,registrationQuery)
 admin('get','/persons/{id}/account','personAccount','人员登录信息',ref('AdminAccount'))
 admin('post','/persons/{id}/account','createAccount','为现有人员配置初始登录凭证',account,obj({username,password}))
 admin('put','/accounts/{id}/status','accountStatus','账号状态',ok,obj({status}))
 admin('put','/accounts/{id}/password','password','重置密码',ok,obj({username,password}))
 admin('get','/accounts/{id}/identities','logins','登录身份',arr(ref('LoginIdentity')))
-admin('delete','/accounts/{id}/identities/{login}','unbindLogin','解绑登录身份',ok)
+admin('delete','/accounts/{id}/identities/{login}','unbindLogin','解绑登录身份并撤销相关会话',obj({ok:bool,reauthRequired:bool}))
 admin('get','/accounts/{id}/sessions','sessions','账号会话',arr(ref('Session')))
 admin('post','/accounts/{id}/sessions/revoke','revoke','强制下线',ref('Revoke'),optional({sessionId:str}))
 admin('get','/applications','apps','应用列表',arr(ref('Application')))
@@ -148,7 +150,7 @@ admin('get','/persons/{id}/applications','personApplications','人员应用授�
 admin('post','/applications','createApp','登记应用',ref('Application'),obj({...appMutable,clientMode:en('public','confidential')},['name']))
 admin('get','/applications/{id}','app','应用详情',ref('ApplicationDetail'))
 admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status}))
-admin('delete','/applications/{id}','deleteApp','永久逻辑删除应用并撤销凭证',ok,obj({confirmName:name}))
+admin('delete','/applications/{id}','deleteApp','永久逻辑删除已停用应用并撤销凭证',ok,obj({confirmName:name}))
 admin('put','/applications/{id}/oidc','configureOidc','保存协议配置（保留已有密钥）',ref('OidcConfigured'),obj({mode:en('public','confidential'),redirectUris:arr({type:'string',format:'uri'})}))
 admin('get','/auth-providers','authProviders','全局登录提供方列表',arr(obj({...schemas.ExternalProvider.properties as Record<string,Schema>,applicationIds:arr(id)})))
 admin('post','/applications/{id}/secret','revealApplicationSecret','查看应用密钥',obj({secret:{type:'string',format:'password',readOnly:true}}))
@@ -156,7 +158,7 @@ admin('post','/applications/{id}/secret/rotate','rotateApplicationSecret','重�
 admin('post','/auth-providers','createAuthProvider','创建登录提供方',ref('ExternalProvider'),obj({name,kind:provider,appId:str,agentId:str,secret:{type:'string',writeOnly:true}},['name','kind','appId','secret']))
 route('post','/v1/admin/auth-providers/{id}/secret','revealAuthProviderSecret','查看平台 Secret',obj({secret:{type:'string',format:'password',readOnly:true}}),undefined,[],'仅超级管理员；主动查看时解密并记录审计，响应禁止缓存。')
 admin('patch','/auth-providers/{id}','updateAuthProvider','修改登录提供方配置（平台标识变更须确认）',ok,optional({name,enabled:bool,kind:provider,appId:str,agentId:nullable(str),confirmReconfigure:bool,secret:{type:'string',writeOnly:true}}))
-admin('delete','/auth-providers/{id}','removeAuthProvider','删除未被应用关联的提供方',ok)
+admin('delete','/auth-providers/{id}','removeAuthProvider','删除已停用且未被应用关联的提供方',ok)
 admin('put','/applications/{id}/auth-providers/{provider}','associateAuthProvider','关联或解除全局登录提供方',ok,obj({allowed:bool}))
 admin('put','/applications/{id}/organization-grants/{org}','orgGrant','组织准入',ok,obj({allowed:bool}))
 admin('put','/applications/{id}/person-grants/{person}','personGrant','个人准入',ok,obj({decision:en('allow','deny','default')}))

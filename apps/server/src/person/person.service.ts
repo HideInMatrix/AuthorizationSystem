@@ -246,6 +246,7 @@ export class PersonService implements OnModuleInit {
       if(!row)throw new PersonError('NOT_FOUND')
       const admin=await tx.orm.public.Administrator.where({accountId:id}).first()
       if(source.accountId===id||admin?.kind==='super')throw new PersonError('SUPER_ADMIN_PROTECTED')
+      if(row.status!=='disabled')throw new PersonError('DELETE_REQUIRES_DISABLED')
       await revoke(tx)
       await tx.execute(tx.raw.sql`DELETE FROM public.administrator_org WHERE account_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.administrator WHERE account_id=${id}`.affectedCount().build())

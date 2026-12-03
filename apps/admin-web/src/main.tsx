@@ -19,7 +19,22 @@ import 'virtual:uno.css'
 
 const boot=async()=>{
   if(window.location.pathname==='/callback'){
-    try{return await auth.signinRedirectCallback()}finally{window.history.replaceState(null,'','/')}
+    try{
+      const user=await auth.signinRedirectCallback()
+      sessionStorage.removeItem('authsys-login-recovery')
+      return user
+    }catch(error){
+      const reason=(error as {error?:string}|null)?.error
+      // One fresh interactive retry after a revoked/stale SSO callback.
+      // Never retry explicit denial or an actual missing administrator role.
+      if(!['access_denied','unauthorized_client'].includes(reason??'')&&!sessionStorage.getItem('authsys-login-recovery')){
+        sessionStorage.setItem('authsys-login-recovery','1')
+        await clearLogin('',true)
+        return null
+      }
+      await clearLogin(reason==='access_denied'?'认证或管理权限被拒绝，请重新登录。':'登录未完成，请重新登录。',true)
+      return null
+    }finally{window.history.replaceState(null,'','/')}
   }
   const user=await auth.getUser()
   if(user?.expired){
@@ -66,6 +81,7 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
     return()=>{active=false;controller.abort()}
   },[attempt,error,forceLogin])
   async function signIn(){
+    sessionStorage.removeItem('authsys-login-recovery')
     setBusy(true);setMessage('')
     try{await auth.signinRedirect(forceLogin?{prompt:'login'}:undefined)}
     catch{setBusy(false);setMessage('无法连接认证服务，请重试。')}

@@ -356,3 +356,13 @@ model ApplicationAuthProvider {
   @@index([providerId])
   @@map("application_auth_provider")
 }
+
+
+// Administrator-managed initial credential policy, independent of business applications.
+model RegistrationSettings {
+  id Int @id
+  defaultPasswordCipher String @map("default_password_cipher")
+  updatedAt DateTime @map("updated_at")
+  @@check(expression: sql`id = 1`, name: "registration_settings_singleton")
+  @@map("registration_settings")
+}
