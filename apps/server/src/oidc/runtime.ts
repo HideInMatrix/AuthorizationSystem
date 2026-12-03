@@ -75,7 +75,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       extraParams:{authsys_workbench:async(ctx,value,client)=>{
         if(value===undefined)return
         const p=ctx.oidc.params
-        if(!p||value!=='1'||client.clientId===ADMIN_CLIENT||p.authsys_setup_password!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||!await this.registry.hostedWorkbench(parseId(client.clientId),String(p.redirect_uri)))throw new errors.InvalidRequest('Invalid hosted workbench request')
+        if(!p||value!=='1'||client.clientId===ADMIN_CLIENT||p.authsys_bind!==undefined||p.authsys_setup_password!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||!await this.registry.workbenchAuthorization(parseId(client.clientId),String(p.redirect_uri)))throw new errors.InvalidRequest('Invalid workbench authorization request')
       },authsys_bind:async(ctx,value,client)=>{
         if(value===undefined)return
         const p=ctx.oidc.params
@@ -268,7 +268,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private pendingKey(uid:string){return this.prefix+'pending:'+digest(uid)}
   private async pending(uid:string){
     const value=await this.redis.get(this.pendingKey(uid))
-    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};passwordSetupAccountId?:string;hosted?:{loginUri:string;redirectUri:string}}>(value,'pending:'+uid):null
+    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};passwordSetupAccountId?:string;hosted?:{redirectUri:string}}>(value,'pending:'+uid):null
   }
   private async registrationForm(appId:bigint){
     const app=await this.access.getApp(appId)
@@ -308,24 +308,23 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(req.method!=='GET'||params.getAll('client_id').length!==1||[...params.keys()].some(k=>k!=='client_id'))return response(res,400,'<p>工作台入口不合法。</p>')
     if(!await this.limit('hosted-entry:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
     const id=parseId(params.get('client_id')),config=await this.registry.hostedWorkbench(id)
-    if(!config)return response(res,404,'<p>应用尚未启用企业微信工作台免登。</p>')
+    if(!config)return response(res,404,'<p>应用尚未配置可选的工作台托管入口，请直接访问业务应用的工作台登录地址。</p>')
     const url=new URL(config.loginUri)
     url.search=new URLSearchParams({iss:this.issuer,client_id:String(id)}).toString()
     this.workbenchRedirect(res,url.href)
   }
-  private async beginHosted(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>){
+  private async beginWorkbench(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>){
     const id=parseId(details.params.client_id),uid=details.uid
     if(await this.redis.get(this.prefix+'hosted-claimed:'+digest(uid)))throw new Error('Interaction already completed')
-    const config=await this.registry.hostedWorkbench(id,String(details.params.redirect_uri))
-    if(!config||!await this.limit('hosted-login:'+id+':'+this.requestIp(req),30,60))throw new Error('Invalid workbench request')
+    if(!await this.registry.workbenchAuthorization(id,String(details.params.redirect_uri))||!await this.limit('hosted-login:'+id+':'+this.requestIp(req),30,60))throw new Error('Invalid workbench request')
     const state=randomBytes(32).toString('base64url')
     const stamp=await this.external.bindingStamp(id,'wecom_web')
     const target=await this.external.authorizationUrl(id,'wecom_web',this.issuer+'/interaction/'+uid+'/workbench',state,true)
     await this.external.requireBinding(id,'wecom_web',stamp)
-    await this.redis.set(this.prefix+'hosted:'+digest(state),JSON.stringify({uid,clientId:String(id),stamp,loginUri:config.loginUri,redirectUri:details.params.redirect_uri}),{EX:600})
+    await this.redis.set(this.prefix+'hosted:'+digest(state),JSON.stringify({uid,clientId:String(id),stamp,redirectUri:details.params.redirect_uri}),{EX:600})
     this.workbenchRedirect(res,target)
   }
-  private async completeHosted(req:IncomingMessage,res:ServerResponse,uid:string,params:URLSearchParams){
+  private async completeWorkbench(req:IncomingMessage,res:ServerResponse,uid:string,params:URLSearchParams){
     if(req.method!=='GET')throw new Error('Invalid method')
     const details=await this.provider.interactionDetails(req,res)
     const state=params.get('state'),code=params.get('code')
@@ -333,23 +332,22 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const key=this.prefix+'hosted:'+digest(state)
     const raw=await this.redis.get(key)
     if(!raw)throw new Error('Invalid state')
-    const pending=JSON.parse(raw) as {uid:string;clientId:string;stamp:string;loginUri:string;redirectUri:string}
+    const pending=JSON.parse(raw) as {uid:string;clientId:string;stamp:string;redirectUri:string}
     if(pending.uid!==uid||pending.clientId!==String(details.params.client_id)||pending.redirectUri!==details.params.redirect_uri)throw new Error('Invalid state')
     if(await this.redis.getDel(key)!==raw||await this.redis.set(this.prefix+'hosted-claimed:'+digest(uid),'1',{NX:true,EX:600})!=='OK')throw new Error('Invalid state')
     const id=parseId(pending.clientId)
     res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer')
     let account
     try{
-      const config=await this.registry.hostedWorkbench(id,pending.redirectUri)
-      if(!config||config.loginUri!==pending.loginUri)throw new Error('Configuration changed')
+      if(!await this.registry.workbenchAuthorization(id,pending.redirectUri))throw new Error('Configuration changed')
       await this.external.requireBinding(id,'wecom_web',pending.stamp)
       if(await this.redis.set(this.prefix+'wecom-used:'+digest(pending.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new Error('Code already used')
       const identity=await this.external.verify(id,'wecom_web',code)
       await this.external.requireBinding(id,'wecom_web',pending.stamp)
-      if((await this.registry.hostedWorkbench(id,pending.redirectUri))?.loginUri!==pending.loginUri)throw new Error('Configuration changed')
+      if(!await this.registry.workbenchAuthorization(id,pending.redirectUri))throw new Error('Configuration changed')
       account=await this.accounts.resolveVerified(identity)
       if(!account){
-        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:'wecom_web',stamp:pending.stamp,identity,hosted:{loginUri:pending.loginUri,redirectUri:pending.redirectUri}},'pending:'+uid),{EX:600})
+        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:'wecom_web',stamp:pending.stamp,identity,hosted:{redirectUri:pending.redirectUri}},'pending:'+uid),{EX:600})
         this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
       }
       if(!await this.admitLogin(account.personId,pending.clientId,'wecom_workbench',identity))return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>')
@@ -358,11 +356,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }
     await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
   }
-  private async requireHostedBinding(details:Awaited<ReturnType<Provider['interactionDetails']>>,pending:NonNullable<Awaited<ReturnType<OidcRuntime['pending']>>>){
+  private async requireWorkbenchBinding(details:Awaited<ReturnType<Provider['interactionDetails']>>,pending:NonNullable<Awaited<ReturnType<OidcRuntime['pending']>>>){
     const id=parseId(details.params.client_id)
     if(!pending.hosted||pending.clientId!==String(id)||pending.kind!=='wecom_web'||pending.hosted.redirectUri!==details.params.redirect_uri||!await this.redis.get(this.prefix+'hosted-claimed:'+digest(details.uid)))throw new Error('Invalid hosted binding')
-    const config=await this.registry.hostedWorkbench(id,pending.hosted.redirectUri)
-    if(!config||config.loginUri!==pending.hosted.loginUri)throw new Error('Configuration changed')
+    if(!await this.registry.workbenchAuthorization(id,pending.hosted.redirectUri))throw new Error('Configuration changed')
     await this.external.requireBinding(id,pending.kind,pending.stamp)
   }
   private async finishConsent(req:IncomingMessage,res:ServerResponse,details:Awaited<ReturnType<Provider['interactionDetails']>>,allow:boolean){
@@ -390,8 +387,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const pending=await this.pending(uid)
     if(hosted){
       if(details.prompt.name!=='login')throw new Error('Invalid workbench interaction')
-      if(!pending){await this.beginHosted(req,res,details);return}
-      await this.requireHostedBinding(details,pending)
+      if(!pending){await this.beginWorkbench(req,res,details);return}
+      await this.requireWorkbenchBinding(details,pending)
     }
     const token=randomBytes(32).toString('base64url')
     await this.redis.set(this.prefix+'csrf:'+digest(uid),token,{EX:600})
@@ -443,7 +440,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       const url=new URL(req.url??'/',this.issuer),path=url.pathname
       if(path==='/wecom/workbench/entry'){await this.hostedEntry(req,res,url.searchParams);return}
       const hostedCallback=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})\/workbench$/)
-      if(hostedCallback){await this.completeHosted(req,res,hostedCallback[1],url.searchParams);return}
+      if(hostedCallback){await this.completeWorkbench(req,res,hostedCallback[1],url.searchParams);return}
       if(req.method==='POST'&&path==='/token'&&!await this.limit('token:'+this.requestIp(req),60,60))return response(res,429,'<p>请求过于频繁。</p>')
       const match=path.match(/^\/interaction\/([a-zA-Z0-9_-]{1,200})(\/external)?$/)
       if(!match){await this.callback(req,res);return}
@@ -490,7 +487,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const mode=data.get('mode')
         if(hosted){
           if(!pending||(mode!=='bind'&&mode!=='register')||data.has('provider'))throw new Error('Workbench requires verified platform identity')
-          await this.requireHostedBinding(details,pending)
+          await this.requireWorkbenchBinding(details,pending)
         }
         if(passwordSetup||pending?.passwordSetupAccountId){
           if(pending){
@@ -542,7 +539,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           let account
           try{
             const input=await this.registrationValues(appId,data)
-            if(hosted)await this.requireHostedBinding(details,pending)
+            if(hosted)await this.requireWorkbenchBinding(details,pending)
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
             account=await this.accounts.registerExternal(source,this.persons,input,pending.identity,hosted?'wecom_workbench':pending.kind)
@@ -568,7 +565,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         }
         if(mode==='bind'){
           if(!pending||pending.clientId!==clientId)throw new Error('Invalid binding')
-          if(hosted)await this.requireHostedBinding(details,pending)
+          if(hosted)await this.requireWorkbenchBinding(details,pending)
           await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
           const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId:parseId(clientId),accountId:parseId(account.personId)})
           try{await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。');return}

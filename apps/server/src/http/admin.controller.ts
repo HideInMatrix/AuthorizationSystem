@@ -262,7 +262,7 @@ export class AdminController{
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbench:await this.registry.hostedWorkbench(appId),channels:await this.access.channelPolicy(appId),grants:await this.access.grants(appId)}
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),workbench:await this.registry.hostedWorkbench(appId),channels:await this.access.channelPolicy(appId),grants:await this.access.grants(appId)}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){

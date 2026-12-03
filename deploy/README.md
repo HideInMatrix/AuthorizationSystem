@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.1
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.2
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -87,7 +87,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.1
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.2
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -122,3 +122,7 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 ### v0.2.1 多渠道登录
 
 v0.2.0 到 v0.2.1 不修改数据库契约，直接升级中心与可选 Demo 镜像。保留已有数据库、Redis、环境密钥、应用 ID/Secret 与回调。应用管理中保存独立渠道策略后生效；旧应用未保存时沿用兼容规则。
+
+### v0.2.2 工作台主动发起免登
+
+直接升级中心与 Demo 镜像，无需迁移、清库、重新登记应用或轮换密钥。原托管工作台主页继续有效；若切换新模式，先将企业微信主页改为业务应用自身的 HTTPS 工作台入口，再按需清除中心可选托管配置。精确回调保持不变。

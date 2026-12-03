@@ -42,7 +42,9 @@ grant_type=urn:authsys:grant-type:wecom-workbench-code
 
 pnpm test:oidc 覆盖真实 start HTTP、精确授权 URL、未认证、非法回调、nonce 不一致、state/code 重放、已绑定/未绑定成员、应用拒绝、UserInfo 唯一 sub、以 sub 查人员、退出后令牌失效及既有密码、小程序、SSO 回归。仅模拟平台 code 交换，未实际访问企业微信或进行真机联调。pnpm test:openapi 校验路径及契约。无需数据库迁移。正式接入需真实平台配置、HTTPS 回调、可信成员绑定和 CRM 接入改造。
 
-## 授权中心托管工作台免登（v0.1.3）
+## 授权中心托管工作台免登（v0.1.3，v0.2.2 起为可选兼容入口）
+
+自 v0.2.2 起推荐直接发起标准 OIDC 工作台登录，见本文末尾。以下章节保留既有托管接入方式；配置发起地址是托管跳转的条件，不再是工作台认证的条件。
 
 以上业务后端主动调用的扩展授权保持兼容。新增托管模式使用标准 OAuth/OIDC authorization_code，不要求业务应用直接获取企业微信凭证、调用平台接口或使用扩展 grant。
 
@@ -89,3 +91,29 @@ examples/workbench-client 为独立部署的机密客户端，使用 openid-clie
 ## v0.2.1 多渠道接入
 
 工作台与标准 PC 登录、注册、自动授权渠道独立配置，关联提供方不再决定显式策略。参考 [多环境登录与独立渠道策略](13-multi-channel-login.md)，工作台入口与原回调保持兼容。
+
+
+## v0.2.2：业务应用主动发起工作台免登（推荐）
+
+在企业微信应用主页直接填写业务应用自己的 HTTPS 登录入口，例如 `https://demo.example.com/auth/wecom/start`。中心只需登记应用机密客户端、精确 HTTPS 回调地址、启用工作台渠道并关联企业微信提供方。无需登记业务登录发起地址；中心也不要求业务入口与回调同源（各回调仍必须逐一精确登记）。业务入口必须能安全保存并校验当前浏览器的认证状态。
+
+业务应用创建一次性的 state、nonce、PKCE verifier 和 S256 challenge，保存服务端状态、绑定当前浏览器，再跳转至 discovery 的 authorization_endpoint。示例参数（由服务端生成，不使用固定随机值）：
+
+```
+client_id=<已登记 Client ID>
+response_type=code
+redirect_uri=<精确登记的 HTTPS 回调>
+scope=openid profile
+state=<随机 state>
+nonce=<随机 nonce>
+code_challenge=<S256 challenge>
+code_challenge_method=S256
+prompt=login
+authsys_workbench=1
+```
+
+中心仍通过 snsapi_base 和中心自己的平台回调验证当前企微成员；已有 SSO 不替代平台认证。中心完成统一人员识别、注册或绑定、应用准入校验，再向精确登记的业务回调签发一次性 OIDC code。业务后端校验 state、以 PKCE verifier 和 Client Secret Basic 交换令牌、验证 ID Token、获取 UserInfo，以 sub 建立独立业务会话。中心不接收业务页面跳转目标，不将 Token 放入 URL。认证失败不得降级为密码或旧 SSO。
+
+`GET /api/v1/admin/applications/:id` 新增 `workbenchDirect` 表示协议配置是否就绪，原 `workbench` 仅表示可选中心托管跳转配置。清除 `workbenchLoginUri` 仅关闭旧中心入口，不影响主动免登或已经开始的认证。实际渠道、提供方、客户端类型、回调等安全配置的校验与原撤销规则仍生效。
+
+旧中心托管 URL 保持兼容；如切换为直接入口，先在企业微信后台更新应用主页，再按需清除托管配置。旧业务端扩展 grant 接口及普通 OIDC 不变。本版无需数据库迁移、重新登记应用或轮换密钥。真实企微可信域名、可见范围、出口 IP 及真机测试仍需按实际部署验证。

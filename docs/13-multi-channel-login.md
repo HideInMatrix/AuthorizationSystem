@@ -1,4 +1,4 @@
-# 多环境登录与独立渠道策略（v0.2.1）
+# 多环境登录与独立渠道策略（v0.2.1 起，v0.2.2 简化工作台入口）
 
 ## 1. 应用、身份与环境
 
@@ -40,7 +40,9 @@ GET 应用详情返回 channels.policy（有效配置）、channels.explicit（�
 
 ## 4. 企业微信工作台
 
-继续使用中心生成的 /oidc/wecom/workbench/entry?client_id=应用ID。中心转到登记的业务登录发起地址；业务后端发起标准 OIDC 请求并增加 prompt=login、authsys_workbench=1。每次从工作台进入都重新验证企业微信当前成员，不因已有 SSO 会话绕过平台验证。工作台和扫码使用相同全局企业微信提供方与身份命名空间，但可分别禁用，显式策略下注册/自动授权记录区分 wecom_workbench 与 wecom_web。旧记录不回填。
+推荐在企业微信应用主页直接填写业务应用自己的工作台入口（例如 https://demo.example.com/auth/wecom/start）。业务后端发起标准 OIDC 请求并增加 prompt=login、authsys_workbench=1，无需在中心登记登录发起地址。中心必须使用 HTTPS，应用必须启用机密客户端、工作台登录渠道、关联有效企业微信提供方，并登记精确 HTTPS 回调。应用详情 workbenchDirect 表示中心的协议配置是否满足，不代表平台真机测试通过。每次从工作台进入都重新验证企业微信当前成员，不因已有 SSO 会话绕过平台验证。工作台和扫码使用相同全局企业微信提供方与身份命名空间，但可分别禁用，显式策略下注册/自动授权记录区分 wecom_workbench 与 wecom_web。旧记录不回填。
+
+可选兼容入口：如已有企业微信应用主页使用中心生成的 /oidc/wecom/workbench/entry?client_id=应用ID，可继续保存 workbenchLoginUri。中心仅将浏览器跳转到已登记的 HTTPS 业务入口（与至少一个已登记 HTTPS 回调同源）；随后使用相同 OIDC 认证流程。清除 workbenchLoginUri 仅关闭此跳转入口，不影响业务主动发起免登，也不撤销既有授权。不得将业务回调、任意目标 URL 或密钥放入托管入口查询参数。
 
 ## 5. 已绑定身份首次设置密码
 
@@ -50,8 +52,8 @@ GET 应用详情返回 channels.policy（有效配置）、channels.explicit（�
 
 同一个业务 Client ID / Secret / callback：
 - /auth/pc 普通 PC 登录，允许 SSO（视策略）。
-- /auth/wecom/start 工作台发起地址（由中心托管入口跳转）。
+- /auth/wecom/start 业务工作台主动免登入口（也兼容中心托管跳转）。
 - /auth/login 保留企业微信首次绑定专用入口。
 - /auth/password/setup 重新验证已绑定第三方身份后首次设置密码。
 
-所有路径随 APP_BASE_PATH 变化，已有工作台入口和回调地址不变。升级 v0.2.0 到 v0.2.1 无需重建数据库、重新登记应用或轮换密钥。需要更新中心与 Demo 镜像才能使用新版界面。平台真机验收仍需进行。
+所有路径随 APP_BASE_PATH 变化，已有工作台入口和回调地址不变。升级 v0.2.0 到 v0.2.1 无需重建数据库、重新登记应用或轮换密钥。v0.2.1 到 v0.2.2 同样无需迁移或轮换凭证。升级中心及 Demo 后可直接使用业务入口，原托管入口仍可保留；若准备清除托管配置，先更新企业微信应用主页。需要更新中心与 Demo 镜像才能使用新版界面。平台真机验收仍需进行。

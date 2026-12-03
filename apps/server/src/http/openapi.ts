@@ -62,7 +62,7 @@ const schemas:Record<string,Schema>={
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证（无需托管入口）'},workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
