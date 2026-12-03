@@ -1,7 +1,7 @@
 {
   "name": "authorization-system",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24.11.0 <25"
@@ -10,8 +10,8 @@
     "dev": "pnpm --parallel --filter './apps/*' dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "infra:up": "docker compose up -d --wait",
-    "infra:down": "docker compose down",
+    "infra:up": "docker compose -f compose.database.yml up -d --wait",
+    "infra:down": "docker compose -f compose.database.yml down",
     "test:prisma": "node tests/server/scripts/prisma-compat.mjs",
     "db:generate": "pnpm --filter @authsys/server exec prisma contract emit --no-interactive",
     "db:migrate": "pnpm --filter @authsys/server exec prisma db migrate --no-interactive",

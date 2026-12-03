@@ -7,6 +7,7 @@ import { SnowflakeService } from '../common/snowflake.service.js'
 import { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from './lock.js'
+import {channelState,permitsChannel,explicitPolicy,providerKind,type ChannelPolicy,type LoginChannel} from './channel-policy.js'
 import { isDeletedApplication } from './application-lifecycle.js'
 import { revokeApplicationRecords } from '../oidc/application-records.js'
 export class AccessError extends Error {constructor(readonly code:string){super(code)}}
@@ -26,7 +27,7 @@ async function requirePerson(tx:Transaction,id:bigint){serializeId(id);if(!await
 async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Organization.where({id}).first())throw new AccessError('NOT_FOUND')}
 type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
 function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:row.authConfig}}
-export type AutoMethod='password'|'sso'|'wecom_web'|'wechat_web'|'wechat_mini'
+export type AutoMethod=LoginChannel
 export type VerifiedIdentity={provider:string;namespace:string;subject:string}
 type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto'}
 function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated','auto'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
@@ -41,21 +42,23 @@ function workbenchUri(value:unknown):string|null{
 }
 /** Only public settings. Never accept client secrets via authConfig. */
 function configOf(input:unknown){
-  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities','workbenchLoginUri'].includes(k)))throw new AccessError('INVALID_CONFIG')
-  const cfg=input as {returnIdentities?:boolean;workbenchLoginUri?:unknown}
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities','workbenchLoginUri','channelPolicy'].includes(k)))throw new AccessError('INVALID_CONFIG')
+  const cfg=input as {returnIdentities?:boolean;workbenchLoginUri?:unknown;channelPolicy?:unknown}
   if(cfg.returnIdentities!==undefined&&typeof cfg.returnIdentities!=='boolean')throw new AccessError('INVALID_CONFIG')
   const uri=workbenchUri(cfg.workbenchLoginUri)
-  return {returnIdentities:cfg.returnIdentities??false,...(uri?{workbenchLoginUri:uri}:{})}
+  let channelPolicy:ChannelPolicy|undefined
+  try{channelPolicy=explicitPolicy(cfg)}catch{throw new AccessError('INVALID_CONFIG')}
+  return {returnIdentities:cfg.returnIdentities??false,...(uri?{workbenchLoginUri:uri}:{}),...(channelPolicy?{channelPolicy}:{})}
 }
 @Injectable()
 export class AccessService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
-  async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean;clientMode?:'public'|'confidential'}){
+  async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean;clientMode?:'public'|'confidential';channelPolicy?:ChannelPolicy}){
     const mode=input.clientMode??'confidential'
     if(!['public','confidential'].includes(mode))throw new AccessError('INVALID_CLIENT_MODE')
     const id=await this.ids.next(),name=nameOf(input.name),url=urlOf(input.url)
     const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'auto'})
-    const authConfig=configOf({returnIdentities:input.returnIdentities??false})
+    const authConfig=configOf({returnIdentities:input.returnIdentities??false,channelPolicy:input.channelPolicy})
     return this.audit.mutate(source,{action:'application.create',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx)
       const now=new Date()
@@ -66,14 +69,15 @@ export class AccessService {
   }
   async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).filter(r=>!isDeletedApplication(r)).map(appDto)}
   async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return appDto(r)}
-  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;workbenchLoginUri?:string|null}){
+  async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;workbenchLoginUri?:string|null;channelPolicy?:ChannelPolicy}){
     await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await requireApp(tx,id)
       const status=patch.status??row.status
       if(!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
-      const authConfig=configOf({...configOf(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.workbenchLoginUri===undefined?{}:{workbenchLoginUri:patch.workbenchLoginUri})})
+      const authConfig=configOf({...configOf(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.workbenchLoginUri===undefined?{}:{workbenchLoginUri:patch.workbenchLoginUri}),...(patch.channelPolicy===undefined?{}:{channelPolicy:patch.channelPolicy})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
       if(row.accessPolicy==='auto'&&policy.accessPolicy!=='auto')await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${id}`.affectedCount().build())
+      if(JSON.stringify(explicitPolicy(row.authConfig))!==JSON.stringify(authConfig.channelPolicy))await revokeApplicationRecords(tx,String(id))
       await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
     })
   }
@@ -132,6 +136,15 @@ export class AccessService {
     `.returnsRow({decision:'pg/text@1'}).build())
     return rows[0]?.decision==='allowed'
   }
+  async channelPolicy(appId:bigint){
+    serializeId(appId);const app=await this.db.client.orm.public.Application.where({id:appId}).first()
+    if(!app||isDeletedApplication(app))throw new AccessError('NOT_FOUND')
+    return channelState(this.db.client,app)
+  }
+  async canUseChannel(appId:bigint,channel:LoginChannel,operation:'login'|'registration'|'autoGrant'='login'){
+    const app=await this.db.client.orm.public.Application.where({id:appId}).first()
+    return !!app&&permitsChannel(this.db.client,app,channel,operation)
+  }
   /** Only called from verified authentication paths; never from a user token or request flag. */
   async canAutoJoin(accountId:bigint,appId:bigint,method:AutoMethod,identity?:VerifiedIdentity,tx?:Transaction){
     const db=tx??this.db.client
@@ -141,26 +154,28 @@ export class AccessService {
     if(person?.status!=='active')return false
     if((await db.orm.public.ApplicationPersonGrant.where({appId,personId:accountId}).first())?.decision==='deny')return false
     const links=await db.orm.public.ApplicationAuthProvider.where({appId}).all()
-    // A configured external channel is not bypassable using a password alone.
-    if(method==='password'||method==='sso')return links.length===0
-    if(!identity||identity.provider!==(method==='wecom_web'?'wecom':'wechat'))return false
+    if(!await permitsChannel(db,app,method,'autoGrant'))return false
+    if(method==='password'||method==='sso')return true
+    if(!identity||identity.provider!==(providerKind(method)==='wecom_web'?'wecom':'wechat'))return false
     for(const link of links){
       const provider=await db.orm.public.AuthProvider.where({id:link.providerId}).first()
-      if(provider?.enabled&&provider.kind===method&&provider.appId===identity.namespace)return true
+      if(provider?.enabled&&provider.kind===providerKind(method)&&provider.appId===identity.namespace)return true
     }
     return false
   }
   async admitVerified(accountId:bigint,appId:bigint,method:AutoMethod,identity?:VerifiedIdentity,registered=false){
     // Record auto membership even if an organization/manual allow already exists.
     // Explicit deny is never overwritten, and a manual-only policy never auto-enrolls.
+    const configured=await this.db.client.orm.public.Application.where({id:appId}).first()
+    const recordedMethod=method==='wecom_workbench'&&!explicitPolicy(configured?.authConfig)?'wecom_web':method
     if(await this.canAutoJoin(accountId,appId,method,identity)&&!await this.db.client.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first()){
       const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId,accountId})
-      await this.audit.mutate(source,{action:'application.auto.grant',resourceType:'application',resourceId:appId,relatedResourceId:accountId,authorizationSource:registered?'registration:'+method:method},async tx=>{
+      await this.audit.mutate(source,{action:'application.auto.grant',resourceType:'application',resourceId:appId,relatedResourceId:accountId,authorizationSource:registered?'registration:'+recordedMethod:recordedMethod},async tx=>{
         await lockAccess(tx)
         if(!await this.canAutoJoin(accountId,appId,method,identity,tx))return false
         if(identity&&!(await tx.orm.public.LoginIdentity.where({accountId,...identity}).first()))return false
         if(await tx.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first())return false
-        await tx.orm.public.ApplicationAutoGrant.create({appId,personId:accountId,source:registered?'registration:'+method:method,createdAt:new Date()})
+        await tx.orm.public.ApplicationAutoGrant.create({appId,personId:accountId,source:registered?'registration:'+recordedMethod:recordedMethod,createdAt:new Date()})
         return true
       },undefined,result=>result)
     }

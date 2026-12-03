@@ -4,7 +4,7 @@
 
 ## 首次运行
 
-Node 24 / pnpm 11；Docker Desktop 仅运行 PostgreSQL 与 Redis。已有 .env 不要覆盖。
+Node 24 / pnpm 11；Docker Desktop 通过 compose.database.yml 仅运行 PostgreSQL 与 Redis。已有 .env 不要覆盖其他密钥。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -12,19 +12,30 @@ pnpm keys:init
 pnpm infra:up
 ```
 
+本地数据库配置固定，直接使用以下 .env 连接地址（仅限本地开发，不得用于生产）：
+
+```dotenv
+DATABASE_URL=postgresql://authsys:authsys_local_dev@127.0.0.1:15432/authsys
+REDIS_URL=redis://127.0.0.1:16379
+```
+
+编排文件不依赖 .env 中的 DATABASE_URL 来启动 PostgreSQL。使用已有数据卷时，PostgreSQL 不会自动修改旧密码；如需切换至固定密码，应先在本地现有数据库修改 authsys 角色密码，再重启编排。保留原有项目名、端口及数据卷。
+
+手动启动：docker compose -f compose.database.yml up -d --wait；停止：docker compose -f compose.database.yml down。
+
 启动项目：
 
 ```bash
 pnpm dev
 ```
 
-首次启动检测到空 PostgreSQL 数据库时，先开放受保护的网页初始化入口，后端终端输出随机初始化 URL（30 分钟有效）。复制链接到浏览器，填写集团名称、管理员用户名、密码和确认密码。提交后检查 Redis、执行内置 Prisma 迁移和契约校验，再创建系统初始记录；成功后自动启用完整服务并跳转管理后台，链接立即失效。已迁移的空业务库也可通过原有网页初始化。过期时重启未初始化的后端生成新链接。不要分享链接；正常登录页不会显示链接。已有非空数据库升级仍须显式迁移，不能当成空库重新初始化。首次安装回归测试：pnpm test:installation。
+首次启动检测到空 PostgreSQL 数据库时，先开放受保护的网页初始化入口，后端终端输出随机初始化 URL（30 分钟有效）。复制链接到浏览器，填写集团名称、管理员邮箱、密码和确认密码。提交后检查 Redis、执行内置 Prisma 迁移和契约校验，再创建系统初始记录；成功后自动启用完整服务并跳转管理后台，链接立即失效。已迁移的空业务库也可通过原有网页初始化。过期时重启未初始化的后端生成新链接。不要分享链接；正常登录页不会显示链接。v0.2.0 不兼容 v0.1.x 数据库，必须使用专用空库重新初始化。首次安装回归测试：pnpm test:installation。
 
 管理后台：http://127.0.0.1:5173  
 后端：http://127.0.0.1:3100/api/health  
 OIDC discovery：http://127.0.0.1:3100/oidc/.well-known/openid-configuration
 
-已有开发数据库保留原有数据与持久密钥；如果升级后契约不匹配，先备份再执行 pnpm db:migrate 和 pnpm db:verify。新建空库不需要在启动前运行这两个命令。
+保留已有持久密钥；v0.2.0 新建空库不需要在启动前运行手动迁移命令。不要对旧结构数据库直接执行新版迁移。
 
 ## 测试
 
@@ -73,3 +84,7 @@ v0.2.0 起人员即统一账号：单一 person 表存储基础资料、登录�
 ## 镜像发布
 
 GitHub Actions 工作流位于 `.github/workflows/docker-image.yml`，构建包含后端与管理后台的单个镜像并推送 GHCR。默认发布 linux/amd64，仅推送 v* 版本 Tag 时触发。1Panel 桥接网络、首次网页初始化、空库重建要求及 HTTPS 代理见 [deploy/README.md](deploy/README.md)。
+
+## v0.2.1 多环境登录与渠道解耦
+
+同一应用可配置 PC 密码、企业微信 PC 扫码、企业微信工作台免登、微信网页扫码、小程序和 SSO；登录、注册、自动授权渠道独立设置。新建管理端应用显式设置策略；旧应用未保存策略时保持原安全默认值。登录渠道可独立停用，已有授权不因切换登录方式丢失。个人禁止始终优先。标准 OIDC 登录页可重新验证已绑定第三方身份后首次设置密码，不覆盖已有密码。详见 [多环境登录接入](docs/13-multi-channel-login.md)。v0.2.0 升级无需数据库迁移或清库。

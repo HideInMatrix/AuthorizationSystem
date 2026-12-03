@@ -256,17 +256,17 @@ export class AdminController{
   }
   @Post('applications')
   async createApp(@Headers('authorization') h:string,@Body() input:Parameters<AccessService['createApp']>[1]){
-    const c=await this.auth.admin(h);only(input,['name','url','registrationPolicy','accessPolicy','returnIdentities','clientMode']);return this.access.createApp(c.source,input)
+    const c=await this.auth.admin(h);only(input,['name','url','registrationPolicy','accessPolicy','returnIdentities','clientMode','channelPolicy']);return this.access.createApp(c.source,input)
   }
   @Get('applications/:id')
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbench:await this.registry.hostedWorkbench(appId),grants:await this.access.grants(appId)}
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbench:await this.registry.hostedWorkbench(appId),channels:await this.access.channelPolicy(appId),grants:await this.access.grants(appId)}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
-    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities','workbenchLoginUri']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
+    const c=await this.auth.admin(h);only(input,['name','url','status','registrationPolicy','accessPolicy','returnIdentities','workbenchLoginUri','channelPolicy']);await this.access.updateApp(c.source,parseId(id),input);return {ok:true}
   }
   @Delete('applications/:id')
   async deleteApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){

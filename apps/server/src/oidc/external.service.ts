@@ -110,7 +110,7 @@ export class ExternalLoginService{
         // platform application. Preserve other channels and explicit exceptions.
         // Do not rewrite or delete LoginIdentity: its namespace is immutable.
         for(const link of links){
-          await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${link.appId} AND source IN (${row.kind},${'registration:'+row.kind})`.affectedCount().build())
+          await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${link.appId} AND (source IN (${row.kind},${'registration:'+row.kind}) OR (${row.kind}='wecom_web' AND source IN ('wecom_workbench','registration:wecom_workbench')))`.affectedCount().build())
           await revokeApplicationRecords(tx,String(link.appId))
         }
       }

@@ -2,6 +2,7 @@ import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import type {IncomingMessage,ServerResponse} from 'node:http'
+import {LOGIN_CHANNELS} from '../access/channel-policy.js'
 import {OPERATIONS,ADMIN_CAPABILITIES} from '../access/access.service.js'
 
 type Schema=Record<string,unknown>
@@ -22,7 +23,9 @@ const extra:Schema={type:'object',additionalProperties:dynamic}
 const personFields={name:nullable(str),mobile:nullable(str),idCard:nullable(str),email:nullable({type:'string',format:'email'}),extraFields:extra}
 const fieldMutable={name,type:en('text','number','date','datetime','single_select','multi_select','boolean'),required:bool,uniqueEnabled:bool,enabled:bool,options:nullable(arr(obj({code:str,name}))),sort:integer}
 const {type:fieldType,...fieldPatch}=fieldMutable
-const appMutable={name,url:nullable({type:'string',format:'uri'}),registrationPolicy:en('closed','open'),accessPolicy:en('authorized','authenticated','auto'),returnIdentities:bool}
+const loginChannel=en(...LOGIN_CHANNELS),registrationChannel=en(...LOGIN_CHANNELS.filter(c=>c!=='sso'))
+const channelPolicy=obj({login:arr(loginChannel),registration:arr(registrationChannel),autoGrant:arr(loginChannel)})
+const appMutable={name,url:nullable({type:'string',format:'uri'}),registrationPolicy:en('closed','open'),accessPolicy:en('authorized','authenticated','auto'),returnIdentities:bool,channelPolicy}
 const grantField=obj({fieldId:id,canRead:bool,canWrite:bool})
 const adminProps={personId:id,kind:en('super','normal'),capabilities:arr(en(...ADMIN_CAPABILITIES)),organizationIds:arr(id)}
 const sourceApp=obj({id,name,deleted:bool})
@@ -48,7 +51,7 @@ const schemas:Record<string,Schema>={
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
   Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(str)}),
   Revoke:obj({revoked:integer}),
-  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool,workbenchLoginUri:{type:'string',format:'uri'}},['returnIdentities'])}),
+  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool,workbenchLoginUri:{type:'string',format:'uri'},channelPolicy},['returnIdentities'])}),
   OidcConfig:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),hasSecret:bool}),
   OidcConfigured:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),clientSecret:nullable({type:'string',format:'password'})}),
   Grants:obj({operations:arr(en(...OPERATIONS)),fields:arr(grantField),organizations:arr(id),persons:arr(obj({personId:id,decision:en('allow','deny')}))}),
@@ -59,7 +62,7 @@ const schemas:Record<string,Schema>={
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbench:nullable(obj({loginUri:{type:'string',format:'uri'},entryUrl:{type:'string',format:'uri'}})),channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]

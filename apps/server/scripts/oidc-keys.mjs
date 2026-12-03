@@ -3,8 +3,7 @@ import {generateKeyPairSync,randomBytes} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 const path=fileURLToPath(new URL('../../../.env',import.meta.url))
 if(!existsSync(path)){
-  const password=randomBytes(24).toString('hex')
-  writeFileSync(path, '# PostgreSQL 数据库连接地址（包含用户名、密码、主机、端口及数据库名）\nDATABASE_URL=postgresql://authsys:'+password+'@127.0.0.1:15432/authsys\n\n# Redis 连接地址，用于会话相关临时状态及请求限流\nREDIS_URL=redis://127.0.0.1:16379\n\n# 雪花 ID 工作节点编号（0–1023）\nSNOWFLAKE_WORKER_ID=0\n',{mode:0o600,flag:'wx'})
+  writeFileSync(path, '# PostgreSQL 数据库连接地址（包含用户名、密码、主机、端口及数据库名）\nDATABASE_URL=postgresql://authsys:authsys_local_dev@127.0.0.1:15432/authsys\n\n# Redis 连接地址，用于会话相关临时状态及请求限流\nREDIS_URL=redis://127.0.0.1:16379\n\n# 雪花 ID 工作节点编号（0–1023）\nSNOWFLAKE_WORKER_ID=0\n',{mode:0o600,flag:'wx'})
 }
 chmodSync(path,0o600)
 const source=readFileSync(path,'utf8')

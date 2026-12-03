@@ -6,6 +6,7 @@ import { AuditService } from '../common/audit.service.js'
 import type { OperationSource } from '../common/operation-source.js'
 import { serializeId,parseId } from '../common/id.js'
 import { isDeletedApplication } from '../access/application-lifecycle.js'
+import {permitsChannel} from '../access/channel-policy.js'
 import { lockAccess } from '../access/lock.js'
 import { ProtocolSecrets } from './secrets.js'
 import { MINI_GRANT,WECOM_WORKBENCH_GRANT } from './mini-grant.js'
@@ -79,7 +80,7 @@ export class OidcRegistry {
   async hostedWorkbench(id:bigint,redirectUri?:string){
     const app=await this.db.client.orm.public.Application.where({id}).first()
     const uri=(app?.authConfig as {workbenchLoginUri?:string}|undefined)?.workbenchLoginUri
-    if(app?.status!=='active'||!uri||new URL(publicOrigins().issuer).protocol!=='https:')return null
+    if(app?.status!=='active'||!await permitsChannel(this.db.client,app,'wecom_workbench','login')||!uri||new URL(publicOrigins().issuer).protocol!=='https:')return null
     const client=await this.find(String(id))
     if(!client||client.token_endpoint_auth_method!=='client_secret_basic'||!client.grant_types?.includes(WECOM_WORKBENCH_GRANT))return null
     const login=new URL(uri)
@@ -102,8 +103,8 @@ export class OidcRegistry {
       const provider=await this.db.client.orm.public.AuthProvider.where({id:link.providerId}).first()
       if(provider?.enabled)providers.push(provider)
     }
-    const mini=!confidential&&providers.some(p=>p.kind==='wechat_mini')
-    const workbench=confidential&&providers.some(p=>p.kind==='wecom_web')
+    const mini=!confidential&&providers.some(p=>p.kind==='wechat_mini')&&await permitsChannel(this.db.client,app,'wechat_mini','login')
+    const workbench=confidential&&providers.some(p=>p.kind==='wecom_web')&&await permitsChannel(this.db.client,app,'wecom_workbench','login')
     if(!confidential&&!redirect_uris.length&&!mini)return undefined
     return {client_id:id,client_name:app.name,redirect_uris,
       grant_types:[...(redirect_uris.length?['authorization_code' as const]:[]),...(confidential?['client_credentials' as const]:[]),...(mini?[MINI_GRANT]:[]),...(workbench?[WECOM_WORKBENCH_GRANT]:[])] as ClientMetadata['grant_types'],

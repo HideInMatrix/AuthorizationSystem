@@ -153,7 +153,7 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" \
 备份示例（只读取当前项目数据库，文件应置于加密安全存储，限制权限）：
 ```bash
 umask 077
-docker compose exec -T postgres pg_dump -U authsys -Fc authsys > authsys-backup.dump
+docker compose -f compose.database.yml exec -T postgres pg_dump -U authsys -Fc authsys > authsys-backup.dump
 ```
 恢复先在独立空库演练，使用 pg_restore、核对表数量和业务数据、验证契约以及对应版本的密钥；不要直接覆盖正在运行的数据库。持久保存数据库与匹配的 PERSON_UNIQUE_KEY、OIDC_STORAGE_KEY、OIDC_COOKIE_KEY、OIDC_SIGNING_JWK，禁止随意重建或提交。Redis 临时状态可丢失但登录交互须重启。正式灾备恢复与多实例压测尚未执行。
 

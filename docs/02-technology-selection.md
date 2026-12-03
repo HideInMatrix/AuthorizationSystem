@@ -61,7 +61,7 @@ AuthorizationSystem/
 │   └── sdk/          # 实际应用接入需要时建设
 ├── database/         # Prisma 模型及迁移
 ├── docs/             # 需求、技术选型及后续设计
-├── docker-compose.yml
+├── compose.database.yml
 └── pnpm-workspace.yaml
 ```
 

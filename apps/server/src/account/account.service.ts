@@ -5,8 +5,10 @@ import { SnowflakeService } from '../common/snowflake.service.js'
 import type { OperationSource } from '../common/operation-source.js'
 import { serializeId } from '../common/id.js'
 import { lockAccess } from '../access/lock.js'
+import {explicitPolicy,permitsChannel,providerKind,type RegistrationChannel} from '../access/channel-policy.js'
 import { hashPassword, verifyPassword } from './password.js'
 import {normalizeEmail,normalizeLogin} from './email.js'
+import {digest} from '../oidc/secrets.js'
 import {PersonVault} from '../person/person-vault.js'
 import { PersonService } from '../person/person.service.js'
 export class AccountError extends Error {constructor(readonly code:string){super(code)}}
@@ -34,7 +36,7 @@ export class AccountService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
   /** Caller must independently establish control of the person and external credential.
    * Never use createOrMatch result alone as evidence of identity. */
-  async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false){
+  async create(source:OperationSource,personId:bigint,input:{username?:string;password?:string;verifiedExternal?:ExternalIdentity},requireOpenRegistration=false,channel?:RegistrationChannel){
     serializeId(personId)
     let username=input.username===undefined?null:usernameOf(input.username)
     if((username===null)!==(input.password===undefined))throw new AccountError('PASSWORD_PAIR_REQUIRED')
@@ -44,7 +46,7 @@ export class AccountService {
     const id=personId, loginId=binding?await this.ids.next():null
     return this.audit.mutate(source,{action:'account.create',resourceType:'account',resourceId:id},async tx=>{
       await lockAccess(tx)
-      if(requireOpenRegistration){const app=source.appId?await tx.orm.public.Application.where({id:source.appId}).first():null;if(app?.status!=='active'||app.registrationPolicy!=='open')throw new AccountError('REGISTRATION_CLOSED')}
+      if(requireOpenRegistration){const app=source.appId?await tx.orm.public.Application.where({id:source.appId}).first():null;if(!app||app.status!=='active'||app.registrationPolicy!=='open'||(explicitPolicy(app.authConfig)&&(!channel||!await permitsChannel(tx,app,channel,'registration'))))throw new AccountError('REGISTRATION_CLOSED')}
       const p=await tx.orm.public.Person.where({id:personId}).first()
       if(!p||p.status!=='active')throw new AccountError('PERSON_UNAVAILABLE')
       const email=normalizeEmail(new PersonVault().open(p).extraFields.email)
@@ -73,23 +75,23 @@ export class AccountService {
     return this.audit.mutate(source,{action:'account.register',resourceType:'account',resourceId:id,relatedResourceId:personId,authorizationSource:registrationMethod??binding.provider},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
-      if(app?.status!=='active'||app.registrationPolicy!=='open')throw new AccountError('REGISTRATION_CLOSED')
+      if(!app||app.status!=='active'||app.registrationPolicy!=='open'||(explicitPolicy(app.authConfig)&&(!registrationMethod||!await permitsChannel(tx,app,registrationMethod as RegistrationChannel,'registration'))))throw new AccountError('REGISTRATION_CLOSED')
       if(await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
-      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod??binding.provider,passwordHash:null})
+      await persons.createForRegistration(tx,source,personId,input,{registrationMethod:registrationMethod==='wecom_workbench'&&!explicitPolicy(app.authConfig)?'wecom_web':registrationMethod??binding.provider,passwordHash:null})
       const now=new Date()
       const row=await account(tx,id)
       await tx.orm.public.LoginIdentity.create({id:loginId,accountId:id,...binding,createdAt:now,updatedAt:now})
       return dto(row)
     })
   }
-  /** Public application registration, only when no external channel is configured. */
+  /** Public application registration according to the application's password registration policy. */
   async registerPassword(source:OperationSource,persons:PersonService,input:unknown,password:string){
     if(!source.appId)throw new AccountError('FORBIDDEN')
     const appId=source.appId,passwordHash=await hashPassword(password),personId=await this.ids.next()
     return this.audit.mutate(source,{action:'account.register',resourceType:'account',resourceId:personId,relatedResourceId:personId,authorizationSource:'password'},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
-      if(app?.status!=='active'||app.registrationPolicy!=='open'||(await tx.orm.public.ApplicationAuthProvider.where({appId}).first()))throw new AccountError('REGISTRATION_CLOSED')
+      if(!app||!await permitsChannel(tx,app,'password','registration'))throw new AccountError('REGISTRATION_CLOSED')
       await persons.createForRegistration(tx,source,personId,input,{registrationMethod:'password',passwordHash})
       return dto(await account(tx,personId))
     })
@@ -113,6 +115,30 @@ export class AccountService {
       if(email&&username!==email)throw new AccountError('INVALID_USERNAME')
       const found=await tx.orm.public.Person.where({username}).first()
       if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
+      await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(new Date())})
+    })
+  }
+  /** Only from a fresh, browser-bound external verification interaction. Never a bearer-token-only reset. */
+  async setInitialPasswordVerified(source:OperationSource,id:bigint,identity:ExternalIdentity,channel:RegistrationChannel,stamp:string,password:string){
+    if(source.accountId!==id||!source.appId||!['wecom_web','wechat_web'].includes(channel))throw new AccountError('FORBIDDEN')
+    const appId=source.appId,value=external(identity),passwordHash=await hashPassword(password)
+    return this.audit.mutate(source,{action:'account.password.initialize',resourceType:'account',resourceId:id,authorizationSource:channel},async tx=>{
+      await lockAccess(tx)
+      const app=await tx.orm.public.Application.where({id:appId}).first()
+      if(!app||!await permitsChannel(tx,app,'password','login')||!await permitsChannel(tx,app,channel,'login'))throw new AccountError('FORBIDDEN')
+      const row=await account(tx,id)
+      if(row.status!=='active'||row.passwordHash)throw new AccountError('FORBIDDEN')
+      if(!(await tx.orm.public.LoginIdentity.where({accountId:id,...value}).first()))throw new AccountError('FORBIDDEN')
+      let verified=false
+      for(const link of await tx.orm.public.ApplicationAuthProvider.where({appId}).all()){
+        const provider=await tx.orm.public.AuthProvider.where({id:link.providerId}).first()
+        if(provider?.enabled&&provider.kind===providerKind(channel)&&provider.appId===value.namespace&&digest(provider.id+':'+link.createdAt.toISOString()+':'+provider.updatedAt.toISOString()+':'+provider.secretCipher)===stamp)verified=true
+      }
+      if(!verified)throw new AccountError('FORBIDDEN')
+      const username=row.username??normalizeEmail(new PersonVault().open(row).extraFields.email)
+      if(!username)throw new AccountError('INVALID_USERNAME')
+      const existing=await tx.orm.public.Person.where({username}).first()
+      if(existing&&existing.id!==id)throw new AccountError('USERNAME_EXISTS')
       await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(new Date())})
     })
   }

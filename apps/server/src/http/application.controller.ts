@@ -60,9 +60,9 @@ export class ApplicationController{
     if(c.principal.kind!=='application')throw new AccessError('FORBIDDEN')
     const body=only(input,['provider','code'])
     if(typeof body.code!=='string'||typeof body.provider!=='string')throw new AccessError('INVALID_REQUEST')
-    if((await this.access.getApp(c.appId)).registrationPolicy!=='open')throw new AccessError('REGISTRATION_CLOSED')
+    if(!await this.access.canUseChannel(c.appId,body.provider as ProviderKind,'registration'))throw new AccessError('REGISTRATION_CLOSED')
     const verified=await this.external.verify(c.appId,body.provider as ProviderKind,body.code)
-    const account=await this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true)
+    const account=await this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true,body.provider as ProviderKind)
     await this.access.admitVerified(parseId(account.personId),c.appId,body.provider as ProviderKind,verified,true)
     return {...account,username:(await this.access.fieldCodes(c.appId,'read')).has('email')?account.username:null}
   }

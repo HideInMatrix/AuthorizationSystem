@@ -1,17 +1,17 @@
-# 企业微信工作台免登示例应用
+# 统一认证多渠道示例应用
 
 独立 OIDC 机密客户端，只读演示。无需 PostgreSQL/Redis，也无需保存企业微信 Secret。单实例内存会话，最多 10 分钟，重启失效。不用于正式业务。
 
 ## 线上部署
 
-先将授权中心升级至 v0.1.9 或更高版本，登记测试应用，启用机密客户端并登记 https://demo.example.com/callback，保存 Client ID/Secret。关联企业微信提供方，选择自动授权，或在指定授权模式下授权测试人员访问。将工作台登录发起地址设置为 https://demo.example.com/auth/wecom/start。
+先将授权中心升级至 v0.2.1 或更高版本，登记测试应用，启用机密客户端并登记 https://demo.example.com/callback，保存 Client ID/Secret。关联企业微信提供方，在认证接入启用企业微信工作台免登和 PC 扫码，按需启用密码与 SSO；明确选择注册与自动授权渠道，选择自动授权，或在指定授权模式下授权测试人员访问。将工作台登录发起地址设置为 https://demo.example.com/auth/wecom/start。
 
 使用独立 HTTPS 域名（例 demo.example.com），配置反向代理到业务示例容器 5180，保留实际 Host。根路径部署适用于独立域名；同域名测试可使用下文的独立路径前缀。以下示例采用 1Panel 宿主机反向代理 + 仅回环端口映射：
 
 ```yaml
 services:
   authsys-workbench-demo:
-    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.2.0
+    image: ghcr.io/hideinmatrix/authorizationsystem-workbench-demo:v0.2.1
     container_name: authsys-workbench-demo
     restart: unless-stopped
     env_file:
@@ -91,3 +91,7 @@ location ^~ /workbench-demo/ {
 ### v0.2.0 空库初始化
 
 授权中心重建后必须重新登记应用并替换 CLIENT_ID、CLIENT_SECRET 与工作台入口参数；Demo 协议和路径不变。
+
+### v0.2.1 PC 登录与首次设置密码
+
+普通 PC 登录入口 /auth/pc 使用标准 OIDC，不强制企业微信。首页同时保留工作台免登与首次绑定，新增 /auth/password/setup（重新验证已绑定身份后设置初始密码，不能覆盖已有密码）。同一人员通过不同渠道获得相同 sub。参见 [渠道配置](../../docs/13-multi-channel-login.md)。升级 v0.2.0 不用重新初始化或修改原 Client ID、Secret 和回调。

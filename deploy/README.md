@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.0
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.1
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -87,7 +87,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.0
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.1
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -118,3 +118,7 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 ### v0.1.11
 
 认证管理支持原地修改平台标识及渠道，无数据库迁移。变更需确认，并保留提供方 ID、应用关联、原账号和身份绑定；撤销受影响应用协议凭证及原渠道自动授权，人工权限保持。仅升级授权中心即可，Demo 环境不变。
+
+### v0.2.1 多渠道登录
+
+v0.2.0 到 v0.2.1 不修改数据库契约，直接升级中心与可选 Demo 镜像。保留已有数据库、Redis、环境密钥、应用 ID/Secret 与回调。应用管理中保存独立渠道策略后生效；旧应用未保存时沿用兼容规则。
