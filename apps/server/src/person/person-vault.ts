@@ -1,6 +1,6 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto'
-import type {Transaction} from '../common/audit.service.js'
-import type {DatabaseService} from '../prisma/database.module.js'
+import type {Transaction} from '#src/common/audit.service'
+import type {DatabaseService} from '#src/prisma/database.module'
 
 type Profile={name:string|null;mobile:string|null;idCard:string|null;extraFields:Record<string,unknown>}
 type Stored= {id:bigint;name:string|null;mobile:string|null;idCard:string|null;extraFields:unknown}

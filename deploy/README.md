@@ -159,3 +159,7 @@ docker compose up -d authorization-system
 认证管理中，只有确实绑定同一个微信开放平台账号的微信网页、小程序提供方才填写相同「微信开放平台标识」（自定义稳定英文/数字标识），否则留空。不要按集团名称猜测开放平台归属。平台标识变更须确认，并撤销关联应用协议记录及相关自动授权。旧 OpenID 绑定不改写；旧账号首次重新验证得到 UnionID 后才建立新的关联。
 
 原生工程从 examples/mini-program 导入微信开发者工具，不需要新 Demo 容器。填写真实小程序 AppID 与中心公开 Client ID，平台 Secret 仅存中心，启用 HTTPS、微信 request 合法域名与手机号接口权限。手机号授权需实际平台资质；平台不返回 UnionID 时仍只按 AppID + OpenID 识别。旧业务回调不变。
+
+### v0.2.7 认证适配器架构（开发中，尚未发布）
+
+从 v0.2.6 升级需执行迁移 20261203T0931_authentication_adapter_registry，将 auth_provider.kind 的固定类型约束替换为命名格式约束。无需重新创建人员、修改身份绑定、应用 ID、Secret 或回调。按照 v0.2.4 小节先备份、停止旧服务，使用目标版本镜像执行 db migrate 与 db verify，成功后再启动。旧环境必须先完成前序迁移。此开发版本不作为当前部署默认镜像；正式发布后再升级。未完成的认证交互应重新发起。

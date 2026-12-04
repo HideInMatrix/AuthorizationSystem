@@ -1,8 +1,8 @@
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 import type {IncomingMessage,ServerResponse} from 'node:http'
-import type {DatabaseService} from './prisma/database.module.js'
-import {normalizeEmail} from './account/email.js'
-import {initializeSystem} from './bootstrap.js'
+import type {DatabaseService} from '#src/prisma/database.module'
+import {normalizeEmail} from '#src/account/email'
+import {initializeSystem} from '#src/bootstrap'
 
 export async function needsSetup(db:DatabaseService){
   const p=db.client.orm.public

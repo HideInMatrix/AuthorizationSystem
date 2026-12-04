@@ -111,3 +111,7 @@ GitHub Actions 工作流位于 `.github/workflows/docker-image.yml`，构建包�
 新增 [examples/mini-program](examples/mini-program/README.md)，可通过微信开发者工具导入，以真实 AppID 和中心公开 Client ID 测试免登、注册、授权手机号、已有账号绑定、设置个人密码、UserInfo 和退出。Person.id / OIDC sub 始终是唯一人员标识。第三方注册不再强制邮箱，仍要求管理员配置的必填字段及字段写权限。普通密码自主注册仍采用唯一邮箱。手机号通过微信 getPhoneNumber 平台交换验证，作为 E.164 形式的密码登录别名；不能凭手机号自动认领已有账号。UnionID 仅在管理员确认的同一微信开放平台标识范围内识别并关联 OpenID，冲突拒绝，不自动合并已有人员。共享初始密码仍不能独立登录或绑定。手机号短信 OTP 和邮箱所有权验证尚未提供。
 
 新增可空 auth_provider.union_scope 字段，需备份后执行迁移，见部署说明。小程序首次注册错误响应修复为 invalid_grant / registration_required。
+
+## v0.2.7 认证架构解耦（开发中）
+
+认证适配器、统一身份解析、授权策略、协议签发和后台配置分层。现有认证渠道通过受信注册表与能力描述接入，业务人员 ID / sub 不变。新增普通网页提供方通常只需实现并注册适配器；新授权协议仍需独立处理器。详见 [认证适配器扩展说明](docs/14-authentication-adapters.md)。本版本新增提供方类型约束迁移，升级需要备份并验证。

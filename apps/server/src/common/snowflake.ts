@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { Database } from '../prisma/database.js'
+import type { Database } from '#src/prisma/database'
 
 export const SNOWFLAKE_EPOCH = Date.UTC(2026, 0, 1)
 const MAX_TIME = (1n << 41n) - 1n

@@ -343,7 +343,7 @@ model AuthProvider {
   createdAt DateTime @map("created_at")
   updatedAt DateTime @map("updated_at")
   applications ApplicationAuthProvider[]
-  @@check(expression: sql`kind IN ('wechat_web', 'wechat_mini', 'wecom_web')`, name: "auth_provider_kind")
+  @@check(expression: sql`kind ~ '^[a-z][a-z0-9_-]{0,63}$'`, name: "auth_provider_kind")
   @@map("auth_provider")
 }
 

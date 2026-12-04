@@ -1,5 +1,5 @@
 import { Injectable, Module, type OnModuleInit, type OnModuleDestroy } from '@nestjs/common'
-import { createDatabase, type Database } from './database.js'
+import { createDatabase, type Database } from '#src/prisma/database'
 
 @Injectable()
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {

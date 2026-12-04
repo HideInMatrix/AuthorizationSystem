@@ -1,4 +1,4 @@
-import {ResultVO} from '../vo/result.vo.js'
+import {ResultVO} from '#src/vo/result.vo'
 export class VOUtils{
   static success<T>(data?:T):ResultVO<T>{
     return new ResultVO(0,'接口调用成功',data??null)

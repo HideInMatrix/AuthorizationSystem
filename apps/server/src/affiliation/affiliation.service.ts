@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common'
-import { DatabaseService } from '../prisma/database.module.js'
-import { AuditService, type Transaction } from '../common/audit.service.js'
-import { SnowflakeService } from '../common/snowflake.service.js'
-import type { OperationSource } from '../common/operation-source.js'
-import { serializeId } from '../common/id.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { AuditService, type Transaction } from '#src/common/audit.service'
+import { SnowflakeService } from '#src/common/snowflake.service'
+import type { OperationSource } from '#src/common/operation-source'
+import { serializeId } from '#src/common/id'
 
 export class AffiliationError extends Error {
   constructor(readonly code: 'INVALID_REQUEST'|'NOT_FOUND'|'TYPE_CODE_EXISTS'|'TYPE_DISABLED'|'SELF_RELATION') {

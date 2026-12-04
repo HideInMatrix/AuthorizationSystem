@@ -1,4 +1,4 @@
-import { serializeId } from './id.js'
+import { serializeId } from '#src/common/id'
 
 export type VerifiedPrincipal =
   | { kind: 'application'; appId: bigint }

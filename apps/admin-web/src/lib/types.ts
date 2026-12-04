@@ -12,7 +12,7 @@ export type Relation={relationId:string;relationTypeId:string;relationName:strin
 export type Account=RegistrationSource&{personId:string;username:string|null;hasPassword:boolean;initialPassword:boolean;status:string;createdAt:string}
 export type Session={id:string;createdAt:string|null;expiresAt:string;clients:string[]}
 export type LoginBinding={id:string;provider:string;namespace:string;createdAt:string}
-export type LoginChannel='password'|'sso'|'wecom_web'|'wecom_workbench'|'wechat_web'|'wechat_mini'
+export type LoginChannel=string
 export type ChannelPolicy={login:LoginChannel[];registration:Exclude<LoginChannel,'sso'>[];autoGrant:LoginChannel[]}
 export type App={id:string;name:string;url:string|null;status:string;registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto';authConfig:{returnIdentities:boolean;channelPolicy?:ChannelPolicy}}
 export type AppDetail=App&{channels:{policy:ChannelPolicy;explicit:boolean;available:LoginChannel[]};oidc:null|{clientId:string;mode:'public'|'confidential';redirectUris:string[];hasSecret:boolean};externalProviders:AuthProvider[];registrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};externalRegistrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};workbenchDirect:boolean;grants:{operations:string[];fields:{fieldId:string;canRead:boolean;canWrite:boolean}[];organizations:string[];persons:{personId:string;decision:string}[]}}
@@ -21,4 +21,9 @@ export type Me=Omit<Administrator,'kind'>&{kind:'super'|'normal'|'personal'}&{op
 export type PersonalProfile=Me&{name:string|null;account:Account;bindings:LoginBinding[]}
 export type Audit={id:string;appId:string|null;actorAccountId:string|null;action:string;resourceType:string;resourceId:string|null;occurredAt:string;result:string;detail:Record<string,unknown>}
 
-export type AuthProvider={id:string;name:string;kind:'wechat_web'|'wechat_mini'|'wecom_web';appId:string;agentId:string|null;unionScope:string|null;enabled:boolean;applicationIds?:string[]}
+export type AuthProvider={id:string;name:string;kind:string;appId:string;agentId:string|null;unionScope:string|null;enabled:boolean;options:Record<string,string>;applicationIds?:string[]}
+
+export type ChannelDescriptor={id:string;label:string;providerKind:string|null;browser:boolean;registration:boolean;legacySource?:string}
+export type ConfigField={key:string;label:string;required:boolean;secret?:boolean;pattern?:string;maxLength?:number;help?:string}
+export type AdapterDescriptor={kind:string;label:string;fields:ConfigField[];channels:ChannelDescriptor[];capabilities:{browser:boolean;phone:boolean}}
+export type AuthenticationCapabilities={providers:AdapterDescriptor[];channels:ChannelDescriptor[]}

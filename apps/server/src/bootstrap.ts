@@ -1,11 +1,11 @@
-import { DatabaseService } from './prisma/database.module.js'
-import { SnowflakeService } from './common/snowflake.service.js'
-import { AuditService } from './common/audit.service.js'
-import { OperationSource } from './common/operation-source.js'
-import {normalizeEmail} from './account/email.js'
-import { hashPassword } from './account/password.js'
-import {PersonVault} from './person/person-vault.js'
-import { BASE_FIELDS,BASE_FIELD_NAMES,UniqueKeys } from './person/person-fields.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { SnowflakeService } from '#src/common/snowflake.service'
+import { AuditService } from '#src/common/audit.service'
+import { OperationSource } from '#src/common/operation-source'
+import {normalizeEmail} from '#src/account/email'
+import { hashPassword } from '#src/account/password'
+import {PersonVault} from '#src/person/person-vault'
+import { BASE_FIELDS,BASE_FIELD_NAMES,UniqueKeys } from '#src/person/person-fields'
 
 /** First installation only. All business records are created in one transaction. */
 export async function initializeSystem(db:DatabaseService,input:{rootName:string;username:string;password:string}) {

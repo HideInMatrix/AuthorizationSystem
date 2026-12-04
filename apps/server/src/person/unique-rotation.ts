@@ -1,6 +1,6 @@
-import type {DatabaseService} from '../prisma/database.module.js'
-import {PersonVault} from './person-vault.js'
-import {normalize,UniqueKeys,type FieldRule} from './person-fields.js'
+import type {DatabaseService} from '#src/prisma/database.module'
+import {PersonVault} from '#src/person/person-vault'
+import {normalize,UniqueKeys,type FieldRule} from '#src/person/person-fields'
 
 /** Offline maintenance performed before listening; old registrations must match
  * the decrypted original values exactly before any index is replaced. */

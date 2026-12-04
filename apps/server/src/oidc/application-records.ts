@@ -1,6 +1,6 @@
 import type { AdapterPayload } from 'oidc-provider'
-import type { Transaction } from '../common/audit.service.js'
-import { ProtocolSecrets } from './secrets.js'
+import type { Transaction } from '#src/common/audit.service'
+import { ProtocolSecrets } from '#src/oidc/secrets'
 
 export async function lockStorage(tx:Transaction){
   await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,4)`.returnsRow({locked:'pg/int4@1'}).build())

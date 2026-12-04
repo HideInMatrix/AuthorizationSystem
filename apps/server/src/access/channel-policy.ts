@@ -1,9 +1,10 @@
-import type { Transaction } from '../common/audit.service.js'
-import type { Database } from '../prisma/database.js'
+import type { Transaction } from '#src/common/audit.service'
+import type { Database } from '#src/prisma/database'
 
-export const LOGIN_CHANNELS=['password','wecom_web','wecom_workbench','wechat_web','wechat_mini','sso'] as const
-export type LoginChannel=typeof LOGIN_CHANNELS[number]
-export type RegistrationChannel=Exclude<LoginChannel,'sso'>
+import {authenticationRegistry} from '#src/authentication/registry'
+export const LOGIN_CHANNELS=authenticationRegistry.channels().map(c=>c.id)
+export type LoginChannel=string
+export type RegistrationChannel=string
 export type ChannelPolicy={login:LoginChannel[];registration:RegistrationChannel[];autoGrant:LoginChannel[]}
 export function validateChannelPolicy(value:unknown):ChannelPolicy {
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['login','registration','autoGrant'].includes(k)))throw new Error('INVALID_CONFIG')
@@ -14,7 +15,7 @@ export function validateChannelPolicy(value:unknown):ChannelPolicy {
     return LOGIN_CHANNELS.filter(c=>list.includes(c))
   }
   const login=channels('login'),registration=channels('registration'),autoGrant=channels('autoGrant')
-  if(!login.length||registration.includes('sso')||registration.some(c=>!login.includes(c))||autoGrant.some(c=>!login.includes(c)))throw new Error('INVALID_CONFIG')
+  if(!login.length||registration.some(c=>!authenticationRegistry.channel(c)?.registration)||registration.some(c=>!login.includes(c))||autoGrant.some(c=>!login.includes(c)))throw new Error('INVALID_CONFIG')
   return {login,registration:registration as RegistrationChannel[],autoGrant}
 }
 type Db=Database|Transaction
@@ -23,14 +24,14 @@ export function explicitPolicy(config:unknown){
   const raw=(config as {channelPolicy?:unknown}|null)?.channelPolicy
   return raw===undefined?undefined:validateChannelPolicy(raw)
 }
-export function providerKind(channel:LoginChannel){return channel==='wecom_workbench'?'wecom_web':channel}
+export function providerKind(channel:LoginChannel){return authenticationRegistry.channel(channel)?.providerKind??channel}
 export async function channelState(db:Db,app:App){
   const links=await db.orm.public.ApplicationAuthProvider.where({appId:app.id}).all()
   const linked:RegistrationChannel[]=[],enabled:RegistrationChannel[]=[]
   for(const link of links){
     const provider=await db.orm.public.AuthProvider.where({id:link.providerId}).first()
     if(!provider)continue
-    const kinds:RegistrationChannel[]=provider.kind==='wecom_web'?['wecom_web','wecom_workbench']:[provider.kind as RegistrationChannel]
+    const kinds=authenticationRegistry.channelsFor(provider.kind).map(c=>c.id)
     linked.push(...kinds)
     if(provider.enabled)enabled.push(...kinds)
   }

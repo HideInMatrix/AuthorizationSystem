@@ -1,18 +1,19 @@
 import { Injectable } from '@nestjs/common'
 import { randomBytes } from 'node:crypto'
 import type { ClientMetadata } from 'oidc-provider'
-import { DatabaseService } from '../prisma/database.module.js'
-import { AuditService } from '../common/audit.service.js'
-import type { OperationSource } from '../common/operation-source.js'
-import { serializeId,parseId } from '../common/id.js'
-import { isDeletedApplication } from '../access/application-lifecycle.js'
-import {permitsChannel} from '../access/channel-policy.js'
-import { lockAccess } from '../access/lock.js'
-import { ProtocolSecrets } from './secrets.js'
-import { MINI_GRANT,WECOM_WORKBENCH_GRANT } from './mini-grant.js'
-import { AccessError } from '../access/access.service.js'
-import {revokeApplicationRecords} from './application-records.js'
-import {publicOrigins} from './proxy.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { AuditService } from '#src/common/audit.service'
+import type { OperationSource } from '#src/common/operation-source'
+import { serializeId,parseId } from '#src/common/id'
+import { isDeletedApplication } from '#src/access/application-lifecycle'
+import {permitsChannel} from '#src/access/channel-policy'
+import { lockAccess } from '#src/access/lock'
+import { ProtocolSecrets } from '#src/oidc/secrets'
+import { WECOM_WORKBENCH_GRANT } from '#src/oidc/mini-grant'
+import {AccessError} from '#src/common/errors'
+import {revokeApplicationRecords} from '#src/oidc/application-records'
+import {publicOrigins} from '#src/oidc/proxy'
+import {authenticationRegistry} from '#src/authentication/registry'
 export const ADMIN_CLIENT='authsys-admin'
 function redirectUris(input:string[]){
   if(!Array.isArray(input)||input.length>20||new Set(input).size!==input.length)throw new AccessError('INVALID_REDIRECT_URI')
@@ -101,11 +102,13 @@ export class OidcRegistry {
       const provider=await this.db.client.orm.public.AuthProvider.where({id:link.providerId}).first()
       if(provider?.enabled)providers.push(provider)
     }
-    const mini=!confidential&&providers.some(p=>p.kind==='wechat_mini')&&await permitsChannel(this.db.client,app,'wechat_mini','login')
-    const workbench=confidential&&providers.some(p=>p.kind==='wecom_web')&&await permitsChannel(this.db.client,app,'wecom_workbench','login')
-    if(!confidential&&!redirect_uris.length&&!mini)return undefined
+    const grants=[]
+    for(const grant of authenticationRegistry.grants()){
+      if(grant.clientMode===row.mode&&providers.some(p=>p.kind===authenticationRegistry.channel(grant.channel)?.providerKind)&&await permitsChannel(this.db.client,app,grant.channel,'login'))grants.push(grant.type)
+    }
+    if(!confidential&&!redirect_uris.length&&!grants.length)return undefined
     return {client_id:id,client_name:app.name,redirect_uris,
-      grant_types:[...(redirect_uris.length?['authorization_code' as const]:[]),...(confidential?['client_credentials' as const]:[]),...(mini?[MINI_GRANT]:[]),...(workbench?[WECOM_WORKBENCH_GRANT]:[])] as ClientMetadata['grant_types'],
+      grant_types:[...(redirect_uris.length?['authorization_code' as const]:[]),...(confidential?['client_credentials' as const]:[]),...grants] as ClientMetadata['grant_types'],
       response_types:redirect_uris.length?['code']:[],
       token_endpoint_auth_method:confidential?'client_secret_basic':'none',
       ...(confidential?{client_secret:this.secrets.open<string>(row.secretCipher!,'client:'+id)}:{}),

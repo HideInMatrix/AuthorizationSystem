@@ -1,13 +1,13 @@
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
-import {HttpAuthorization,pageNumber,relationFilter,only} from './http-authorization.js'
-import {AccessService} from '../access/access.service.js'
-import {PersonService} from '../person/person.service.js'
-import {OrganizationService} from '../organization/organization.service.js'
-import {AffiliationService} from '../affiliation/affiliation.service.js'
-import {parseId} from '../common/id.js'
-import {AccountService} from '../account/account.service.js'
-import {ExternalLoginService,type ProviderKind} from '../oidc/external.service.js'
-import {AccessError} from '../access/access.service.js'
+import {HttpAuthorization,pageNumber,relationFilter,only} from '#src/http/http-authorization'
+import {AccessService} from '#src/access/access.service'
+import {PersonService} from '#src/person/person.service'
+import {OrganizationService} from '#src/organization/organization.service'
+import {AffiliationService} from '#src/affiliation/affiliation.service'
+import {parseId} from '#src/common/id'
+import {AccountService} from '#src/account/account.service'
+import {ExternalLoginService,type ProviderKind} from '#src/oidc/external.service'
+import {AccessError} from '#src/common/errors'
 @Controller('v1')
 export class ApplicationController{
   constructor(private readonly auth:HttpAuthorization,private readonly access:AccessService,private readonly persons:PersonService,private readonly org:OrganizationService,private readonly affiliation:AffiliationService,private readonly accounts:AccountService,private readonly external:ExternalLoginService){}
@@ -61,8 +61,9 @@ export class ApplicationController{
     const body=only(input,['provider','code'])
     if(typeof body.code!=='string'||typeof body.provider!=='string')throw new AccessError('INVALID_REQUEST')
     if(!await this.access.canUseChannel(c.appId,body.provider as ProviderKind,'registration'))throw new AccessError('REGISTRATION_CLOSED')
-    const verified=await this.external.verify(c.appId,body.provider as ProviderKind,body.code)
-    const account=await this.accounts.create(c.source,parseId(id),{verifiedExternal:verified},true,body.provider as ProviderKind)
+    const stamp=await this.external.bindingStamp(c.appId,body.provider)
+    const verified=await this.external.verify(c.appId,body.provider,body.code)
+    const {account}=await this.accounts.resolveFederated(c.source,this.persons,{identity:verified,channel:body.provider,stamp},{knownPersonId:parseId(id)})
     await this.access.admitVerified(parseId(account.personId),c.appId,body.provider as ProviderKind,verified,true)
     return {...account,username:(await this.access.fieldCodes(c.appId,'read')).has('email')?account.username:null}
   }

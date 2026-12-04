@@ -1,82 +1,49 @@
 import {Injectable} from '@nestjs/common'
-import {DatabaseService} from '../prisma/database.module.js'
-import {AuditService,type Transaction} from '../common/audit.service.js'
-import {OperationSource} from '../common/operation-source.js'
-import {serializeId} from '../common/id.js'
-import {lockAccess} from '../access/lock.js'
-import {ProtocolSecrets,digest,portalProviderStamp} from './secrets.js'
-import {SnowflakeService} from '../common/snowflake.service.js'
-import {AccessError} from '../access/access.service.js'
-import {normalizePhone} from '../account/email.js'
-import {revokeApplicationRecords} from './application-records.js'
+import {DatabaseService} from '#src/prisma/database.module'
+import {AuditService,type Transaction} from '#src/common/audit.service'
+import {OperationSource} from '#src/common/operation-source'
+import {serializeId} from '#src/common/id'
+import {lockAccess} from '#src/access/lock'
+import {ProtocolSecrets,digest,portalProviderStamp} from '#src/oidc/secrets'
+import {SnowflakeService} from '#src/common/snowflake.service'
+import {AccessError} from '#src/common/errors'
+import {revokeApplicationRecords} from '#src/oidc/application-records'
 
-export const PROVIDERS=['wechat_web','wechat_mini','wecom_web'] as const
-export type ProviderKind=typeof PROVIDERS[number]
-type ProviderConfig={kind:ProviderKind;appId:string;secret:string;agentId?:string}
-type ProviderIdentity={provider:string;namespace:string;subject:string;unionId?:string;unionScope?:string}
-function text(input:unknown,max=512){if(typeof input!=='string'||!input||input.length>max||input.includes('\u0000'))throw new AccessError('INVALID_REQUEST');return input}
-function configOf(value:ProviderConfig):ProviderConfig {
-  if(!value||!PROVIDERS.includes(value.kind)||typeof value.appId!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(value.appId))throw new AccessError('INVALID_CONFIG')
-  const secret=text(value.secret)
-  if(value.kind==='wecom_web'&&(typeof value.agentId!=='string'||!/^\d{1,15}$/.test(value.agentId)))throw new AccessError('INVALID_CONFIG')
-  return {kind:value.kind,appId:value.appId,secret,...(value.kind==='wecom_web'?{agentId:value.agentId}:{})}
+import {authenticationRegistry} from '#src/authentication/registry'
+import {text} from '#src/authentication/adapters/shared'
+import type {ProviderConfig} from '#src/authentication/contracts'
+export const PROVIDERS=authenticationRegistry.kinds()
+export type ProviderKind=string
+const configOf=(value:ProviderConfig)=>authenticationRegistry.validate(value)
+/** Stable test/service entry points; dispatch to the registered adapter. */
+export function exchangeExternal(config:ProviderConfig,code:string,transport:typeof fetch=fetch){
+  return authenticationRegistry.verify(config,code,transport)
 }
-async function request(endpoint:string,params:Record<string,string>,transport:typeof fetch){
-  const url=new URL(endpoint);url.search=new URLSearchParams(params).toString()
-  try{
-    const response=await transport(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'application/json'}})
-    if(!response.ok)throw new Error('upstream')
-    const result=await response.json() as Record<string,unknown>
-    if(!result||typeof result!=='object'||Array.isArray(result)||(result.errcode!==undefined&&result.errcode!==0))throw new Error('upstream')
-    return result
-  }catch{throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')}
+export async function exchangeVerifiedPhone(config:ProviderConfig,code:string,transport:typeof fetch=fetch){
+  const adapter=authenticationRegistry.require(config.kind)
+  if(!adapter.verifyPhone)throw new AccessError('INVALID_CONFIG')
+  return adapter.verifyPhone(configOf(config),code,transport)
 }
-/** Code exchange is server-to-server, with fixed endpoints; no caller-supplied identity or URL. */
-export async function exchangeExternal(config:ProviderConfig,code:string,transport:typeof fetch=fetch):Promise<ProviderIdentity>{
-  config=configOf(config);text(code)
-  if(config.kind==='wecom_web'){
-    const token=await request('https://qyapi.weixin.qq.com/cgi-bin/gettoken',{corpid:config.appId,corpsecret:config.secret},transport)
-    const response=await request('https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo',{access_token:text(token.access_token,4096),code},transport)
-    const subject=response.userid??response.UserId
-    // Only internal enterprise members; do not treat visitor OpenId as employee identity.
-    if(typeof subject!=='string'||!subject||subject.length>512)throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')
-    return {provider:'wecom',namespace:config.appId,subject}
-  }
-  const response=config.kind==='wechat_mini'
-    ?await request('https://api.weixin.qq.com/sns/jscode2session',{appid:config.appId,secret:config.secret,js_code:code,grant_type:'authorization_code'},transport)
-    :await request('https://api.weixin.qq.com/sns/oauth2/access_token',{appid:config.appId,secret:config.secret,code,grant_type:'authorization_code'},transport)
-  const subject=response.openid
-  if(typeof subject!=='string'||!subject||subject.length>512)throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')
-  // Only the upstream response can supply UnionID; scope is configured server-side.
-  return {provider:'wechat',namespace:config.appId,subject,...(typeof response.unionid==='string'&&response.unionid.length>0&&response.unionid.length<=512?{unionId:response.unionid}:{})}
-}
-function unionScope(value:unknown,kind:ProviderKind):string|null{
-  if(value===undefined||value===null||value==='')return null
-  if(kind==='wecom_web'||typeof value!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(value))throw new AccessError('INVALID_CONFIG')
-  return value
-}
-export async function exchangeMiniPhone(config:ProviderConfig,code:string,transport:typeof fetch=fetch){
-  if(config.kind!=='wechat_mini')throw new AccessError('INVALID_CONFIG')
-  text(code)
-  const token=await request('https://api.weixin.qq.com/cgi-bin/token',{grant_type:'client_credential',appid:config.appId,secret:config.secret},transport)
-  const url=new URL('https://api.weixin.qq.com/wxa/business/getuserphonenumber')
-  url.searchParams.set('access_token',text(token.access_token,4096))
-  try{
-    const res=await transport(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({code})})
-    const body=await res.json() as {errcode?:number;phone_info?:{purePhoneNumber?:string;countryCode?:string;watermark?:{appid?:string;timestamp?:number}}}
-    const info=body.phone_info
-    if(!res.ok||body.errcode!==0||!info||info.watermark?.appid!==config.appId||typeof info.purePhoneNumber!=='string'||typeof info.countryCode!=='string'||!/^\d+$/.test(info.purePhoneNumber)||!/^\d+$/.test(info.countryCode))throw new Error('Invalid phone proof')
-    const phone=normalizePhone('+'+info.countryCode+info.purePhoneNumber)
-    if(!phone)throw new Error('Invalid phone')
-    return phone
-  }catch{throw new AccessError('EXTERNAL_CREDENTIAL_INVALID')}
-}
+type StoredCredentials=string|{secret:string;options:Record<string,string>}
 @Injectable()
 export class ExternalLoginService{
   private readonly secrets=new ProtocolSecrets()
   constructor(private readonly db:DatabaseService,private readonly audit:AuditService,private readonly ids:SnowflakeService){}
-  private dto(row:{id:bigint;name:string;kind:string;appId:string;agentId:string|null;unionScope?:string|null;enabled:boolean}){
-    return {id:String(row.id),name:row.name,kind:row.kind,appId:row.appId,agentId:row.agentId,unionScope:row.unionScope??null,enabled:row.enabled}
+  private credentials(row:{id:bigint;secretCipher:string}){
+    const stored=this.secrets.open<StoredCredentials>(row.secretCipher,'auth-provider:'+row.id)
+    return typeof stored==='string'?{secret:stored,options:{}}:stored
+  }
+  private config(row:{id:bigint;kind:string;appId:string;agentId:string|null;unionScope:string|null;secretCipher:string}){
+    return configOf({kind:row.kind,appId:row.appId,agentId:row.agentId,unionScope:row.unionScope,...this.credentials(row)})
+  }
+  private seal(id:bigint,config:ProviderConfig){
+    return this.secrets.seal(config.options&&Object.keys(config.options).length?{secret:config.secret,options:config.options}:config.secret,'auth-provider:'+id)
+  }
+  private dto(row:{id:bigint;name:string;kind:string;appId:string;agentId:string|null;unionScope:string|null;enabled:boolean;secretCipher:string}){
+    const descriptor=authenticationRegistry.require(row.kind)
+    const options=this.credentials(row).options
+    const publicOptions=Object.fromEntries(descriptor.fields.filter(f=>!f.secret&&Object.hasOwn(options,f.key)).map(f=>[f.key,options[f.key]]))
+    return {id:String(row.id),name:row.name,kind:row.kind,appId:row.appId,agentId:row.agentId,unionScope:row.unionScope,enabled:row.enabled,options:publicOptions}
   }
   async catalog(){
     const rows=await this.db.client.orm.public.AuthProvider.orderBy(r=>r.id.asc()).all()
@@ -89,20 +56,20 @@ export class ExternalLoginService{
       await lockAccess(tx)
       const row=await tx.orm.public.AuthProvider.where({id}).first()
       if(!row)throw new AccessError('NOT_FOUND')
-      return {secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+id)}
+      return {secret:this.credentials(row).secret}
     })
   }
   private name(value:unknown){if(typeof value!=='string'||!value.trim()||value.trim().length>100)throw new AccessError('INVALID_NAME');return value.trim()}
-  async create(source:OperationSource,input:{name:unknown;kind:ProviderKind;appId:string;agentId?:string;secret:string;unionScope?:string|null}){
-    const name=this.name(input.name),config=configOf(input),scope=unionScope(input.unionScope,config.kind),id=await this.ids.next()
+  async create(source:OperationSource,input:{name:unknown;kind:ProviderKind;appId:string;agentId?:string|null;secret:string;unionScope?:string|null;options?:Record<string,string>}){
+    const name=this.name(input.name),config=configOf(input),id=await this.ids.next()
     return this.audit.mutate(source,{action:'auth_provider.create',resourceType:'auth_provider',resourceId:id},async tx=>{
       await lockAccess(tx)
       const now=new Date()
-      const row=await tx.orm.public.AuthProvider.create({id,name,kind:config.kind,appId:config.appId,agentId:config.agentId??null,unionScope:scope,secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id),enabled:true,createdAt:now,updatedAt:now})
+      const row=await tx.orm.public.AuthProvider.create({id,name,kind:config.kind,appId:config.appId,agentId:config.agentId??null,unionScope:config.unionScope??null,secretCipher:this.seal(id,config),enabled:true,createdAt:now,updatedAt:now})
       return this.dto(row)
     })
   }
-  async update(source:OperationSource,id:bigint,input:{name?:unknown;enabled?:unknown;secret?:unknown;kind?:unknown;appId?:unknown;agentId?:unknown;unionScope?:unknown;confirmReconfigure?:unknown}){
+  async update(source:OperationSource,id:bigint,input:{name?:unknown;enabled?:unknown;secret?:unknown;kind?:unknown;appId?:unknown;agentId?:unknown;unionScope?:unknown;options?:unknown;confirmReconfigure?:unknown}){
     const name=input.name===undefined?undefined:this.name(input.name)
     if(input.enabled!==undefined&&typeof input.enabled!=='boolean')throw new AccessError('INVALID_REQUEST')
     if(input.confirmReconfigure!==undefined&&typeof input.confirmReconfigure!=='boolean')throw new AccessError('INVALID_REQUEST')
@@ -113,14 +80,16 @@ export class ExternalLoginService{
       if(!row)throw new AccessError('NOT_FOUND')
       const kind=input.kind===undefined?row.kind:input.kind
       const appId=input.appId===undefined?row.appId:input.appId
-      const agentId=kind==='wecom_web'?(input.agentId===undefined?row.agentId:input.agentId):null
-      if(kind!=='wecom_web'&&input.agentId!==undefined&&input.agentId!==null)throw new AccessError('INVALID_CONFIG')
+      if(typeof kind!=='string')throw new AccessError('INVALID_CONFIG')
+      const descriptor=authenticationRegistry.require(kind),old=this.credentials(row)
       const namespaceChanged=kind!==row.kind||appId!==row.appId
-      const scope=unionScope(input.unionScope===undefined?(namespaceChanged?null:row.unionScope):input.unionScope,kind as ProviderKind)
-      const reconfigured=namespaceChanged||agentId!==row.agentId||scope!==row.unionScope
-      // A new platform namespace must have an explicitly supplied credential.
+      const agentId=input.agentId===undefined?(descriptor.fields.some(f=>f.key==='agentId')?row.agentId:null):input.agentId
+      const scope=input.unionScope===undefined?(namespaceChanged?null:row.unionScope):input.unionScope
+      if(input.options!==undefined&&(!input.options||typeof input.options!=='object'||Array.isArray(input.options)))throw new AccessError('INVALID_CONFIG')
+      const options={...(namespaceChanged?{}:old.options),...(input.options as Record<string,string>|undefined)}
       if(namespaceChanged&&secret===undefined)throw new AccessError('PROVIDER_SECRET_REQUIRED')
-      const config=configOf({kind:kind as ProviderKind,appId:appId as string,agentId:agentId as string|undefined,secret:secret??this.secrets.open<string>(row.secretCipher,'auth-provider:'+id)})
+      const config=configOf({kind,appId:appId as string,agentId:agentId as string|null,unionScope:scope as string|null,secret:secret??old.secret,options})
+      const reconfigured=namespaceChanged||(config.agentId??null)!==row.agentId||(config.unionScope??null)!==row.unionScope||JSON.stringify(config.options??{})!==JSON.stringify(old.options)
       if(reconfigured&&input.confirmReconfigure!==true)throw new AccessError('PROVIDER_RECONFIGURE_CONFIRMATION')
       if(reconfigured){
         const links=await tx.orm.public.ApplicationAuthProvider.where({providerId:id}).all()
@@ -133,15 +102,15 @@ export class ExternalLoginService{
         // platform application. Preserve other channels and explicit exceptions.
         // Do not rewrite or delete LoginIdentity: its namespace is immutable.
         for(const link of links){
-          await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${link.appId} AND (source IN (${row.kind},${'registration:'+row.kind}) OR (${row.kind}='wecom_web' AND source IN ('wecom_workbench','registration:wecom_workbench')))`.affectedCount().build())
+          for(const channel of authenticationRegistry.channelsFor(row.kind))await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${link.appId} AND source IN (${channel.id},${'registration:'+channel.id})`.affectedCount().build())
           await revokeApplicationRecords(tx,String(link.appId))
         }
       }
       if(!reconfigured&&(name===undefined||name===row.name)&&(input.enabled===undefined||input.enabled===row.enabled)&&secret===undefined)return
       await tx.orm.public.AuthProvider.where({id}).update({
         ...name===undefined?{}:{name},...input.enabled===undefined?{}:{enabled:input.enabled as boolean},
-        kind:config.kind,appId:config.appId,agentId:config.agentId??null,unionScope:scope,
-        ...secret===undefined&&!reconfigured?{}:{secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id)},updatedAt:new Date()
+        kind:config.kind,appId:config.appId,agentId:config.agentId??null,unionScope:config.unionScope??null,
+        ...secret===undefined&&!reconfigured?{}:{secretCipher:this.seal(id,config)},updatedAt:new Date()
       })
     })
   }
@@ -197,7 +166,7 @@ export class ExternalLoginService{
         for(const raw of configs){
           const config=configOf(raw)
           const matches=await tx.orm.public.AuthProvider.where({kind:config.kind,appId:config.appId,agentId:config.agentId??null}).all()
-          let row=matches.find(r=>r.enabled&&this.secrets.open<string>(r.secretCipher,'auth-provider:'+r.id)===config.secret)
+          let row=matches.find(r=>r.enabled&&this.credentials(r).secret===config.secret)
           if(!row){
             const id=await this.ids.next(),now=new Date()
             row=await tx.orm.public.AuthProvider.create({id,name:(app.name+' · '+config.kind).slice(0,100),kind:config.kind,appId:config.appId,agentId:config.agentId??null,unionScope:null,secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id),enabled:true,createdAt:now,updatedAt:now})
@@ -228,26 +197,25 @@ export class ExternalLoginService{
   }
   async verify(appId:bigint,kind:ProviderKind,code:string){
     const row=await this.binding(appId,kind),stamp=digest(row.id+':'+row.linkedAt.toISOString()+':'+row.updatedAt.toISOString()+':'+row.secretCipher)
-    const config=configOf({kind,appId:row.appId,agentId:row.agentId??undefined,secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+row.id)})
-    const identity=await exchangeExternal(config,code)
+    const identity=await exchangeExternal(this.config(row),code)
     await this.requireBinding(appId,kind,stamp)
-    return {provider:identity.provider,namespace:identity.namespace,subject:identity.subject,...(kind!=='wecom_web'&&row.unionScope&&identity.unionId?{unionId:identity.unionId,unionScope:row.unionScope}:{})}
+    return identity
   }
-  async verifyMiniPhone(appId:bigint,code:string,stamp:string){
-    const row=await this.binding(appId,'wechat_mini')
-    await this.requireBinding(appId,'wechat_mini',stamp)
-    const phone=await exchangeMiniPhone(configOf({kind:'wechat_mini',appId:row.appId,secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+row.id)}),code)
-    await this.requireBinding(appId,'wechat_mini',stamp)
+  async verifyPhone(appId:bigint,kind:string,code:string,stamp:string){
+    const row=await this.binding(appId,kind)
+    await this.requireBinding(appId,kind,stamp)
+    const phone=await exchangeVerifiedPhone(this.config(row),code)
+    await this.requireBinding(appId,kind,stamp)
     return phone
   }
   /** Center-owned sign-in only. An enabled web provider can verify an
    * already-bound global identity without borrowing any app admission. */
   async portalProviders(){
-    return (await this.db.client.orm.public.AuthProvider.orderBy(r=>r.id.asc()).all()).filter(row=>row.enabled&&row.kind!=='wechat_mini').map(row=>this.dto(row))
+    return (await this.db.client.orm.public.AuthProvider.orderBy(r=>r.id.asc()).all()).filter(row=>row.enabled&&authenticationRegistry.browser(row.kind)).map(row=>this.dto(row))
   }
   private async portalBinding(id:bigint){
     const row=await this.db.client.orm.public.AuthProvider.where({id}).first()
-    if(!row?.enabled||!['wecom_web','wechat_web'].includes(row.kind))throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
+    if(!row?.enabled||!authenticationRegistry.browser(row.kind))throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
     return row
   }
   async portalStamp(id:bigint){return portalProviderStamp(await this.portalBinding(id))}
@@ -256,31 +224,16 @@ export class ExternalLoginService{
   }
   async verifyPortal(id:bigint,code:string){
     const row=await this.portalBinding(id),stamp=portalProviderStamp(row)
-    const identity=await exchangeExternal(configOf({kind:row.kind as ProviderKind,appId:row.appId,agentId:row.agentId??undefined,secret:this.secrets.open<string>(row.secretCipher,'auth-provider:'+id)}),code)
+    const identity=await exchangeExternal(this.config(row),code)
     await this.requirePortalBinding(id,stamp)
-    return {provider:identity.provider,namespace:identity.namespace,subject:identity.subject,...(row.kind==='wechat_web'&&row.unionScope&&identity.unionId?{unionId:identity.unionId,unionScope:row.unionScope}:{})}
+    return identity
   }
   async portalAuthorizationUrl(id:bigint,callback:string,state:string){
     const row=await this.portalBinding(id)
-    return this.buildAuthorizationUrl(row.kind as ProviderKind,row,callback,state)
+    return authenticationRegistry.begin(row.kind,this.config(row),callback,state)
   }
   async authorizationUrl(appId:bigint,kind:ProviderKind,callback:string,state:string,workbench=false){
     const row=await this.binding(appId,kind)
-    return this.buildAuthorizationUrl(kind,row,callback,state,workbench)
-  }
-  private buildAuthorizationUrl(kind:ProviderKind,config:{appId:string;agentId:string|null},callback:string,state:string,workbench=false){
-    if(kind==='wechat_mini')throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
-    if(new URL(callback).protocol!=='https:')throw new AccessError('EXTERNAL_HTTPS_REQUIRED')
-    if(workbench){
-      if(kind!=='wecom_web')throw new AccessError('INVALID_CONFIG')
-      const url=new URL('https://open.weixin.qq.com/connect/oauth2/authorize')
-      url.search=new URLSearchParams({appid:config.appId,redirect_uri:callback,response_type:'code',scope:'snsapi_base',agentid:config.agentId!,state}).toString()
-      url.hash='wechat_redirect'
-      return url.href
-    }
-    const url=new URL(kind==='wechat_web'?'https://open.weixin.qq.com/connect/qrconnect':'https://login.work.weixin.qq.com/wwlogin/sso/login')
-    url.search=new URLSearchParams(kind==='wechat_web'?{appid:config.appId,redirect_uri:callback,response_type:'code',scope:'snsapi_login',state}:{login_type:'CorpApp',appid:config.appId,agentid:config.agentId!,redirect_uri:callback,state}).toString()
-    if(kind==='wechat_web')url.hash='wechat_redirect'
-    return url.href
+    return authenticationRegistry.begin(kind,this.config(row),callback,state,workbench?'wecom_workbench':kind)
   }
 }

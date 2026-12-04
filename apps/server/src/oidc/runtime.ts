@@ -4,20 +4,24 @@ import { createClient } from 'redis'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {isIP} from 'node:net'
-import {publicOrigins,trustedProxies} from './proxy.js'
-import {normalizeLogin} from '../account/email.js'
-import { AccountService } from '../account/account.service.js'
-import { AccessService,AccessError,type AutoMethod,type VerifiedIdentity } from '../access/access.service.js'
-import { PersonService } from '../person/person.service.js'
-import { AffiliationService } from '../affiliation/affiliation.service.js'
-import { OperationSource } from '../common/operation-source.js'
-import { parseId } from '../common/id.js'
-import { OidcStorage } from './storage.js'
-import { ADMIN_CLIENT,OidcRegistry } from './registry.service.js'
-import { digest,ProtocolSecrets } from './secrets.js'
-import {ExternalLoginService,PROVIDERS,type ProviderKind} from './external.service.js'
-import {MINI_GRANT,WECOM_WORKBENCH_GRANT} from './mini-grant.js'
-import {isBase,registrationFieldStatus} from '../person/person-fields.js'
+import {publicOrigins,trustedProxies} from '#src/oidc/proxy'
+import {normalizeLogin} from '#src/account/email'
+import { AccountService } from '#src/account/account.service'
+import {AccessService,type AutoMethod,type VerifiedIdentity} from '#src/access/access.service'
+import {AccessError} from '#src/common/errors'
+import { PersonService } from '#src/person/person.service'
+import { AffiliationService } from '#src/affiliation/affiliation.service'
+import { OperationSource } from '#src/common/operation-source'
+import { parseId } from '#src/common/id'
+import { OidcStorage } from '#src/oidc/storage'
+import { ADMIN_CLIENT,OidcRegistry } from '#src/oidc/registry.service'
+import { digest,ProtocolSecrets } from '#src/oidc/secrets'
+import {ExternalLoginService,type ProviderKind} from '#src/oidc/external.service'
+import {registerExtensionGrants} from '#src/oidc/grants/registry'
+import {issueExternalSession} from '#src/oidc/grants/session'
+import {authenticationRegistry} from '#src/authentication/registry'
+import {identityKey,type VerifiedIdentity as FederatedIdentity} from '#src/authentication/contracts'
+import {isBase,registrationFieldStatus} from '#src/person/person-fields'
 
 function env(name:string){const value=process.env[name];if(!value)throw new Error(name+' is required');return value}
 const escape=(value:unknown)=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
@@ -83,7 +87,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       },authsys_setup_password:async(ctx,value,client)=>{
         if(value===undefined)return
         const p=ctx.oidc.params
-        if(value!=='1'||client.clientId===ADMIN_CLIENT||!p||p.authsys_workbench!==undefined||p.authsys_bind!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||new URL(this.issuer).protocol!=='https:'||!await this.access.canUseChannel(parseId(client.clientId),'password')||(!await this.access.canUseChannel(parseId(client.clientId),'wecom_web')&&!await this.access.canUseChannel(parseId(client.clientId),'wechat_web')))throw new errors.InvalidRequest('Invalid password initialization request')
+        if(value!=='1'||client.clientId===ADMIN_CLIENT||!p||p.authsys_workbench!==undefined||p.authsys_bind!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||new URL(this.issuer).protocol!=='https:'||!await this.access.canUseChannel(parseId(client.clientId),'password')||!await this.hasBrowserProvider(parseId(client.clientId)))throw new errors.InvalidRequest('Invalid password initialization request')
       }},
       pkce:{required:()=>true},
       scopes:['openid','profile'],
@@ -126,8 +130,14 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }
     this.provider=new Provider(this.issuer,config)
     this.provider.proxy=this.trustProxy.enabled
-    this.provider.registerGrantType(MINI_GRANT,ctx=>this.miniLogin(ctx),['wechat_code','nonce','registration','phone_code','bind_username','bind_password','new_password','expected_sub'])
-    this.provider.registerGrantType(WECOM_WORKBENCH_GRANT,ctx=>this.workbenchLogin(ctx),['wecom_code','wecom_state','nonce'])
+    registerExtensionGrants(this.provider,{
+      accounts:this.accounts,access:this.access,persons:this.persons,external:this.external,
+      issuer:this.issuer,prefix:this.prefix,redis:this.redis,
+      requestIp:req=>this.requestIp(req),limit:(key,max,seconds)=>this.limit(key,max,seconds),
+      lookupFederated:(appId,channel,stamp,identity)=>this.lookupFederated(appId,channel,stamp,identity),
+      admitLogin:(id,client,method,identity,registered)=>this.admitLogin(id,client,method,identity,registered),
+      issueExternalSession:(ctx,id,nonce,grant)=>issueExternalSession(this.provider,this.storage,ctx,id,nonce,grant),
+    })
     this.callback=this.provider.callback()
   }
   async onModuleInit(){
@@ -140,61 +150,6 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     this.cleanupTimer.unref()
   }
   async onModuleDestroy(){if(this.cleanupTimer)clearInterval(this.cleanupTimer);if(this.redis.isOpen)await this.redis.close()}
-  private async miniLogin(ctx:TokenEndpointGrantContext){
-    const client=ctx.oidc.client,params=ctx.oidc.params
-    if(client.clientId===ADMIN_CLIENT||client.clientAuthMethod!=='none')throw new errors.UnauthorizedClient('Mini program requires an explicitly configured public client')
-    const code=params.wechat_code,nonce=params.nonce,registration=params.registration
-    if(typeof code!=='string'||!code||code.length>512||typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw new errors.InvalidRequest('wechat_code and random nonce required')
-    const appId=parseId(client.clientId)
-    if(!await this.access.canUseChannel(appId,'wechat_mini'))throw new errors.UnauthorizedClient('Login channel disabled')
-    if(!await this.limit('mini:'+this.requestIp(ctx.req)+':'+client.clientId,30,60))throw new errors.InvalidGrant('Too many attempts')
-    // Reserve before the upstream request. A failed request requires a new wx.login code.
-    if(await this.redis.set(this.prefix+'mini-used:'+digest(client.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Code already used')
-    const phoneCode=params.phone_code,bindUsername=params.bind_username,bindPassword=params.bind_password,newPassword=params.new_password,expectedSub=params.expected_sub
-    if((expectedSub!==undefined&&(typeof expectedSub!=='string'||!/^\d{1,19}$/.test(expectedSub)||registration!==undefined||bindUsername!==undefined))||(phoneCode!==undefined&&(typeof phoneCode!=='string'||!phoneCode||phoneCode.length>512))||
-       ((bindUsername!==undefined)!==(bindPassword!==undefined))||
-       (bindUsername!==undefined&&(typeof bindUsername!=='string'||bindUsername.length>254||typeof bindPassword!=='string'||bindPassword.length>512||registration!==undefined||newPassword!==undefined))||
-       (newPassword!==undefined&&(typeof newPassword!=='string'||newPassword.length>512)))throw new errors.InvalidRequest('Invalid mini credential parameters')
-    if((phoneCode!==undefined||bindUsername!==undefined||newPassword!==undefined)&&new URL(this.issuer).protocol!=='https:')throw new errors.InvalidRequest('HTTPS required')
-    if(bindUsername!==undefined&&(!await this.limit('mini-bind:'+this.requestIp(ctx.req),5,600)||!await this.limit('mini-bind-user:'+(normalizeLogin(String(bindUsername))??'invalid'),10,600)))throw new errors.InvalidGrant('Too many attempts')
-    let account
-    try{
-      const stamp=await this.external.bindingStamp(appId,'wechat_mini')
-      const verified=await this.external.verify(appId,'wechat_mini',code)
-      const identity={provider:verified.provider,namespace:verified.namespace,subject:verified.subject}
-      await this.external.requireBinding(appId,'wechat_mini',stamp)
-      let phone:string|undefined
-      if(typeof phoneCode==='string'){
-        if(await this.redis.set(this.prefix+'mini-phone-used:'+digest(identity.namespace+':'+phoneCode),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Phone code already used')
-        phone=await this.external.verifyMiniPhone(appId,phoneCode,stamp)
-      }
-      let input:Record<string,unknown>|undefined
-      if(registration!==undefined){
-        if(typeof registration!=='string'||Buffer.byteLength(registration)>8192)throw new errors.InvalidRequest('Registration payload too large')
-        try{input=JSON.parse(registration)}catch{throw new errors.InvalidRequest('Invalid registration JSON')}
-        if(!input||typeof input!=='object'||Array.isArray(input))throw new errors.InvalidRequest('Invalid registration JSON')
-        // An authorized number may populate the profile only with write permission.
-        if(phone&&(await this.access.fieldCodes(appId,'write')).has('mobile'))input.mobile=phone
-        await this.access.requireWriteFields(appId,input)
-      }
-      const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-      const result=await this.accounts.wechatIdentity(source,this.persons,{identity,stamp,unionId:verified.unionId,unionScope:verified.unionScope,phone},{registration:input,bindUsername:bindUsername as string|undefined,bindPassword:bindPassword as string|undefined,newPassword:newPassword as string|undefined,expectedSub:expectedSub as string|undefined})
-      account=result.account
-      if(!await this.admitLogin(account.personId,client.clientId,'wechat_mini',identity,result.registered))throw new errors.AccessDenied('Application access denied')
-    }catch(error){
-      if(error instanceof errors.InvalidGrant||error instanceof errors.InvalidRequest||error instanceof errors.AccessDenied)throw error
-      const reason=(error as {code?:string})?.code
-      if(reason==='REGISTRATION_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'registration_required'})
-      if(reason==='PHONE_BINDING_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'account_binding_required'})
-      if(reason==='IDENTITY_CONFLICT'||reason==='PHONE_CHANGE_REQUIRES_ADMIN')throw Object.assign(new errors.InvalidGrant(),{error_description:'identity_conflict'})
-      if(reason==='INVALID_CREDENTIALS')throw Object.assign(new errors.InvalidGrant(),{error_description:'binding_credentials_invalid'})
-      if(reason==='INITIAL_PASSWORD_REUSE')throw Object.assign(new errors.InvalidGrant(),{error_description:'initial_password_reuse'})
-      if(reason==='INVALID_USERNAME')throw Object.assign(new errors.InvalidGrant(),{error_description:'login_identifier_required'})
-      if(reason==='REGISTRATION_CLOSED'||reason==='FORBIDDEN')throw new errors.AccessDenied('Registration or login channel disabled')
-      throw new errors.InvalidGrant('External login or registration failed')
-    }
-    return this.issueExternalSession(ctx,account.personId,nonce,MINI_GRANT)
-  }
 
   /** Explicit third-party back-end flow. The caller owns the browser and its state cookie. */
   async startWorkbench(appId:bigint,redirectUri:unknown,nonce:unknown){
@@ -212,63 +167,14 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     return {authorizationUrl,state,expiresIn:600}
   }
 
-  private async workbenchLogin(ctx:TokenEndpointGrantContext){
-    const client=ctx.oidc.client,params=ctx.oidc.params
-    if(client.clientId===ADMIN_CLIENT||client.clientAuthMethod!=='client_secret_basic')throw new errors.UnauthorizedClient('Confidential application required')
-    const code=params.wecom_code,state=params.wecom_state,nonce=params.nonce
-    if(typeof code!=='string'||!code||code.length>512||typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state)||typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw new errors.InvalidRequest('wecom_code, wecom_state and nonce required')
-    const appId=parseId(client.clientId)
-    if(!await this.access.canUseChannel(appId,'wecom_workbench'))throw new errors.UnauthorizedClient('Login channel disabled')
-    if(!await this.limit('wecom-code:'+client.clientId+':'+this.requestIp(ctx.req),60,60))throw new errors.InvalidGrant('Too many attempts')
-    const stored=await this.redis.getDel(this.prefix+'wecom-state:'+digest(appId+':'+state))
-    if(!stored)throw new errors.InvalidGrant('Invalid or expired authorization state')
-    const pending=JSON.parse(stored) as {redirectUri:string;nonce:string;authorizationUrl:string;stamp:string}
-    if(pending.nonce!==nonce||!(client.redirectUris??[]).includes(pending.redirectUri))throw new errors.InvalidGrant('Authorization state mismatch')
-    let account
-    try{
-      await this.external.requireBinding(appId,'wecom_web',pending.stamp)
-      if(await this.external.authorizationUrl(appId,'wecom_web',pending.redirectUri,state,true)!==pending.authorizationUrl)throw new errors.InvalidGrant('Authorization configuration changed')
-      if(await this.redis.set(this.prefix+'wecom-used:'+digest(client.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Code already used')
-      const identity=await this.external.verify(appId,'wecom_web',code)
-      await this.external.requireBinding(appId,'wecom_web',pending.stamp)
-      if(!await this.access.canUseChannel(appId,'wecom_workbench'))throw new errors.AccessDenied('Login channel disabled')
-      account=await this.accounts.resolveVerified(identity)
-      if(!account)throw new errors.InvalidGrant('identity_not_bound')
-      if(!await this.admitLogin(account.personId,client.clientId,'wecom_workbench',identity))throw new errors.AccessDenied('Application access denied')
-    }catch(error){
-      if(error instanceof errors.InvalidGrant||error instanceof errors.AccessDenied)throw error
-      throw new errors.InvalidGrant('External login failed')
-    }
-    return this.issueExternalSession(ctx,account.personId,nonce,WECOM_WORKBENCH_GRANT)
-  }
 
-  private async issueExternalSession(ctx:TokenEndpointGrantContext,accountId:string,nonce:string,grantType:string){
-    const client=ctx.oidc.client,scope='openid profile'
-    const grant=new this.provider.Grant({clientId:client.clientId,accountId})
-    grant.addOIDCScope(scope)
-    const grantId=await grant.save()
-    // Native session has no browser cookie. It is still a real provider Session so
-    // existing session listing, per-device logout, and revocation work uniformly.
-    const session=new this.provider.Session()
-    const authTime=Math.floor(Date.now()/1000),sid=randomBytes(24).toString('base64url')
-    session.loginAccount({accountId,amr:['federated'],loginTs:authTime})
-    session.ensureClientContainer(client.clientId)
-    session.grantIdFor(client.clientId,grantId)
-    session.sidFor(client.clientId,sid)
-    try{
-      await session.save(86400)
-      const token=new this.provider.AccessToken({client,accountId,grantId,scope,gty:grantType,sid,sessionUid:session.uid,expiresWithSession:true})
-      ctx.oidc.entity('Grant',grant)
-      ctx.oidc.entity('AccessToken',token)
-      const accessToken=await token.save()
-      const idToken=new this.provider.IdToken({sub:accountId},{ctx})
-      idToken.set('sub',accountId);idToken.set('nonce',nonce);idToken.set('auth_time',authTime);idToken.set('amr',['federated']);idToken.set('sid',sid)
-      ctx.body={access_token:accessToken,token_type:'Bearer',expires_in:token.expiration,scope,id_token:await idToken.issue({use:'idtoken'})}
-    }catch(error){
-      await this.storage.revoke(OperationSource.system(),parseId(accountId),session.uid).catch(()=>{})
-      await grant.destroy().catch(()=>{})
-      throw error
-    }
+  private async hasBrowserProvider(appId:bigint){
+    for(const provider of await this.external.list(appId))if(provider.enabled&&authenticationRegistry.browser(provider.kind)&&await this.access.canUseChannel(appId,provider.kind))return true
+    return false
+  }
+  private async lookupFederated(appId:bigint,channel:string,stamp:string,identity:FederatedIdentity){
+    try{return (await this.accounts.resolveFederated(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,{identity,stamp,channel},{lookupOnly:true})).account}
+    catch(error){if((error as {code?:string})?.code==='IDENTITY_NOT_BOUND')return null;throw error}
   }
   private async allowed(accountId:bigint,clientId:string){
     return clientId===ADMIN_CLIENT?(await this.accounts.forPerson(accountId))?.status==='active':await this.access.admission(accountId,parseId(clientId))
@@ -290,7 +196,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private pendingKey(uid:string){return this.prefix+'pending:'+digest(uid)}
   private async pending(uid:string){
     const value=await this.redis.get(this.pendingKey(uid))
-    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:{provider:string;namespace:string;subject:string};unionId?:string;unionScope?:string;passwordSetupAccountId?:string;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
+    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:FederatedIdentity;passwordSetupAccountId?:string;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
   }
   private portalPendingKey(uid:string){return this.prefix+'portal-password:'+digest(uid)}
   private async portalPending(uid:string){
@@ -309,9 +215,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const providerId=parseId(proof.providerId)
     await this.external.requirePortalBinding(providerId,proof.stamp)
     const verified=await this.external.verifyPortal(providerId,code)
-    const identity={provider:verified.provider,namespace:verified.namespace,subject:verified.subject}
+    const identity=identityKey(verified)
     await this.external.requirePortalBinding(providerId,proof.stamp)
-    const account=verified.unionId&&verified.unionScope?await this.accounts.resolvePortalWechat(providerId,proof.stamp,identity,verified.unionScope,verified.unionId):await this.accounts.resolveVerified(identity)
+    const account=await this.accounts.resolvePortalIdentity(providerId,proof.stamp,verified)
     if(!account)return response(res,403,'<h1>统一认证中心</h1><p>当前身份尚未绑定有效统一账号。请先通过已开放注册的业务应用完成注册或绑定，或联系管理员。</p>')
     if(account.username&&(!account.hasPassword||account.initialPassword)){
       await this.redis.set(this.portalPendingKey(uid),this.secrets.seal({accountId:account.personId,providerId:proof.providerId,stamp:proof.stamp,identity},'portal-password:'+uid),{EX:600})
@@ -385,7 +291,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       const identity=await this.external.verify(id,'wecom_web',code)
       await this.external.requireBinding(id,'wecom_web',pending.stamp)
       if(!await this.registry.workbenchAuthorization(id,pending.redirectUri))throw new Error('Configuration changed')
-      account=await this.accounts.resolveVerified(identity)
+      account=await this.lookupFederated(id,'wecom_workbench',pending.stamp,identity)
       if(!account){
         await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:'wecom_web',stamp:pending.stamp,identity,workbench:{redirectUri:pending.redirectUri}},'pending:'+uid),{EX:600})
         this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
@@ -450,8 +356,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           return response(res,200,intro+message+'<p class="verified">第三方身份已验证</p><p>请为自己的统一账号设置个人密码，以替换默认初始密码或启用密码登录。</p><form action="'+action+'" method="post">'+hidden+'<label>新密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><label>确认密码<input name="confirmPassword" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="portal_initialize">设置密码并登录</button></form>',formOrigins)
         }
         const providers=new URL(this.issuer).protocol==='https:'?await this.external.portalProviders():[]
-        const buttons=providers.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="portal_provider" value="'+escape(p.id)+'">'+escape((p.kind==='wecom_web'?'企业微信扫码 · ':'微信扫码 · ')+p.name)+'</button></form>').join('')
-        return response(res,200,intro+'<p>所有已注册用户均可登录管理自己的账号。管理功能仅对具有权限的管理员开放。</p>'+message+'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>'+(buttons?'<hr><p>已绑定第三方身份？可直接验证身份登录；首次使用默认初始密码或尚无密码时，扫码后设置个人密码。</p>'+buttons:'<p class="help">初始密码不能单独登录。请在 HTTPS 环境通过已绑定身份设置个人密码，或联系管理员。</p>'),[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
+        const buttons=providers.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="portal_provider" value="'+escape(p.id)+'">'+escape((p.kind==='wecom_web'?'企业微信扫码':authenticationRegistry.require(p.kind).label)+' · '+p.name)+'</button></form>').join('')
+        return response(res,200,intro+'<p>所有已注册用户均可登录管理自己的账号。管理功能仅对具有权限的管理员开放。</p>'+message+'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>'+(buttons?'<hr><p>已绑定第三方身份？可直接验证身份登录；首次使用默认初始密码或尚无密码时，扫码后设置个人密码。</p>'+buttons:'<p class="help">初始密码不能单独登录。请在 HTTPS 环境通过已绑定身份设置个人密码，或联系管理员。</p>'),[...formOrigins,...authenticationRegistry.formOrigins()])
       }
       if(pending&&pending.clientId===client.clientId){
         const appId=parseId(client.clientId)
@@ -471,7 +377,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const bind='<details class="entry-card" id="bind-option"'+(retry==='bind'?' open':'')+'><summary><strong>我已有账号 · 绑定已有账号</strong><span>使用已有账号和密码验证身份并完成绑定。</span></summary><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form><p class="help">已有人员档案但尚无密码？请联系管理员核验并设置凭证。</p></details>'
         return response(res,200,intro+'<p class="verified" role="status">第三方身份已验证'+(pending.kind==='wecom_web'?' · 企业微信':'')+'</p><p>首次使用，请选择账号接入方式。完成注册或绑定后，后续可直接使用已绑定的身份登录。</p>'+message+'<div class="entry-options">'+register+bind+'</div>'+(app.accessPolicy==='authorized'?'<p class="notice help">注册成功不代表已取得应用访问权限；可能需要管理员另行授权。</p>':app.accessPolicy==='auto'&&!await this.access.canUseChannel(appId,method,'autoGrant')?'<p class="notice help">当前登录渠道未开启自动授权，注册或绑定后可能仍需管理员授权。</p>':'') ,formOrigins)
       }
-      const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&p.kind!=='wechat_mini'):[]
+      const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&authenticationRegistry.browser(p.kind)):[]
       const allowedExternal=[]
       for(const p of external)if((!bindingOnly||p.kind==='wecom_web')&&await this.access.canUseChannel(parseId(client.clientId),p.kind as ProviderKind))allowedExternal.push(p)
       const buttons=allowedExternal.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="provider" value="'+p.kind+'">'+escape(p.kind==='wecom_web'?(bindingOnly?'使用企业微信授权':'企业微信扫码 · '+p.name):p.name)+'</button></form>').join('')
@@ -486,7 +392,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       const passwordAllowed=client.clientId===ADMIN_CLIENT||await this.access.canUseChannel(parseId(client.clientId),'password')
       const setupButtons=!bindingOnly&&!passwordSetup&&passwordAllowed&&allowedExternal.length?'<hr><details><summary>已绑定第三方身份？设置个人密码</summary><p>重新验证已绑定的身份，可替换默认初始密码，不会重置已设置的个人密码。</p>'+allowedExternal.map(p=>'<form action="'+action+'" method="post">'+hidden+'<input type="hidden" name="mode" value="initialize_password_start"><button name="provider" value="'+p.kind+'">'+escape(p.kind==='wecom_web'?'企业微信验证':p.name)+'</button></form>').join('')+'</details>':''
       if(!bindingOnly&&!passwordSetup&&!passwordAllowed&&!allowedExternal.length)return response(res,403,intro+message+'<p>当前应用未启用普通网页登录方式，请从已配置的专用入口登录或联系管理员。</p>',formOrigins)
-      return response(res,200,intro+message+(passwordSetup?'<p>请先使用已绑定的第三方身份进行重新验证。</p>':bindingOnly?'<p>请先完成企业微信身份验证。</p>':passwordAllowed?'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>':'')+buttons+passwordRegister+setupButtons,[...formOrigins,'https://open.weixin.qq.com','https://login.work.weixin.qq.com'])
+      return response(res,200,intro+message+(passwordSetup?'<p>请先使用已绑定的第三方身份进行重新验证。</p>':bindingOnly?'<p>请先完成企业微信身份验证。</p>':passwordAllowed?'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>':'')+buttons+passwordRegister+setupButtons,[...formOrigins,...authenticationRegistry.formOrigins()])
     }
     return response(res,400,'<p>该登录方式暂不支持。</p>')
   }
@@ -517,15 +423,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(!await this.access.canUseChannel(parseId(pending.clientId),pending.provider))throw new Error('Login channel disabled')
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         const verified=await this.external.verify(parseId(pending.clientId),pending.provider,code)
-        const identity={provider:verified.provider,namespace:verified.namespace,subject:verified.subject}
+        const identity=identityKey(verified)
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         if(!await this.access.canUseChannel(parseId(pending.clientId),pending.provider))throw new Error('Login channel disabled')
-        let account
-        if(pending.provider==='wechat_web'&&verified.unionId&&verified.unionScope){
-          const appId=parseId(pending.clientId)
-          try{account=(await this.accounts.wechatIdentity(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,{identity,stamp:pending.stamp,channel:'wechat_web',unionId:verified.unionId,unionScope:verified.unionScope},{lookupOnly:true})).account}
-          catch(error){if((error as {code?:string})?.code!=='IDENTITY_NOT_BOUND')throw error;account=null}
-        }else account=await this.accounts.resolveVerified(identity)
+        const account=await this.lookupFederated(parseId(pending.clientId),pending.provider,pending.stamp,verified)
         if(details.params.authsys_setup_password==='1'||pending.passwordSetup===true){
           if(!account||(account.hasPassword&&!account.initialPassword)||!await this.access.canUseChannel(parseId(pending.clientId),'password')||!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity))return response(res,403,'<h1>统一认证中心</h1><p>当前身份未绑定、已有密码或无应用权限。请使用普通登录，或联系管理员。</p>')
           await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity,passwordSetupAccountId:account.personId},'pending:'+uid),{EX:600})
@@ -535,7 +436,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity)){if(details.params.authsys_bind==='wecom')return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>');await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
         }
-        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity,unionId:verified.unionId,unionScope:verified.unionScope},'pending:'+uid),{EX:600})
+        await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity:verified},'pending:'+uid),{EX:600})
         res.writeHead(303,{Location:'/oidc/interaction/'+uid,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
       }
       if(req.method==='GET'){await this.render(req,res,uid);return}
@@ -595,7 +496,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if((pending&&mode!=='bind'&&mode!=='register')||(bindingOnly&&!pending&&(!data.has('provider')||data.get('provider')!=='wecom_web'))||(bindingOnly&&pending&&mode!=='bind'&&mode!=='register'))throw new Error('Verified binding required')
         const provider=data.get('provider') as ProviderKind|null
         if(provider){
-          if(pending||clientId===ADMIN_CLIENT||!PROVIDERS.includes(provider)||provider==='wechat_mini')throw new Error('Invalid provider')
+          if(pending||clientId===ADMIN_CLIENT||!authenticationRegistry.browser(provider))throw new Error('Invalid provider')
           if(!await this.access.canUseChannel(parseId(clientId),provider))throw new Error('Login channel disabled')
           const setup=passwordSetup||mode==='initialize_password_start'
           if(setup&&(bindingOnly||!await this.access.canUseChannel(parseId(clientId),'password')))throw new Error('Password initialization unavailable')
@@ -630,7 +531,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
             if(workbench)await this.requireWorkbenchBinding(details,pending)
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-            account=pending.kind==='wechat_web'&&pending.unionId&&pending.unionScope?(await this.accounts.wechatIdentity(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:'wechat_web',unionId:pending.unionId,unionScope:pending.unionScope},{registration:input})).account:await this.accounts.registerExternal(source,this.persons,input,pending.identity,workbench?'wecom_workbench':pending.kind)
+            account=(await this.accounts.resolveFederated(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:workbench?'wecom_workbench':pending.kind},{registration:input})).account
           }catch{await this.render(req,res,uid,'无法注册。请检查邮箱及填写资料；已有档案请联系管理员核验，或登录已有账号。','register');return}
           await this.redis.del(this.pendingKey(uid))
           if(!await this.admitLogin(account.personId,clientId,workbench?'wecom_workbench':pending.kind,pending.identity,true)){
@@ -656,7 +557,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(workbench)await this.requireWorkbenchBinding(details,pending)
           await this.external.requireBinding(parseId(clientId),pending.kind,pending.stamp)
           const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId:parseId(clientId),accountId:parseId(account.personId)})
-          try{if(pending.kind==='wechat_web'&&pending.unionId&&pending.unionScope)await this.accounts.wechatIdentity(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:'wechat_web',unionId:pending.unionId,unionScope:pending.unionScope},{bindUsername:username,bindPassword:password});else await this.accounts.bindVerified(source,parseId(account.personId),pending.identity);await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。','bind');return}
+          try{const linked=await this.accounts.resolveFederated(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:workbench?'wecom_workbench':pending.kind},{bindUsername:username,bindPassword:password});if(linked.account.personId!==account.personId)throw new Error('Account changed');await this.redis.del(this.pendingKey(uid))}catch{await this.render(req,res,uid,'无法绑定该第三方身份。','bind');return}
           if(!await this.admitLogin(account.personId,clientId,workbench?'wecom_workbench':pending.kind,pending.identity))return response(res,403,'<h1>统一认证中心</h1><p>当前账号没有此应用的访问权限，请联系管理员。</p>')
         }
         await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:mode==='bind'?['federated','pwd']:['pwd']}},{mergeWithLastSubmission:false})

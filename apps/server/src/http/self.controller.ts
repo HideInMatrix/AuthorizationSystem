@@ -1,8 +1,9 @@
 import {Controller,Get,Post,Headers,Body} from '@nestjs/common'
-import {HttpAuthorization,only} from './http-authorization.js'
-import {AccessError,OPERATIONS,ADMIN_CAPABILITIES} from '../access/access.service.js'
-import {OidcStorage} from '../oidc/storage.js'
-import {AccountService} from '../account/account.service.js'
+import {HttpAuthorization,only} from '#src/http/http-authorization'
+import {OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.service'
+import {AccessError} from '#src/common/errors'
+import {OidcStorage} from '#src/oidc/storage'
+import {AccountService} from '#src/account/account.service'
 @Controller('v1/me')
 export class SelfController{
   constructor(private readonly auth:HttpAuthorization,private readonly storage:OidcStorage,private readonly accounts:AccountService){}

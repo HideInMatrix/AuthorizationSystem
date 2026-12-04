@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {createClient} from 'redis'
-import type {DatabaseService} from './prisma/database.module.js'
+import type {DatabaseService} from '#src/prisma/database.module'
 
 const serverRoot=fileURLToPath(new URL('../',import.meta.url))
 const cli=fileURLToPath(new URL('../node_modules/prisma/dist/prisma.js',import.meta.url))

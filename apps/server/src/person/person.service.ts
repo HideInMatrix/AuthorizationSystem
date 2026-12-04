@@ -1,14 +1,14 @@
 import { Injectable,type OnModuleInit } from '@nestjs/common'
-import { DatabaseService } from '../prisma/database.module.js'
-import { AuditService, type Transaction } from '../common/audit.service.js'
-import { SnowflakeService } from '../common/snowflake.service.js'
-import { OperationSource } from '../common/operation-source.js'
-import { serializeId } from '../common/id.js'
-import { BASE_FIELDS, BASE_FIELD_NAMES, isBase, normalize, validateRule, UniqueKeys, PersonError, type FieldRule, type FieldValue, type FieldOption, type FieldType } from './person-fields.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { AuditService, type Transaction } from '#src/common/audit.service'
+import { SnowflakeService } from '#src/common/snowflake.service'
+import { OperationSource } from '#src/common/operation-source'
+import { serializeId } from '#src/common/id'
+import { BASE_FIELDS, BASE_FIELD_NAMES, isBase, normalize, validateRule, UniqueKeys, PersonError, type FieldRule, type FieldValue, type FieldOption, type FieldType } from '#src/person/person-fields'
 
-import {rotateUniqueIndex} from './unique-rotation.js'
-import {lockAccess} from '../access/lock.js'
-import { PersonVault,encryptProfiles } from './person-vault.js'
+import {rotateUniqueIndex} from '#src/person/unique-rotation'
+import {lockAccess} from '#src/access/lock'
+import { PersonVault,encryptProfiles } from '#src/person/person-vault'
 
 type Values = Record<string,FieldValue>
 type PersonRow = {id:bigint; name:string|null; mobile:string|null; idCard:string|null; status:string; extraFields:unknown; createdAt:Date; updatedAt:Date}

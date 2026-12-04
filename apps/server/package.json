@@ -26,5 +26,8 @@
     "@types/oidc-provider": "9.15.0",
     "prisma": "8.0.0-rc.36",
     "typescript": "7.0.2"
+  },
+  "imports": {
+    "#src/*": "./dist/*.js"
   }
 }

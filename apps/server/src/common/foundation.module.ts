@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common'
-import { DatabaseModule } from '../prisma/database.module.js'
-import { SnowflakeService } from './snowflake.service.js'
-import { AuditService } from './audit.service.js'
+import { DatabaseModule } from '#src/prisma/database.module'
+import { SnowflakeService } from '#src/common/snowflake.service'
+import { AuditService } from '#src/common/audit.service'
 
 @Module({
   imports: [DatabaseModule],

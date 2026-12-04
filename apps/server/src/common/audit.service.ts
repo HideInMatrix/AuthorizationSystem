@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common'
-import { DatabaseService } from '../prisma/database.module.js'
-import { SnowflakeService } from './snowflake.service.js'
-import { OperationSource } from './operation-source.js'
-import { serializeId } from './id.js'
-import type { Database } from '../prisma/database.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { SnowflakeService } from '#src/common/snowflake.service'
+import { OperationSource } from '#src/common/operation-source'
+import { serializeId } from '#src/common/id'
+import type { Database } from '#src/prisma/database'
 
 export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -41,7 +41,7 @@ export class AuditService {
   /** Reserve audit ID before opening the business transaction. Successful writes
    * and audit records commit together. Failure records carry no raw error or payload.
    */
-  async mutate<T>(source: OperationSource, event: AuditAction, operation: (tx: Transaction) => Promise<T>, resourceIdFromResult?: (result: T) => bigint,shouldAudit?: (result:T)=>boolean): Promise<T> {
+  async mutate<T>(source: OperationSource, event: AuditAction, operation: (tx: Transaction) => Promise<T>, resourceIdFromResult?: (result: T) => bigint|null,shouldAudit?: (result:T)=>boolean): Promise<T> {
     validate(source, event)
     const id = await this.ids.next()
     const base = { id, appId: source.appId, actorAccountId: source.accountId,

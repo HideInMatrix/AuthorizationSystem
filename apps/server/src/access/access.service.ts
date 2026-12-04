@@ -1,16 +1,19 @@
 import { randomBytes } from 'node:crypto'
-import { ProtocolSecrets } from '../oidc/secrets.js'
+import { ProtocolSecrets } from '#src/oidc/secrets'
 import { Injectable } from '@nestjs/common'
-import { DatabaseService } from '../prisma/database.module.js'
-import { AuditService, type Transaction } from '../common/audit.service.js'
-import { SnowflakeService } from '../common/snowflake.service.js'
-import { OperationSource } from '../common/operation-source.js'
-import { serializeId } from '../common/id.js'
-import { lockAccess } from './lock.js'
-import {channelState,permitsChannel,explicitPolicy,providerKind,type ChannelPolicy,type LoginChannel} from './channel-policy.js'
-import { isDeletedApplication } from './application-lifecycle.js'
-import { revokeApplicationRecords } from '../oidc/application-records.js'
-export class AccessError extends Error {constructor(readonly code:string){super(code)}}
+import { DatabaseService } from '#src/prisma/database.module'
+import { AuditService, type Transaction } from '#src/common/audit.service'
+import { SnowflakeService } from '#src/common/snowflake.service'
+import { OperationSource } from '#src/common/operation-source'
+import { serializeId } from '#src/common/id'
+import { lockAccess } from '#src/access/lock'
+import {channelState,permitsChannel,explicitPolicy,providerKind,type ChannelPolicy,type LoginChannel} from '#src/access/channel-policy'
+import { isDeletedApplication } from '#src/access/application-lifecycle'
+import { revokeApplicationRecords } from '#src/oidc/application-records'
+import {AccessError} from '#src/common/errors'
+export {AccessError} from '#src/common/errors'
+import {authenticationRegistry} from '#src/authentication/registry'
+import {identityKey,type IdentityKey} from '#src/authentication/contracts'
 export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','membership.add','membership.remove','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove','account.register'] as const
 export const ADMIN_CAPABILITIES=['organization.read','organization.write','person.read','person.write','membership.write','identity.write','relation.write','account.read','account.write','audit.read','session.revoke'] as const
 function nameOf(value:string){if(typeof value!=='string'||!value.trim()||value.length>200||value.includes('\u0000'))throw new AccessError('INVALID_NAME');return value.trim()}
@@ -28,7 +31,7 @@ async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx
 type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
 function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:storedConfig(row.authConfig)}}
 export type AutoMethod=LoginChannel
-export type VerifiedIdentity={provider:string;namespace:string;subject:string}
+export type VerifiedIdentity=IdentityKey
 type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto'}
 function policies(input:Policy){if(!['closed','open'].includes(input.registrationPolicy)||!['authorized','authenticated','auto'].includes(input.accessPolicy))throw new AccessError('INVALID_POLICY');return {registrationPolicy:input.registrationPolicy,accessPolicy:input.accessPolicy}}
 /** Only public settings. Never accept client secrets via authConfig. */
@@ -151,10 +154,10 @@ export class AccessService {
     const links=await db.orm.public.ApplicationAuthProvider.where({appId}).all()
     if(!await permitsChannel(db,app,method,'autoGrant'))return false
     if(method==='password'||method==='sso')return true
-    if(!identity||identity.provider!==(providerKind(method)==='wecom_web'?'wecom':'wechat'))return false
+    if(!identity)return false
     for(const link of links){
       const provider=await db.orm.public.AuthProvider.where({id:link.providerId}).first()
-      if(provider?.enabled&&provider.kind===providerKind(method)&&provider.appId===identity.namespace)return true
+      if(provider?.enabled&&provider.kind===providerKind(method)&&authenticationRegistry.matches(provider.kind,provider.appId,identity))return true
     }
     return false
   }
@@ -162,13 +165,13 @@ export class AccessService {
     // Record auto membership even if an organization/manual allow already exists.
     // Explicit deny is never overwritten, and a manual-only policy never auto-enrolls.
     const configured=await this.db.client.orm.public.Application.where({id:appId}).first()
-    const recordedMethod=method==='wecom_workbench'&&!explicitPolicy(configured?.authConfig)?'wecom_web':method
+    const recordedMethod=!explicitPolicy(configured?.authConfig)?authenticationRegistry.channel(method)?.legacySource??method:method
     if(await this.canAutoJoin(accountId,appId,method,identity)&&!await this.db.client.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first()){
       const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId,accountId})
       await this.audit.mutate(source,{action:'application.auto.grant',resourceType:'application',resourceId:appId,relatedResourceId:accountId,authorizationSource:registered?'registration:'+recordedMethod:recordedMethod},async tx=>{
         await lockAccess(tx)
         if(!await this.canAutoJoin(accountId,appId,method,identity,tx))return false
-        if(identity&&!(await tx.orm.public.LoginIdentity.where({accountId,...identity}).first()))return false
+        if(identity&&!(await tx.orm.public.LoginIdentity.where({accountId,...identityKey(identity)}).first()))return false
         if(await tx.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first())return false
         await tx.orm.public.ApplicationAutoGrant.create({appId,personId:accountId,source:registered?'registration:'+recordedMethod:recordedMethod,createdAt:new Date()})
         return true

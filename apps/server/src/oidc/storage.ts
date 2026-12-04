@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common'
 import type { Adapter,AdapterPayload } from 'oidc-provider'
 import { errors } from 'oidc-provider'
-import { DatabaseService } from '../prisma/database.module.js'
-import { AuditService,type Transaction } from '../common/audit.service.js'
-import type { OperationSource } from '../common/operation-source.js'
-import { serializeId,parseId } from '../common/id.js'
-import { ProtocolSecrets,digest } from './secrets.js'
-import { isDeletedApplication } from '../access/application-lifecycle.js'
-import { lockStorage,recordClient } from './application-records.js'
-import { OidcRegistry } from './registry.service.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { AuditService,type Transaction } from '#src/common/audit.service'
+import type { OperationSource } from '#src/common/operation-source'
+import { serializeId,parseId } from '#src/common/id'
+import { ProtocolSecrets,digest } from '#src/oidc/secrets'
+import { isDeletedApplication } from '#src/access/application-lifecycle'
+import { lockStorage,recordClient } from '#src/oidc/application-records'
+import { OidcRegistry } from '#src/oidc/registry.service'
 const SESSION_TTL=86400
 @Injectable()
 export class OidcStorage {

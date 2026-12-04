@@ -1,5 +1,5 @@
 import { createHmac, createHash } from 'node:crypto'
-import {normalizeEmail} from '../account/email.js'
+import {normalizeEmail} from '#src/account/email'
 
 export const FIELD_TYPES = ['text','number','date','datetime','single_select','multi_select','boolean'] as const
 export type FieldType = typeof FIELD_TYPES[number]

@@ -1,16 +1,18 @@
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
-import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject} from './http-authorization.js'
-import {AccessService,AccessError,OPERATIONS,ADMIN_CAPABILITIES} from '../access/access.service.js'
-import {AccountService} from '../account/account.service.js'
-import {PersonService} from '../person/person.service.js'
-import {registrationFieldStatus} from '../person/person-fields.js'
-import {OrganizationService} from '../organization/organization.service.js'
-import {AffiliationService} from '../affiliation/affiliation.service.js'
-import {DatabaseService} from '../prisma/database.module.js'
-import {OidcRegistry} from '../oidc/registry.service.js'
-import {OidcStorage} from '../oidc/storage.js'
-import {ExternalLoginService} from '../oidc/external.service.js'
-import {parseId} from '../common/id.js'
+import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject} from '#src/http/http-authorization'
+import {AccessService,OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.service'
+import {AccessError} from '#src/common/errors'
+import {AccountService} from '#src/account/account.service'
+import {PersonService} from '#src/person/person.service'
+import {registrationFieldStatus} from '#src/person/person-fields'
+import {OrganizationService} from '#src/organization/organization.service'
+import {AffiliationService} from '#src/affiliation/affiliation.service'
+import {DatabaseService} from '#src/prisma/database.module'
+import {OidcRegistry} from '#src/oidc/registry.service'
+import {OidcStorage} from '#src/oidc/storage'
+import {ExternalLoginService} from '#src/oidc/external.service'
+import {parseId} from '#src/common/id'
+import {authenticationRegistry} from '#src/authentication/registry'
 
 function registrationDate(value:unknown){
   if(value===undefined)return ''
@@ -298,11 +300,13 @@ export class AdminController{
   async rotateApplicationSecret(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),body=only(input,['confirmName']);return this.registry.rotateSecret(c.source,parseId(id),body.confirmName)
   }
+  @Get('authentication-capabilities')
+  async authenticationCapabilities(@Headers('authorization') h:string){await this.auth.admin(h);return {providers:authenticationRegistry.descriptors(),channels:authenticationRegistry.channels()}}
   @Get('auth-providers')
   async authProviders(@Headers('authorization') h:string){await this.auth.admin(h);return this.external.catalog()}
   @Post('auth-providers')
   async createAuthProvider(@Headers('authorization') h:string,@Body() input:Parameters<ExternalLoginService['create']>[1]){
-    const c=await this.auth.admin(h);only(input,['name','kind','appId','agentId','unionScope','secret']);return this.external.create(c.source,input)
+    const c=await this.auth.admin(h);only(input,['name','kind','appId','agentId','unionScope','secret','options']);return this.external.create(c.source,input)
   }
   @Post('auth-providers/:id/secret')
   async revealAuthProviderSecret(@Headers('authorization') h:string,@Param('id') id:string){
@@ -311,7 +315,7 @@ export class AdminController{
   }
   @Patch('auth-providers/:id')
   async updateAuthProvider(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret','kind','appId','agentId','unionScope','confirmReconfigure'])
+    const c=await this.auth.admin(h),body=only(input,['name','enabled','secret','kind','appId','agentId','unionScope','options','confirmReconfigure'])
     await this.external.update(c.source,parseId(id),body);return {ok:true}
   }
   @Delete('auth-providers/:id')

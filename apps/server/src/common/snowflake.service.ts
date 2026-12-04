@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common'
-import { DatabaseService } from '../prisma/database.module.js'
-import { SnowflakeGenerator } from './snowflake.js'
+import { DatabaseService } from '#src/prisma/database.module'
+import { SnowflakeGenerator } from '#src/common/snowflake'
 
 @Injectable()
 export class SnowflakeService {
