@@ -1,5 +1,5 @@
 export type SourceApp={id:string;name:string;deleted:boolean}
-export type RegistrationSource={createdSource:SourceApp|null;registeredSource:SourceApp|null;registrationMethod:string|null;registeredAt:string|null}
+export type RegistrationSource={creationMethod:string|null;createdSource:SourceApp|null;registeredSource:SourceApp|null;registrationMethod:string|null;registeredAt:string|null}
 export type ApplicationMembership={personId:string;name:string|null;registeredAppId:string|null;manualDecision:string;autoSource:string|null;autoAt:string|null;grantAt:string|null;decision:string;source:string}&RegistrationSource
 export type PersonApplication={appId:string;appName:string;manualDecision:string;autoSource:string|null;autoAt:string|null;grantAt:string|null;decision:string;source:string;registered:boolean}
 export type Organization={id:string;parentId:string|null;name:string;createdAt:string;updatedAt:string}
@@ -14,8 +14,9 @@ export type Session={id:string;createdAt:string|null;expiresAt:string;clients:st
 export type LoginBinding={id:string;provider:string;namespace:string;createdAt:string}
 export type LoginChannel=string
 export type ChannelPolicy={login:LoginChannel[];registration:Exclude<LoginChannel,'sso'>[];autoGrant:LoginChannel[]}
-export type App={id:string;name:string;url:string|null;status:string;registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto';authConfig:{returnIdentities:boolean;channelPolicy?:ChannelPolicy}}
-export type AppDetail=App&{channels:{policy:ChannelPolicy;explicit:boolean;available:LoginChannel[]};oidc:null|{clientId:string;mode:'public'|'confidential';redirectUris:string[];hasSecret:boolean};externalProviders:AuthProvider[];registrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};externalRegistrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};workbenchDirect:boolean;grants:{operations:string[];fields:{fieldId:string;canRead:boolean;canWrite:boolean}[];organizations:string[];persons:{personId:string;decision:string}[]}}
+export type App={id:string;system:boolean;name:string;url:string|null;status:string;updatedAt:string;registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto';authConfig:{returnIdentities:boolean;channelPolicy:ChannelPolicy}}
+export type ApplicationListItem=App&{protocols:string[];configurationReady:boolean;clientMode:'public'|'confidential'|null}
+export type AppDetail=App&{channels:{policy:ChannelPolicy;available:LoginChannel[]};oidc:null|{clientId:string;mode:'public'|'confidential';redirectUris:string[];hasSecret:boolean};externalProviders:AuthProvider[];registrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};externalRegistrationFields:{ready:boolean;emailConfigured:boolean;missingWriteFields:{code:string;name:string}[]};workbenchDirect:boolean;grants:{operations:string[];fields:{fieldId:string;canRead:boolean;canWrite:boolean}[];organizations:string[];persons:{personId:string;decision:string}[]}}
 export type Administrator={personId:string;kind:'super'|'normal';enabled?:boolean;capabilities:string[];organizationIds?:string[]}
 export type Me=Omit<Administrator,'kind'>&{kind:'super'|'normal'|'personal'}&{operations:string[];availableCapabilities:string[];organizationIds:string[]}
 export type PersonalProfile=Me&{name:string|null;account:Account;bindings:LoginBinding[]}
@@ -23,7 +24,8 @@ export type Audit={id:string;appId:string|null;actorAccountId:string|null;action
 
 export type AuthProvider={id:string;name:string;kind:string;appId:string;agentId:string|null;unionScope:string|null;enabled:boolean;options:Record<string,string>;applicationIds?:string[]}
 
-export type ChannelDescriptor={id:string;label:string;providerKind:string|null;browser:boolean;registration:boolean;legacySource?:string}
+export type ChannelDescriptor={id:string;label:string;providerKind:string|null;browser:boolean;registration:boolean}
 export type ConfigField={key:string;label:string;required:boolean;secret?:boolean;pattern?:string;maxLength?:number;help?:string}
 export type AdapterDescriptor={kind:string;label:string;fields:ConfigField[];channels:ChannelDescriptor[];capabilities:{browser:boolean;phone:boolean}}
-export type AuthenticationCapabilities={providers:AdapterDescriptor[];channels:ChannelDescriptor[]}
+export type ChannelPolicyProfile={allowedLogin:LoginChannel[];requiredLogin:LoginChannel[];operations:(keyof ChannelPolicy)[];defaultPolicy:ChannelPolicy}
+export type AuthenticationCapabilities={secureIssuer:boolean;providers:AdapterDescriptor[];channels:ChannelDescriptor[];policyProfiles:{business:ChannelPolicyProfile;center:ChannelPolicyProfile}}

@@ -1,10 +1,10 @@
 import {AccessError} from '#src/common/errors'
 import type {ConfigField,ProviderConfig,IdentityKey,VerifiedIdentity} from '#src/authentication/contracts'
 export function text(input:unknown,max=512){if(typeof input!=='string'||!input||input.length>max||input.includes('\u0000'))throw new AccessError('INVALID_REQUEST');return input}
-export const appIdField:ConfigField={key:'appId',label:'AppID / CorpID',required:true,pattern:'[a-zA-Z0-9_-]{1,100}',maxLength:100}
+export const appIdField:ConfigField={key:'appId',label:'AppID / CorpID',required:true,pattern:'[a-zA-Z0-9_\\-]{1,100}',maxLength:100}
 export const secretField:ConfigField={key:'secret',label:'平台 Secret',required:true,secret:true,maxLength:512}
 export const agentField:ConfigField={key:'agentId',label:'AgentID',required:true,pattern:'[0-9]{1,15}',maxLength:15}
-export const unionField:ConfigField={key:'unionScope',label:'微信开放平台标识（可选）',required:false,pattern:'[-a-zA-Z0-9_]{1,100}',maxLength:100,help:'仅实际绑定同一微信开放平台账号的应用填写相同标识；留空只使用 OpenID。'}
+export const unionField:ConfigField={key:'unionScope',label:'微信开放平台标识（可选）',required:false,pattern:'[a-zA-Z0-9_\\-]{1,100}',maxLength:100,help:'仅实际绑定同一微信开放平台账号的应用填写相同标识；留空只使用 OpenID。'}
 export function validateFields(config:ProviderConfig,fields:readonly ConfigField[]):ProviderConfig{
   const options=config.options??{}
   if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(k=>!fields.some(f=>f.key===k&&!['appId','secret','agentId','unionScope'].includes(k))))throw new AccessError('INVALID_CONFIG')

@@ -1,18 +1,20 @@
+import {CENTER_APP_ID,centerProviderBinding} from '#src/access/center-application'
 import type {AuditService,Transaction} from '#src/common/audit.service'
 import type {SnowflakeService} from '#src/common/snowflake.service'
 import {OperationSource} from '#src/common/operation-source'
 import {lockAccess} from '#src/access/lock'
-import {permitsChannel,providerKind,explicitPolicy,type RegistrationChannel} from '#src/access/channel-policy'
+import {lockStorage} from '#src/oidc/application-records'
+import {permitsChannel,providerKind,type RegistrationChannel} from '#src/access/channel-policy'
 import {authenticationRegistry} from '#src/authentication/registry'
 import {verifyPersonalPassword} from '#src/authentication/adapters/password'
 import type {VerifiedIdentity,IdentityKey} from '#src/authentication/contracts'
 import {AccountError,external,account,dto,initialRegistrationHash,type ExternalIdentity} from '#src/account/model'
 import {normalizePhone,normalizeEmail} from '#src/account/email'
 import {hashPassword,isInitialPassword,verifyInitialPassword} from '#src/account/password'
-import {digest,ProtocolSecrets,portalProviderStamp} from '#src/oidc/secrets'
+import {digest,ProtocolSecrets} from '#src/oidc/secrets'
 import {PersonVault} from '#src/person/person-vault'
 import type {PersonService} from '#src/person/person.service'
-export type FederatedProof={identity:VerifiedIdentity;channel:RegistrationChannel;stamp:string;phone?:string}
+export type FederatedProof={identity:VerifiedIdentity;channel:RegistrationChannel;stamp:string;phone?:string;centerProviderId?:bigint}
 export type IdentityOptions={registration?:unknown;bindUsername?:string;bindPassword?:string;newPassword?:string;lookupOnly?:boolean;expectedSub?:string;knownPersonId?:bigint}
 /** Correlation keys can resolve a person; a phone match alone never can. */
 async function resolveIdentityKeys(tx:Transaction,keys:readonly IdentityKey[]){
@@ -28,14 +30,21 @@ async function resolveIdentityKeys(tx:Transaction,keys:readonly IdentityKey[]){
 /** Transactional identity resolution; no upstream HTTP calls or token issuance. */
 export class IdentityResolver{
   constructor(private readonly ids:SnowflakeService,private readonly audit:AuditService){}
-  async portal(providerId:bigint,stamp:string,verified:VerifiedIdentity){
+  async portal(providerId:bigint,stamp:string,verified:VerifiedIdentity,channel?:string,own?:{accountId:bigint;sessionId:string}){
     const primary=external(verified),aliases=(verified.aliases??[]).map(external),keys=[primary,...aliases]
     const ids=await Promise.all(keys.map(()=>this.ids.next()))
-    return this.audit.mutate(OperationSource.system(),{action:'account.identity.portal',resourceType:'account',authorizationSource:'personal_center'},async tx=>{
+    return this.audit.mutate(own?OperationSource.fromVerifiedPrincipal({kind:'personal',accountId:own.accountId}):OperationSource.system(),{action:own?'account.identity.bind':'account.identity.portal',resourceType:'account',authorizationSource:'personal_center'},async tx=>{
       await lockAccess(tx)
-      const provider=await tx.orm.public.AuthProvider.where({id:providerId}).first()
-      if(!provider?.enabled||!authenticationRegistry.browser(provider.kind)||!authenticationRegistry.matches(provider.kind,provider.appId,primary)||!authenticationRegistry.validAliases(provider.kind,provider.unionScope,aliases)||portalProviderStamp(provider)!==stamp)throw new AccountError('FORBIDDEN')
-      const id=await resolveIdentityKeys(tx,keys)
+      const {provider,stamp:currentStamp}=await centerProviderBinding(tx,providerId,channel)
+      if(!authenticationRegistry.matches(provider.kind,provider.appId,primary)||!authenticationRegistry.validAliases(provider.kind,provider.unionScope,aliases)||currentStamp!==stamp)throw new AccountError('FORBIDDEN')
+      const matched=await resolveIdentityKeys(tx,keys)
+      if(own){
+        await lockStorage(tx)
+        const session=await tx.orm.public.OidcRecord.where({model:'Session',accountId:String(own.accountId),uid:own.sessionId}).first()
+        if(!session||session.expiresAt.getTime()<=Date.now())throw new AccountError('FORBIDDEN')
+        if(matched!==undefined&&matched!==own.accountId)throw new AccountError('IDENTITY_BOUND')
+      }
+      const id=own?.accountId??matched
       if(id===undefined)return {account:null,changed:false}
       const row=await account(tx,id)
       if(row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
@@ -67,12 +76,20 @@ export class IdentityResolver{
         if(setting&&new ProtocolSecrets().open<string>(setting.defaultPasswordCipher,'registration-default-password')===options.newPassword)throw new AccountError('INITIAL_PASSWORD_REUSE')
       }
       let verified=false
+      if(appId===CENTER_APP_ID){
+        if(proof.centerProviderId===undefined||phone||options.knownPersonId!==undefined)throw new AccountError('FORBIDDEN')
+        const {provider,stamp}=await centerProviderBinding(tx,proof.centerProviderId,channel)
+        verified=stamp===proof.stamp&&authenticationRegistry.matches(provider.kind,provider.appId,identity)&&authenticationRegistry.validAliases(provider.kind,provider.unionScope,aliases)
+      }else{
+        if(proof.centerProviderId!==undefined)throw new AccountError('FORBIDDEN')
       for(const link of await tx.orm.public.ApplicationAuthProvider.where({appId}).all()){
         const provider=await tx.orm.public.AuthProvider.where({id:link.providerId}).first()
         if(provider?.enabled&&provider.kind===providerKind(channel)&&authenticationRegistry.matches(provider.kind,provider.appId,identity)&&authenticationRegistry.validAliases(provider.kind,provider.unionScope,aliases)&&(!phone||!!authenticationRegistry.find(provider.kind)?.verifyPhone)&&digest(provider.id+':'+link.createdAt.toISOString()+':'+provider.updatedAt.toISOString()+':'+provider.secretCipher)===proof.stamp)verified=true
       }
+      }
       if(!verified)throw new AccountError('FORBIDDEN')
       const matched=await resolveIdentityKeys(tx,[identity,...aliases])
+      if(appId===CENTER_APP_ID&&options.registration!==undefined&&matched!==undefined)throw new AccountError('IDENTITY_CONFLICT')
       if(options.expectedSub!==undefined&&String(matched)!==options.expectedSub)throw new AccountError('IDENTITY_CONFLICT')
       const phoneBinding=phoneAlias?await tx.orm.public.LoginIdentity.where(phoneAlias).first():null
       let id=matched,registered=false,changed=false
@@ -103,7 +120,7 @@ export class IdentityResolver{
         if(phoneBinding)throw new AccountError('PHONE_BINDING_REQUIRED')
         if(phone&&await tx.orm.public.Person.where({username:phone}).first())throw new AccountError('PHONE_BINDING_REQUIRED')
         if(passwordHash&&!phone&&!(options.registration as {email?:unknown})?.email)throw new AccountError('INVALID_USERNAME')
-        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:!explicitPolicy(app.authConfig)?authenticationRegistry.channel(channel)?.legacySource??channel:channel,requireEmail:false,username:phone??undefined,passwordHash:passwordHash??await initialRegistrationHash(tx)})
+        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,requireEmail:false,username:phone??undefined,passwordHash:passwordHash??await initialRegistrationHash(tx)})
         id=personId;registered=true
       }
       const row=await account(tx,id)

@@ -1,3 +1,4 @@
+import {publicOrigins} from '#src/oidc/proxy'
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
 import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject} from '#src/http/http-authorization'
 import {AccessService,OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.service'
@@ -13,7 +14,18 @@ import {OidcStorage} from '#src/oidc/storage'
 import {ExternalLoginService} from '#src/oidc/external.service'
 import {parseId} from '#src/common/id'
 import {authenticationRegistry} from '#src/authentication/registry'
+import {REGISTRATION_METHODS,CREATION_METHODS,channelPolicyProfile} from '#src/access/channel-policy'
 
+function registrationMethod(value:unknown){
+  if(value===undefined)return ''
+  if(typeof value!=='string'||!REGISTRATION_METHODS.includes(value))throw new AccessError('INVALID_REQUEST')
+  return value
+}
+function creationMethod(value:unknown){
+  if(value===undefined)return ''
+  if(typeof value!=='string'||!CREATION_METHODS.includes(value))throw new AccessError('INVALID_REQUEST')
+  return value
+}
 function registrationDate(value:unknown){
   if(value===undefined)return ''
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw new AccessError('INVALID_REQUEST')
@@ -58,9 +70,16 @@ export class AdminController{
     const {admin,principal}=await this.auth.adminIdentity(h),page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100)
     if(admin.kind!=='super'&&(!Array.isArray(admin.capabilities)||!admin.capabilities.includes('person.read')))throw new AccessError('FORBIDDEN')
     const accountId=principal.accountId,superAdmin=admin.kind==='super',includeAccount=superAdmin||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read'))
+    const personId=q.personId===undefined?'':String(parseId(q.personId))
+    const organizationId=q.organizationId===undefined?undefined:parseId(q.organizationId)
+    if(organizationId!==undefined){
+      await this.auth.admin(h,'organization.read',{organizationId})
+      await this.auth.admin(h,'person.read',{organizationId})
+    }
+    const directOrg=organizationId===undefined?'':String(organizationId)
     const registeredApp=q.registeredAppId===undefined?'':String(parseId(q.registeredAppId))
     const createdApp=q.createdAppId===undefined?'':String(parseId(q.createdAppId))
-    const method=typeof q.registrationMethod==='string'?q.registrationMethod:''
+    const method=registrationMethod(q.registrationMethod),creation=creationMethod(q.creationMethod)
     const status=typeof q.status==='string'?q.status:''
     if(status&&!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
     const from=registrationDate(q.registeredFrom),to=registrationDate(q.registeredTo)
@@ -68,17 +87,23 @@ export class AdminController{
     const rows=await this.db.client.query(this.db.client.raw.sql`
       WITH RECURSIVE scope(id) AS (SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
         UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id)
-      SELECT p.id::text AS id FROM public.person p
+       , filtered AS (
+      SELECT p.id FROM public.person p
       WHERE (${superAdmin} OR EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=p.id))
-      AND (${registeredApp}='' OR p.created_app_id::text=${registeredApp})
+      AND (${personId}='' OR p.id=NULLIF(${personId},'')::bigint)
+      AND (${directOrg}='' OR EXISTS(SELECT 1 FROM public.person_organization m WHERE m.person_id=p.id AND m.organization_id=NULLIF(${directOrg},'')::bigint))
+      AND (${registeredApp}='' OR (p.creation_method='registration' AND p.created_app_id::text=${registeredApp}))
       AND (${createdApp}='' OR p.created_app_id::text=${createdApp})
-      AND (${method}='' OR COALESCE(p.registration_method,'unknown')=${method})
+      AND (${method}='' OR (p.creation_method='registration' AND p.registration_method=${method}))
+      AND (${creation}='' OR p.creation_method=${creation})
       AND (${status}='' OR p.status=${status})
-      AND (${from}='' OR p.created_at>=NULLIF(${from},'')::timestamptz)
-      AND (${to}='' OR p.created_at<NULLIF(${to},'')::timestamptz)
-      ORDER BY p.id LIMIT ${size} OFFSET ${(page-1)*size}
-    `.returnsRow({id:'pg/text@1'}).build())
-    return {items:await Promise.all(rows.map(async r=>({...await this.persons.get(parseId(r.id)),...await this.access.personSources(parseId(r.id),includeAccount)})))}
+      AND (${from}='' OR (p.creation_method='registration' AND p.created_at>=NULLIF(${from},'')::timestamptz))
+      AND (${to}='' OR (p.creation_method='registration' AND p.created_at<NULLIF(${to},'')::timestamptz))
+      ), page_rows AS (SELECT id FROM filtered ORDER BY id LIMIT ${size} OFFSET ${(page-1)*size})
+      SELECT COALESCE(page_rows.id::text,'') AS id, totals.total::text AS total
+      FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page_rows ON true ORDER BY page_rows.id
+    `.returnsRow({id:'pg/text@1',total:'pg/text@1'}).build())
+    return {total:Number(rows[0]?.total??0),items:await Promise.all(rows.filter(r=>r.id).map(async r=>({...await this.persons.get(parseId(r.id)),...await this.access.personSources(parseId(r.id),includeAccount)})))}
   }
   @Post('persons')
   async createPerson(@Headers('authorization') h:string,@Body() body:unknown){const c=await this.auth.admin(h);return this.persons.createOrMatch(c.source,body)}
@@ -168,10 +193,12 @@ export class AdminController{
   @Get('persons/:id/relations')
   async relations(@Headers('authorization') h:string,@Param('id') id:string,@Query() q:Record<string,unknown>){
     const personId=parseId(id),c=await this.auth.admin(h,'person.read',{personId})
+    only(q,['relationTypeId','direction','organizationId','page','pageSize'])
     const filter=relationFilter(q),admin=await this.access.administrator(c.principal.accountId)
     if(!admin)throw new AccessError('FORBIDDEN')
     if(admin.kind!=='super'&&filter.organizationId!==undefined)await this.access.requireAdministrator(c.principal.accountId,'organization.read',{organizationId:filter.organizationId})
-    return this.affiliation.relations(personId,{...filter,includeDisabled:true,...(admin.kind==='normal'?{administratorAccountId:c.principal.accountId}:{})})
+    const options={...filter,includeDisabled:true,...(admin.kind==='normal'?{administratorAccountId:c.principal.accountId}:{})}
+    return this.affiliation.relationsPage(personId,options)
   }
   @Post('persons/:id/relations')
   async addRelation(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
@@ -200,14 +227,22 @@ export class AdminController{
   @Get('accounts')
   async accountsList(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
     await this.auth.admin(h)
-    const page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100),appId=q.registeredAppId===undefined?'':String(parseId(q.registeredAppId)),method=typeof q.registrationMethod==='string'?q.registrationMethod:'',status=typeof q.status==='string'?q.status:'',from=registrationDate(q.registeredFrom),to=registrationDate(q.registeredTo)
+    const page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100),appId=q.registeredAppId===undefined?'':String(parseId(q.registeredAppId)),method=registrationMethod(q.registrationMethod),status=typeof q.status==='string'?q.status:'',from=registrationDate(q.registeredFrom),to=registrationDate(q.registeredTo)
     if(status&&!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
+    const creation=creationMethod(q.creationMethod)
     const rows=await this.db.client.query(this.db.client.raw.sql`
-      SELECT id::text AS id FROM public.person WHERE (${appId}='' OR created_app_id::text=${appId}) AND (${method}='' OR COALESCE(registration_method,'unknown')=${method})
-      AND (${status}='' OR status=${status}) AND (${from}='' OR created_at>=NULLIF(${from},'')::timestamptz) AND (${to}='' OR created_at<NULLIF(${to},'')::timestamptz)
-      ORDER BY id LIMIT ${size} OFFSET ${(page-1)*size}
-    `.returnsRow({id:'pg/text@1'}).build())
-    return Promise.all(rows.map(async r=>({...await this.accounts.get(parseId(r.id)),...await this.access.personSources(parseId(r.id))})))
+      WITH filtered AS (
+        SELECT id FROM public.person WHERE (${appId}='' OR (creation_method='registration' AND created_app_id::text=${appId}))
+        AND (${method}='' OR (creation_method='registration' AND registration_method=${method}))
+        AND (${creation}='' OR creation_method=${creation})
+        AND (${status}='' OR status=${status})
+        AND (${from}='' OR (creation_method='registration' AND created_at>=NULLIF(${from},'')::timestamptz))
+        AND (${to}='' OR (creation_method='registration' AND created_at<NULLIF(${to},'')::timestamptz))
+      ), page_rows AS (SELECT id FROM filtered ORDER BY id LIMIT ${size} OFFSET ${(page-1)*size})
+      SELECT COALESCE(page_rows.id::text,'') AS id,totals.total::text AS total
+      FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page_rows ON true ORDER BY page_rows.id
+    `.returnsRow({id:'pg/text@1',total:'pg/text@1'}).build())
+    return {total:Number(rows[0]?.total??0),items:await Promise.all(rows.filter(r=>r.id).map(async r=>({...await this.accounts.get(parseId(r.id)),...await this.access.personSources(parseId(r.id))})))}
   }
   @Get('persons/:id/account')
   async personAccount(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'account.read',{personId});return {...await this.accounts.get(personId),...await this.access.personSources(personId)}}
@@ -254,7 +289,13 @@ export class AdminController{
     return {revoked:await this.storage.revoke(c.source,accountId,body.sessionId as string|undefined)}
   }
   @Get('applications')
-  async apps(@Headers('authorization') h:string){await this.auth.admin(h);return this.access.listApps()}
+  async apps(@Headers('authorization') h:string){
+    await this.auth.admin(h)
+    const rows=await this.access.listApps(),result=[]
+    // Bound parallelism: configuration summaries must never trigger unbounded DB work.
+    for(let i=0;i<rows.length;i+=20)result.push(...await Promise.all(rows.slice(i,i+20).map(async app=>({...app,...await this.registry.displaySummary(app)}))))
+    return result
+  }
   @Get('registration-sources')
   async registrationSources(@Headers('authorization') h:string){await this.auth.admin(h);return this.access.sourceApplications()}
   @Get('applications/:id/members')
@@ -262,8 +303,8 @@ export class AdminController{
     await this.auth.admin(h)
     const filter=q.filter??'all'
     if(typeof filter!=='string'||!['all','registered','allowed','denied'].includes(filter))throw new AccessError('INVALID_REQUEST')
-    const rows=await this.access.applicationMembers(parseId(id),pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100),filter as 'all'|'registered'|'allowed'|'denied')
-    return {items:await Promise.all(rows.map(async r=>({...r,name:(await this.persons.get(parseId(r.personId))).name,...await this.access.personSources(parseId(r.personId))})))}
+    const result=await this.access.applicationMembersPage(parseId(id),pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100),filter as 'all'|'registered'|'allowed'|'denied')
+    return {total:result.total,items:await Promise.all(result.items.map(async r=>({...r,name:(await this.persons.get(parseId(r.personId))).name,...await this.access.personSources(parseId(r.personId))})))}
   }
   @Get('persons/:id/applications')
   async personApplications(@Headers('authorization') h:string,@Param('id') id:string){
@@ -301,7 +342,7 @@ export class AdminController{
     const c=await this.auth.admin(h),body=only(input,['confirmName']);return this.registry.rotateSecret(c.source,parseId(id),body.confirmName)
   }
   @Get('authentication-capabilities')
-  async authenticationCapabilities(@Headers('authorization') h:string){await this.auth.admin(h);return {providers:authenticationRegistry.descriptors(),channels:authenticationRegistry.channels()}}
+  async authenticationCapabilities(@Headers('authorization') h:string){await this.auth.admin(h);return {secureIssuer:new URL(publicOrigins().issuer).protocol==='https:',providers:authenticationRegistry.descriptors(),channels:authenticationRegistry.channels(),policyProfiles:{business:channelPolicyProfile(),center:channelPolicyProfile(true)}}}
   @Get('auth-providers')
   async authProviders(@Headers('authorization') h:string){await this.auth.admin(h);return this.external.catalog()}
   @Post('auth-providers')
@@ -355,5 +396,13 @@ export class AdminController{
     await this.access.setAdministrator(c.source,parseId(id),{kind:body.kind as 'super'|'normal',enabled:body.enabled as boolean,capabilities:body.capabilities as string[],organizationIds:ids(body.organizationIds)});return {ok:true}
   }
   @Get('audit-logs')
-  async logs(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){await this.auth.admin(h);return this.access.auditLogs(pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100))}
+  async logs(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
+    await this.auth.admin(h)
+    const page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100)
+    only(q,['page','pageSize','resource','result','action','from','to'])
+    const filter=(value:unknown,max:number)=>{if(value===undefined)return '';if(typeof value!=='string'||value.length>max)throw new AccessError('INVALID_REQUEST');return value.trim()}
+    const from=registrationDate(q.from),to=registrationDate(q.to)
+    if(from&&to&&from>=to)throw new AccessError('INVALID_REQUEST')
+    return this.access.auditLogsPage(page,size,{resource:filter(q.resource,100),result:filter(q.result,30),action:filter(q.action,100),from,to})
+  }
 }

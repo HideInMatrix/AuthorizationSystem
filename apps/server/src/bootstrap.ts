@@ -1,3 +1,4 @@
+import {createCenterApplication} from '#src/access/center-application'
 import { DatabaseService } from '#src/prisma/database.module'
 import { SnowflakeService } from '#src/common/snowflake.service'
 import { AuditService } from '#src/common/audit.service'
@@ -22,11 +23,12 @@ export async function initializeSystem(db:DatabaseService,input:{rootName:string
     const now=new Date(),names=BASE_FIELD_NAMES
     await tx.orm.public.Organization.create({id:rootId,parentId:null,name:rootName,createdAt:now,updatedAt:now})
     for(const [i,code] of BASE_FIELDS.entries())await tx.orm.public.PersonField.create({id:fieldIds[i],code,name:names[i],type:'text',required:false,uniqueEnabled:code==='email',enabled:true,options:null,sort:i,createdAt:now,updatedAt:now})
-    await tx.orm.public.Person.create({id:personId,...new PersonVault().seal(personId,{name:'系统管理员',mobile:null,idCard:null,extraFields:{email:username}}),status:'active',username,passwordHash,registrationMethod:'system',...source.createdFields(now)})
+    await tx.orm.public.Person.create({id:personId,...new PersonVault().seal(personId,{name:'系统管理员',mobile:null,idCard:null,extraFields:{email:username}}),status:'active',username,passwordHash,creationMethod:'system',...source.createdFields(now)})
     const emailRule={id:fieldIds[BASE_FIELDS.indexOf('email')],code:'email',name:'邮箱',type:'text',required:false,uniqueEnabled:true,enabled:true,options:null,sort:3}
     await tx.orm.public.PersonUniqueValue.create({fieldId:emailRule.id,personId,valueKey:new UniqueKeys(process.env.PERSON_UNIQUE_KEY).value(emailRule,username)})
     await tx.orm.public.PersonOrganization.create({personId,organizationId:rootId,createdAt:now})
     await tx.orm.public.Administrator.create({accountId,kind:'super',enabled:true,capabilities:[],createdAt:now,updatedAt:now})
+    await createCenterApplication(tx)
     return {rootId:String(rootId),personId:String(personId),username}
   })
 }

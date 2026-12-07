@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.6
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.8
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -74,20 +74,18 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 
 已迁移但业务空库仍可使用原有一次性系统初始化页面。已初始化数据库直接启动且校验契约；旧版本或不匹配的非空数据库不会被当成新安装自动迁移。首次安装应只启动一个应用实例；数据库级锁保护首次 DDL，并保留管理员创建事务的重复保护。
 
-## v0.2.0 空库重建（不兼容 v0.1.x 数据库）
+## 当前数据库初始化策略
 
-当前为 Demo 阶段，按已确认的方案取消历史数据迁移。person 与 account 合并；v0.2.0 以空契约建立统一人员模型的初始迁移及快照。v0.1.x 数据库不兼容该起点；不得对 v0.1.x 非空数据库直接执行迁移。v0.2.4 起可从 v0.2.x 的已知契约执行新增表迁移。
+当前开发版本只保留一个从空契约生成的完整初始化迁移与一个当前快照。首次安装由网页初始化流程自动执行。现有数据库只有契约匹配时才能直接运行；不支持旧结构的逐版本升级或数据自动回填。
 
-停止旧中心服务，备份需要保留的数据与密钥；在 1Panel 创建一个新的授权中心专用空数据库（或经确认后重建旧专用库）。为授权中心分配新的独立 Redis 逻辑库或仅清除该专用库旧数据。更新 DATABASE_URL/REDIS_URL、镜像至 v0.2.0 后启动，使用日志中的一次性网页初始化链接。重新登记应用、提供方、字段权限、应用 Client ID 与 Secret，并同步 Demo 与企业微信工作台入口。保留其他业务库、持久密钥与反向代理配置。
-
-首次初始化会自动执行当前迁移图并验证数据库契约，无需手动执行任何迁移命令。旧版回退需要对应的旧数据库备份，不能直接用 v0.2.0 数据库启动 v0.1.x。
+部署新结构时，停止旧授权中心，备份需要保留的数据与持久密钥，创建新的授权中心专用空数据库与独立 Redis 逻辑库，更新连接配置后初始化。重新登记应用、提供方、字段及准入权限，并同步业务应用的 Client ID/Secret 与回调配置。不得清除其他业务数据库或共享 Redis。旧版回退需使用对应的旧镜像、数据库备份及密钥。
 
 ## Linux 宿主机网络（备选方案）
 
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.6
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.8
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -107,59 +105,6 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 
 另行发布的 authorizationsystem-workbench-demo 镜像是独立的只读 OIDC 客户端，不并入授权中心生产运行时。见 [参考应用部署说明](../examples/workbench-client/README.md) 与 [开发者接入协议](../docs/09-wecom-workbench.md)。
 
-### v0.1.9 邮箱注册
+## 当前认证配置
 
-新安装默认创建邮箱字段，使用管理员邮箱作为登录名。已安装 v0.1.8 的系统升级不需要额外数据库结构迁移，缺少邮箱字段时自动补充定义；不回填历史人员邮箱，不修改已有用户名。开放注册的应用需要授予邮箱字段写权限，读取权限单独设置。邮箱字段原有自定义配置若不是文本或未启用唯一规则，需先核查并修正配置。
-
-### v0.1.10
-
-修正镜像发布冒烟测试的初始化邮箱参数，增加非法用户名拒绝、邮箱规范化及唯一索引验证；无新增业务逻辑及数据库迁移。
-
-### v0.1.11
-
-认证管理支持原地修改平台标识及渠道，无数据库迁移。变更需确认，并保留提供方 ID、应用关联、原账号和身份绑定；撤销受影响应用协议凭证及原渠道自动授权，人工权限保持。仅升级授权中心即可，Demo 环境不变。
-
-### v0.2.1 多渠道登录
-
-v0.2.0 到 v0.2.1 不修改数据库契约，直接升级中心与可选 Demo 镜像。保留已有数据库、Redis、环境密钥、应用 ID/Secret 与回调。应用管理中保存独立渠道策略后生效；旧应用未保存时沿用兼容规则。
-
-### v0.2.2 工作台主动发起免登
-
-直接升级中心与 Demo 镜像，无需迁移、清库、重新登记应用或轮换密钥。企业微信主页必须使用业务应用自身的 HTTPS 工作台入口；v0.2.3 不再提供中心托管跳转。精确回调保持不变。
-
-### v0.2.3 首次身份接入页面
-
-同时升级认证中心和 Demo：新版注册/绑定页面、注册配置检查，删除托管跳转与配置。不迁移、不清库、不轮换密钥；已经开始但尚未完成的工作台认证请重新发起。
-
-
-### v0.2.4 初始密码与删除约束（包含新增表迁移）
-
-从 v0.2.0–v0.2.3 已初始化库升级时，不需要清库，不需要修改人员或应用凭据。先备份该专用 PostgreSQL 数据库和持久密钥，停止旧授权中心服务；使用新镜像和该服务的原环境执行一次显式迁移和验证。首次空库仍由初始化页面自动执行迁移。
-
-以本页 1Panel Compose 服务名为例，在原编排目录更新镜像版本后：
-
-```bash
-docker compose pull authorization-system
-docker compose stop authorization-system
-docker compose run --rm --no-deps --entrypoint node authorization-system node_modules/prisma/dist/prisma.js db migrate --no-advance-ref --no-interactive
-docker compose run --rm --no-deps --entrypoint node authorization-system node_modules/prisma/dist/prisma.js db verify --no-interactive
-docker compose up -d authorization-system
-```
-
-仅当迁移与验证成功后启动新服务。不要把命令用于其他业务库；若校验失败，停止升级并核对数据库契约和备份。迁移 20261203T0712_registration_default_password 只创建 registration_settings，不修改现有表或数据。v0.2.3 参考业务 Demo 接入协议不变，可选择更新 Demo 镜像。默认密码不会自动启用；首次由超级管理员在基础配置 → 注册设置配置。回退旧中心需使用对应旧数据库备份。
-
-### v0.2.5 统一个人中心
-
-已完成 v0.2.4 数据库迁移的环境直接升级中心镜像；不需要新增迁移，也不需要修改业务 Demo、Client ID、Secret 或 callback。沿用中心内置 authsys-admin OIDC client_id 及 /callback；普通人员仅能访问个人中心，管理员权限由后端实时验证。个人中心网页扫码使用已启用的全局企业微信/微信网页提供方，平台可信域名需包含中心域名（与原业务扫码相同），中心平台回调为 /oidc/interaction/{uid}/personal。已经注册并绑定的账号才允许通过此入口登录；默认初始密码用户扫码后设置个人密码。HTTP 本地开发环境只支持密码和已有合法 SSO，真实平台扫码需要 HTTPS。
-
-### v0.2.6 统一身份与微信小程序
-
-从已完成 v0.2.4 迁移的环境升级时，新增迁移 20261203T0851_wechat_union_scope 仅在 auth_provider 增加可空 union_scope 列。备份专用数据库及持久密钥，停止旧中心，使用新镜像按 v0.2.4 小节的 compose db migrate / db verify 命令执行迁移，再启动服务。不删除原人员、OpenID 绑定、应用配置或密钥，不改变 Person.id / sub。首次空库由初始化页面完成迁移。
-
-认证管理中，只有确实绑定同一个微信开放平台账号的微信网页、小程序提供方才填写相同「微信开放平台标识」（自定义稳定英文/数字标识），否则留空。不要按集团名称猜测开放平台归属。平台标识变更须确认，并撤销关联应用协议记录及相关自动授权。旧 OpenID 绑定不改写；旧账号首次重新验证得到 UnionID 后才建立新的关联。
-
-原生工程从 examples/mini-program 导入微信开发者工具，不需要新 Demo 容器。填写真实小程序 AppID 与中心公开 Client ID，平台 Secret 仅存中心，启用 HTTPS、微信 request 合法域名与手机号接口权限。手机号授权需实际平台资质；平台不返回 UnionID 时仍只按 AppID + OpenID 识别。旧业务回调不变。
-
-### v0.2.7 认证适配器架构（开发中，尚未发布）
-
-从 v0.2.6 升级需执行迁移 20261203T0931_authentication_adapter_registry，将 auth_provider.kind 的固定类型约束替换为命名格式约束。无需重新创建人员、修改身份绑定、应用 ID、Secret 或回调。按照 v0.2.4 小节先备份、停止旧服务，使用目标版本镜像执行 db migrate 与 db verify，成功后再启动。旧环境必须先完成前序迁移。此开发版本不作为当前部署默认镜像；正式发布后再升级。未完成的认证交互应重新发起。
+密码注册使用规范邮箱，第三方注册按必填字段及写权限配置，不强制邮箱。认证提供方集中管理，应用显式开启登录、注册、自动授权渠道。企业微信工作台使用业务应用自己的 HTTPS 入口；微信小程序使用独立授权协议。具体操作见 [多渠道设计](../docs/13-multi-channel-login.md)。旧配置、传统用户名及旧密文不兼容；当前密钥轮换与标准业务接入协议保留。

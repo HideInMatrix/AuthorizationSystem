@@ -1,0 +1,15 @@
+/* File tree shares the workspace scroll owner; row geometry is virtualized. */
+.file-tree {position:relative;min-width:0;outline:none}
+.file-tree-row {position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding-inline-start:min(var(--tree-indent),40%);padding-inline-end:12px;border-radius:6px;cursor:pointer;user-select:none;min-width:0;font-size:14px;color:var(--foreground);transition:background-color 120ms ease-out}
+.file-tree-row:hover {background:var(--accent)}
+.file-tree-row[aria-selected=true] {background:var(--accent);font-weight:500}
+.file-tree:focus-visible .file-tree-row[data-focused=true] {outline:2px solid var(--ring);outline-offset:-2px}
+.file-tree-toggle {display:grid;place-items:center;width:24px;height:26px;flex-shrink:0;color:var(--muted-foreground);border-radius:5px}
+.file-tree-toggle:has(svg):hover {background:var(--border)}
+.file-tree-chevron {transition:transform 150ms ease-out}
+.file-tree-chevron.expanded {transform:rotate(90deg)}
+.file-tree-icon {color:var(--muted-foreground);flex-shrink:0}
+.file-tree-row[aria-selected=true] .file-tree-icon {color:var(--foreground)}
+.file-tree-label {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.file-tree-count {margin-left:auto;font-size:12px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+@media(max-width:560px){.file-tree-row{gap:5px}.file-tree-toggle{width:20px}}

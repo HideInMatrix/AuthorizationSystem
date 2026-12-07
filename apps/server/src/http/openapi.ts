@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import type {IncomingMessage,ServerResponse} from 'node:http'
 import {authenticationRegistry} from '#src/authentication/registry'
-import {LOGIN_CHANNELS} from '#src/access/channel-policy'
+import {LOGIN_CHANNELS,REGISTRATION_METHODS,CREATION_METHODS} from '#src/access/channel-policy'
 import {OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.service'
 
 type Schema=Record<string,unknown>
@@ -17,10 +17,10 @@ const obj=(properties:Record<string,Schema>,required=Object.keys(properties),ext
 const optional=(properties:Record<string,Schema>)=>obj(properties,[])
 const status=en('active','disabled'),name={type:'string',minLength:1,maxLength:200},code={type:'string',pattern:'^[a-zA-Z][a-zA-Z0-9_]{0,63}$'}
 const password={type:'string',format:'password',minLength:12,maxLength:512,writeOnly:true}
-const username={type:'string',maxLength:254,description:'邮箱登录名（新注册）；兼容已有传统用户名'}
+const username={type:'string',maxLength:254,description:'规范邮箱或已验证的 E.164 手机号登录名'}
 const provider=en(...authenticationRegistry.kinds())
 const adapterOptions:Schema={type:'object',additionalProperties:str}
-const channelDescriptor=obj({id:str,label:str,registration:bool,providerKind:nullable(str),browser:bool,legacySource:str},['id','label','registration','providerKind','browser'])
+const channelDescriptor=obj({id:str,label:str,registration:bool,providerKind:nullable(str),browser:bool},['id','label','registration','providerKind','browser'])
 const configField=obj({key:str,label:str,required:bool,secret:bool,pattern:str,maxLength:integer,help:str},['key','label','required'])
 const adapterDescriptor=obj({kind:provider,label:str,fields:arr(configField),channels:arr(channelDescriptor),capabilities:obj({browser:bool,phone:bool})})
 const dynamic:Schema={anyOf:[str,{type:'number'},bool,arr(str),{type:'null'}]}
@@ -30,12 +30,13 @@ const fieldMutable={name,type:en('text','number','date','datetime','single_selec
 const {type:fieldType,...fieldPatch}=fieldMutable
 const loginChannel=en(...LOGIN_CHANNELS),registrationChannel=en(...LOGIN_CHANNELS.filter(c=>authenticationRegistry.channel(c)?.registration))
 const channelPolicy=obj({login:arr(loginChannel),registration:arr(registrationChannel),autoGrant:arr(loginChannel)})
+const channelPolicyProfile=obj({allowedLogin:arr(loginChannel),requiredLogin:arr(loginChannel),operations:arr(en('login','registration','autoGrant')),defaultPolicy:channelPolicy})
 const appMutable={name,url:nullable({type:'string',format:'uri'}),registrationPolicy:en('closed','open'),accessPolicy:en('authorized','authenticated','auto'),returnIdentities:bool,channelPolicy}
 const grantField=obj({fieldId:id,canRead:bool,canWrite:bool})
 const adminProps={personId:id,kind:en('super','normal'),capabilities:arr(en(...ADMIN_CAPABILITIES)),organizationIds:arr(id)}
 const sourceApp=obj({id,name,deleted:bool})
-const sourceFields={createdSource:nullable(sourceApp),registeredSource:nullable(sourceApp),registrationMethod:nullable(str),registeredAt:nullable(date)}
-const memberFields={personId:id,registeredAppId:nullable(id),registrationMethod:nullable(str),registeredAt:nullable(date),manualDecision:en('default','allow','deny'),autoSource:nullable(str),autoAt:nullable(date),grantAt:nullable(date),decision:en('allowed','denied','disabled'),source:en('manual','manual_deny','authenticated','organization','automatic','none')}
+const sourceFields={creationMethod:nullable(en(...CREATION_METHODS)),createdSource:nullable(sourceApp),registeredSource:nullable(sourceApp),registrationMethod:nullable(registrationChannel),registeredAt:nullable(date)}
+const memberFields={personId:id,registeredAppId:nullable(id),registrationMethod:nullable(registrationChannel),registeredAt:nullable(date),manualDecision:en('default','allow','deny'),autoSource:nullable(str),autoAt:nullable(date),grantAt:nullable(date),decision:en('allowed','denied','disabled'),source:en('manual','manual_deny','authenticated','organization','automatic','none')}
 const schemas:Record<string,Schema>={
   Error:obj({code:{type:'integer',minimum:400,maximum:599},msg:str,data:{type:'null'}}),
   Ok:obj({ok:{type:'boolean',const:true}}),
@@ -56,7 +57,7 @@ const schemas:Record<string,Schema>={
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
   Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(str)}),
   Revoke:obj({revoked:integer}),
-  Application:obj({id,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,authConfig:obj({returnIdentities:bool,channelPolicy},['returnIdentities'])}),
+  Application:obj({id,system:bool,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,updatedAt:date,authConfig:obj({returnIdentities:bool,channelPolicy})}),
   OidcConfig:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),hasSecret:bool}),
   OidcConfigured:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),clientSecret:nullable({type:'string',format:'password'})}),
   Grants:obj({operations:arr(en(...OPERATIONS)),fields:arr(grantField),organizations:arr(id),persons:arr(obj({personId:id,decision:en('allow','deny')}))}),
@@ -68,11 +69,12 @@ const schemas:Record<string,Schema>={
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,explicit:bool,available:arr(loginChannel)}),registrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),externalRegistrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),grants:ref('Grants')})
+schemas.ApplicationListItem=obj({...schemas.Application.properties as Record<string,Schema>,protocols:arr(str),configurationReady:bool,clientMode:nullable(en('public','confidential'))})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,available:arr(loginChannel)}),registrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),externalRegistrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
-const registrationQuery=[...paging,...['registeredAppId','registrationMethod','status','registeredFrom','registeredTo'].map(name=>({name,in:'query',schema:str}))]
+const registrationQuery=[...paging,...['registeredAppId','status','registeredFrom','registeredTo'].map(name=>({name,in:'query',schema:str})),{name:'registrationMethod',in:'query',schema:en(...REGISTRATION_METHODS)},{name:'creationMethod',in:'query',schema:en(...CREATION_METHODS)}]
 const relQuery=[...paging,...['relationTypeId','organizationId'].map(name=>({name,in:'query',schema:id})),{name:'direction',in:'query',schema:en('in','out')}]
 const resultVO=(data:Schema)=>obj({code:{type:'integer',const:0},msg:str,data})
 const businessResponse=(data:Schema)=>({description:'HTTP 200；code=0 成功，code=原 HTTP 错误状态码时失败，msg 为后端说明。',content:{'application/json':{schema:{oneOf:[resultVO(data),ref('Error')]}}}})
@@ -86,6 +88,7 @@ function route(method:Method,path:string,operationId:string,summary:string,resul
 const ok=ref('Ok'),person=ref('Person'),project=ref('PersonProjection'),org=ref('Organization'),identity=ref('Identity'),relation=ref('Relation'),account=ref('Account')
 const input=ref('PersonInput'),match=ref('PersonMatch'),relationInput=ref('RelationInput')
 const list=(s:Schema)=>obj({items:arr(s)})
+const totalList=(s:Schema)=>obj({items:arr(s),total:{type:'integer',minimum:0}})
 function app(method:Method,path:string,operation:string,summary:string,result:Schema,body?:Schema,query:unknown[]=[]){
  route(method,'/v1'+path,'app_'+operation.replaceAll('.','_'),summary,result,body,query,'应用操作授权：'+operation+'；用户令牌还须满足应用准入。人员字段按配置过滤。')
 }
@@ -114,7 +117,7 @@ admin('get','/organizations','organizations','组织树',arr(org))
 admin('post','/organizations','createOrg','创建下级组织',org,obj({parentId:id,name}))
 admin('patch','/organizations/{id}','updateOrg','修改组织',org,optional({name,parentId:nullable(id)}))
 admin('delete','/organizations/{id}','removeOrg','删除组织',ok)
-admin('get','/persons','persons','人员列表',list(ref('AdminPerson')),undefined,[...registrationQuery,{name:'createdAppId',in:'query',schema:id}])
+admin('get','/persons','persons','人员列表',totalList(ref('AdminPerson')),undefined,[...registrationQuery,{name:'createdAppId',in:'query',schema:id},{name:'personId',in:'query',schema:id},{name:'organizationId',in:'query',schema:id}])
 admin('post','/persons','createPerson','创建或匹配人员',match,input)
 admin('get','/persons/{id}','person','人员详情',ref('AdminPerson'))
 admin('patch','/persons/{id}','updatePerson','修改人员',person,input)
@@ -135,12 +138,12 @@ admin('delete','/persons/{id}/identities/{type}/{org}','removeIdentity','移除�
 admin('get','/relation-types','relationTypes','关系类型',arr(ref('RelationType')))
 admin('post','/relation-types','createRelationType','新建关系类型',ref('RelationType'),obj({code,forwardName:name,reverseName:name,enabled:bool},['code','forwardName','reverseName']))
 admin('patch','/relation-types/{id}','updateRelationType','修改关系类型',ref('RelationType'),optional({forwardName:name,reverseName:name,enabled:bool}))
-admin('get','/persons/{id}/relations','relations','人员关系',arr(relation),undefined,relQuery)
+admin('get','/persons/{id}/relations','relations','人员关系',totalList(relation),undefined,relQuery)
 admin('post','/persons/{id}/relations','addRelation','建立关系',ref('RelationMatch'),relationInput)
 admin('delete','/persons/{id}/relations/{rel}','removeRelation','移除关系',ok)
 admin('get','/registration-settings','registrationSettings','读取全局初始密码配置状态',obj({configured:bool,updatedAt:nullable(date)}))
 admin('put','/registration-settings','setRegistrationSettings','设置或清除新注册初始密码（仅超级管理员）',ok,obj({defaultPassword:nullable(password)}))
-admin('get','/accounts','accounts','账号列表',arr(ref('AdminAccount')),undefined,registrationQuery)
+admin('get','/accounts','accounts','账号列表',totalList(ref('AdminAccount')),undefined,registrationQuery)
 admin('get','/persons/{id}/account','personAccount','人员登录信息',ref('AdminAccount'))
 admin('post','/persons/{id}/account','createAccount','为现有人员配置初始登录凭证',account,obj({username,password}))
 admin('put','/accounts/{id}/status','accountStatus','账号状态',ok,obj({status}))
@@ -149,16 +152,16 @@ admin('get','/accounts/{id}/identities','logins','登录身份',arr(ref('LoginId
 admin('delete','/accounts/{id}/identities/{login}','unbindLogin','解绑登录身份并撤销相关会话',obj({ok:bool,reauthRequired:bool}))
 admin('get','/accounts/{id}/sessions','sessions','账号会话',arr(ref('Session')))
 admin('post','/accounts/{id}/sessions/revoke','revoke','强制下线',ref('Revoke'),optional({sessionId:str}))
-admin('get','/applications','apps','应用列表',arr(ref('Application')))
+admin('get','/applications','apps','应用列表及协议配置摘要',arr(ref('ApplicationListItem')))
 admin('get','/registration-sources','registrationSources','历史来源应用列表',arr(sourceApp))
-admin('get','/applications/{id}/members','applicationMembers','应用授权人员及注册来源',list(obj({...memberFields,name:nullable(str),...sourceFields})),undefined,[...paging,{name:'filter',in:'query',schema:en('all','registered','allowed','denied')}])
+admin('get','/applications/{id}/members','applicationMembers','应用授权人员及注册来源',totalList(obj({...memberFields,name:nullable(str),...sourceFields})),undefined,[...paging,{name:'filter',in:'query',schema:en('all','registered','allowed','denied')}])
 admin('get','/persons/{id}/applications','personApplications','人员应用授权关系',arr(obj({appId:id,appName:str,source:memberFields.source,decision:memberFields.decision,manualDecision:memberFields.manualDecision,autoSource:nullable(str),autoAt:nullable(date),grantAt:nullable(date),registered:bool})))
 admin('post','/applications','createApp','登记应用',ref('Application'),obj({...appMutable,clientMode:en('public','confidential')},['name']))
 admin('get','/applications/{id}','app','应用详情',ref('ApplicationDetail'))
 admin('patch','/applications/{id}','updateApp','修改应用',ok,optional({...appMutable,status}))
 admin('delete','/applications/{id}','deleteApp','永久逻辑删除已停用应用并撤销凭证',ok,obj({confirmName:name}))
 admin('put','/applications/{id}/oidc','configureOidc','保存协议配置（保留已有密钥）',ref('OidcConfigured'),obj({mode:en('public','confidential'),redirectUris:arr({type:'string',format:'uri'})}))
-admin('get','/authentication-capabilities','authenticationCapabilities','已注册适配器的公开配置元数据与渠道能力',obj({providers:arr(adapterDescriptor),channels:arr(channelDescriptor)}))
+admin('get','/authentication-capabilities','authenticationCapabilities','已注册适配器的公开配置元数据与渠道能力',obj({secureIssuer:bool,providers:arr(adapterDescriptor),channels:arr(channelDescriptor),policyProfiles:obj({business:channelPolicyProfile,center:channelPolicyProfile})}))
 admin('get','/auth-providers','authProviders','全局登录提供方列表',arr(obj({...schemas.ExternalProvider.properties as Record<string,Schema>,applicationIds:arr(id)})))
 admin('post','/applications/{id}/secret','revealApplicationSecret','查看应用密钥',obj({secret:{type:'string',format:'password',readOnly:true}}))
 admin('post','/applications/{id}/secret/rotate','rotateApplicationSecret','重新生成应用密钥',obj({secret:{type:'string',format:'password',readOnly:true}}),obj({confirmName:name}))
@@ -173,9 +176,13 @@ admin('put','/applications/{id}/api-grants','apiGrants','覆盖接口授权',ok,
 admin('put','/applications/{id}/field-grants','fieldGrants','覆盖字段授权',ok,obj({fields:arr(grantField)}))
 admin('get','/administrators','admins','管理员列表',arr(ref('Administrator')))
 admin('put','/administrators/{id}','setAdmin','配置管理员',ok,obj({kind:adminProps.kind,enabled:bool,capabilities:adminProps.capabilities,organizationIds:adminProps.organizationIds}))
-admin('get','/audit-logs','logs','审计日志',arr(ref('Audit')),undefined,paging)
+admin('get','/audit-logs','logs','审计日志',totalList(ref('Audit')),undefined,[...paging,...['resource','result','action','from','to'].map(name=>({name,in:'query',schema:str}))])
 route('post','/v1/auth/wecom/workbench/start','wecom_workbench_start','企业微信工作台免登授权地址',obj({authorizationUrl:{type:'string',format:'uri'},state:str,expiresIn:integer}),obj({redirectUri:{type:'string',format:'uri'},nonce:{type:'string',pattern:'^[A-Za-z0-9_-]{16,128}$'}}),[],'仅机密应用的 Client Credentials 访问令牌；redirectUri 必须精确登记且 HTTPS。第三方后端保存 state 和 nonce 并绑定浏览器会话，回调后使用 wecom-workbench-code 扩展授权交换令牌。')
 route('get','/v1/me/profile','self_profile','个人中心身份、管理权限及自己的账号信息',ref('PersonalProfile'))
+route('get','/v1/me/identities','self_identities','本人第三方身份及可绑定提供方',obj({secure:bool,bindings:arr(ref('LoginIdentity')),providers:arr(obj({id,name,label:str,bound:bool}))}))
+route('post','/v1/me/identities/start','self_identity_start','发起本人第三方身份验证',obj({authorizationUrl:{type:'string',format:'uri'},verifier:str,expiresIn:integer}),obj({providerId:id}))
+route('post','/v1/me/identities/finish','self_identity_finish','确认绑定已验证第三方身份',ok,obj({ticket:str,verifier:str}))
+route('delete','/v1/me/identities/{id}','self_identity_unbind','解除本人第三方身份',obj({ok:bool,reauthRequired:bool}))
 route('get','/v1/me/sessions','self_sessions','个人会话',arr(ref('Session')))
 route('post','/v1/me/sessions/revoke','self_revoke','撤销会话',ref('Revoke'),optional({sessionId:str}))
 route('post','/v1/me/logout','self_logout','退出当前会话',ref('Revoke'))

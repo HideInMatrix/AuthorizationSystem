@@ -1,0 +1,9 @@
+/* Keep account context visible without consuming three full-width rows. */
+.person-login-summary {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.25fr);gap:12px 20px;margin:0 0 16px;padding:12px 16px;background:var(--muted);border-radius:8px}
+.person-login-summary>div {min-width:0}
+.person-login-summary dt {color:var(--muted-foreground);font-size:12px;line-height:18px;margin-bottom:4px}
+.person-login-summary dd {font-size:14px;line-height:20px;font-weight:500;margin:0;overflow-wrap:anywhere}
+@media(max-width:720px){
+ .person-login-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .person-login-summary>div:first-child{grid-column:1/-1}
+}

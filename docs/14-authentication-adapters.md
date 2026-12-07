@@ -20,10 +20,14 @@
 
 原平台字段、应用关联及密钥保留。额外 options 与平台 Secret 一同加密，接口仅显示声明为非敏感的额外字段，额外敏感字段仅可写；已有平台 Secret 的专用管理员查看和审计机制不变。配置变更需确认并撤销受影响的协议凭证及自动授权。数据库只验证提供方 kind 的命名格式，实际可用类型仍由受信代码注册表决定。
 
-## 兼容与测试
+## 当前接入协议与测试
 
-微信小程序、企业微信工作台、PC 密码、微信/企业微信网页扫码、SSO 与个人中心保持既有接入约定，业务应用仍使用 sub。v0.2.7 需执行新增数据库约束迁移，见部署说明。升级期间未完成的认证交互应重新发起。测试采用独立临时数据库、模拟平台凭证交换；新适配器注册表单元测试不等同于新平台端到端验收。尚未新增飞书、钉钉、短信等实际平台。
+微信小程序、企业微信工作台、PC 密码、微信/企业微信网页扫码、SSO 与个人中心保持既有接入约定，业务应用仍使用 sub。当前数据库结构以现行迁移图为准，见部署说明。升级期间未完成的认证交互应重新发起。测试采用独立临时数据库、模拟平台凭证交换；新适配器注册表单元测试不等同于新平台端到端验收。尚未新增飞书、钉钉、短信等实际平台。
 
 ## Backend import conventions
 
 The server uses native Node.js ESM (`type: module`, TypeScript `NodeNext`, `rootDir: src`, `outDir: dist`). Use extensionless `#src/<module>/<file>` imports for all internal TypeScript modules (including within the same module), for example `#src/common/errors`. The package-level `imports` map points `#src/*` to `./dist/*.js`; TypeScript resolves the corresponding source files during compilation and Node.js supplies the JavaScript suffix at runtime. Do not use extensionless relative imports in native ESM. Actual asset imports (for example `./contract.json`) retain their suffix and import attributes. Preserve npm package imports and `node:` built-ins. Shared domain errors live in `common/errors.ts`; adapters must not depend on access services just for error definitions. No additional alias loader or path-rewriting build step is required. The production image must retain the server package.json alongside dist. The admin web remains on its existing Vite `@/` convention. See [NestJS ESM migration](https://docs.nestjs.com/migration-guide) and [TypeScript module resolution](https://www.typescriptlang.org/docs/handbook/modules/reference.html).
+
+## 渠道策略
+
+应用创建时持久化当前渠道策略；系统不再根据旧配置、平台关联或历史渠道推断登录、注册、自动授权权限。渠道编码来自注册表，企业微信扫码和工作台分别记录，不提供历史编码别名。应用建档、管理员创建、系统初始化是人员创建来源，不是登录渠道。旧数据缺失有效策略时拒绝认证，不自动修复或迁移。

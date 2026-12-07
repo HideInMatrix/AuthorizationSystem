@@ -1,0 +1,11 @@
+.application-editor{container-type:inline-size;min-width:0;gap:16px}
+.application-create-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:20px}
+.application-editor h2,.application-protocol h2{font-size:16px;font-weight:600;line-height:24px;margin:0}
+.application-basic-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.application-basic-option{grid-column:1/-1;padding-top:4px}
+.application-editor-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.application-editor-actions [data-slot=button]{min-width:96px;height:36px}
+.application-detail-section{min-width:0}
+.application-protocol>.rounded{margin-bottom:0}
+@container(max-width:860px){.application-create-grid{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:500px){.application-basic-fields{grid-template-columns:minmax(0,1fr)}}

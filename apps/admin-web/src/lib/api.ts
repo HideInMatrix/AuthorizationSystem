@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react'
+import {useCallback,useEffect,useRef,useState} from 'react'
 import {clearLogin,validUser} from './auth'
 
 export type ResultVO<T>={code:number;msg:string;data:T|null}
@@ -20,16 +20,18 @@ export async function api<T=unknown>(path:string,method='GET',body?:unknown):Pro
   if(!response.ok)throw new ApiError(response.status,response.status,'服务响应异常。')
   return result.data as T
 }
-export function useData<T>(path:string|null){
+export function useData<T>(path:string|null,retainOnReload=false){
+  const previousPath=useRef<string|null>(null)
   const [data,setData]=useState<T|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(!!path),[version,setVersion]=useState(0)
   const reload=useCallback(()=>setVersion(v=>v+1),[])
   useEffect(()=>{
+    const samePath=previousPath.current===path;previousPath.current=path
     if(!path){setData(null);setLoading(false);setError('');return}
     let active=true
-    setLoading(true);setData(null);setError('')
-    api<T>(path).then(value=>{if(active)setData(value)}).catch(e=>{if(active)setError(e instanceof Error?e.message:'请求失败')}).finally(()=>{if(active)setLoading(false)})
+    setLoading(true);if(!retainOnReload||!samePath)setData(null);setError('')
+    api<T>(path).then(value=>{if(active)setData(value)}).catch(e=>{if(active){setData(null);setError(e instanceof Error?e.message:'请求失败')}}).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
-  },[path,version])
+  },[path,version,retainOnReload])
   return {data,error,loading,reload}
 }
 export type Load<T>=ReturnType<typeof useData<T>>

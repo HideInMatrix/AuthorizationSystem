@@ -1,6 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 export const digest=(value:string)=>createHash('sha256').update(value).digest('hex')
-export const portalProviderStamp=(row:{id:bigint;updatedAt:Date;secretCipher:string})=>digest('portal:'+row.id+':'+row.updatedAt.toISOString()+':'+row.secretCipher)
 const keyId=(key:Buffer)=>createHash('sha256').update(key).digest('hex').slice(0,32)
 export class ProtocolSecrets {
   private readonly key:Buffer
@@ -21,16 +20,16 @@ export class ProtocolSecrets {
     return ['oidc-v1',this.activeId,...[iv,cipher.getAuthTag(),data].map(v=>v.toString('base64url'))].join('.')
   }
   open<T>(value:string,context:string):T{
-    const parts=value.split('.'),legacy=parts.length===3
-    if(!legacy&&(parts.length!==5||parts[0]!=='oidc-v1'))throw new Error('PROTOCOL_DATA_INVALID')
-    const [iv,tag,data]=(legacy?parts:parts.slice(2)).map(v=>Buffer.from(v,'base64url'))
+    const parts=value.split('.')
+    if(parts.length!==5||parts[0]!=='oidc-v1')throw new Error('PROTOCOL_DATA_INVALID')
+    const [iv,tag,data]=parts.slice(2).map(v=>Buffer.from(v,'base64url'))
     if(iv.length!==12||tag.length!==16)throw new Error('PROTOCOL_DATA_INVALID')
-    const candidates=legacy?[...this.keys.values()]:[this.keys.get(parts[1])]
+    const candidates=[this.keys.get(parts[1])]
     for(const key of candidates){
       if(!key)continue
       try{
         const decipher=createDecipheriv('aes-256-gcm',key,iv)
-        decipher.setAAD(Buffer.from(legacy?context:'oidc-v1:'+parts[1]+':'+context));decipher.setAuthTag(tag)
+        decipher.setAAD(Buffer.from('oidc-v1:'+parts[1]+':'+context));decipher.setAuthTag(tag)
         return JSON.parse(Buffer.concat([decipher.update(data),decipher.final()]).toString('utf8')) as T
       }catch{/* Never return unverified plaintext. */}
     }

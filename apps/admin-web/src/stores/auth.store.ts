@@ -25,8 +25,7 @@ export const useAuthStore=create<AuthState>()(persist(
 export function protocolStore(kind:'state'|'user'):StateStore{
   const prefix=kind+':'
   const storageKey=(key:string)=>prefix+key
-  const legacyKey=(key:string)=>'oidc.'+key
-  // Strip obsolete refresh credentials even from pre-rollback persisted users.
+  // Persist only supported protocol credentials.
   const sanitize=(value:string)=>{
     if(kind!=='user')return value
     const record=JSON.parse(value)
@@ -38,7 +37,6 @@ export function protocolStore(kind:'state'|'user'):StateStore{
   return {
     async set(key,value){
       write(key,value)
-      window.sessionStorage.removeItem(legacyKey(key))
     },
     async get(key){
       const records=useAuthStore.getState().records
@@ -47,24 +45,17 @@ export function protocolStore(kind:'state'|'user'):StateStore{
         if(value!==stored)write(key,value)
         return value
       }
-      // One-time lazy migration of existing browser sessions and pending callbacks.
-      const previous=window.sessionStorage.getItem(legacyKey(key))
-      if(previous!==null){write(key,previous);window.sessionStorage.removeItem(legacyKey(key))}
-      return previous===null?null:sanitize(previous)
+      return null
     },
     async remove(key){
       const value=await this.get(key)
       useAuthStore.setState(s=>{
         const records={...s.records};delete records[storageKey(key)];return {records}
       })
-      window.sessionStorage.removeItem(legacyKey(key))
       return value
     },
     async getAllKeys(){
-      const keys=Object.keys(useAuthStore.getState().records).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length))
-      // Old WebStorageStateStore used the same oidc. prefix for state/user.
-      const legacy=Object.keys(window.sessionStorage).filter(k=>k.startsWith('oidc.')&&(kind==='user'?k.startsWith('oidc.user:'):!k.startsWith('oidc.user:'))).map(k=>k.slice(5))
-      return [...new Set([...keys,...legacy])]
+      return Object.keys(useAuthStore.getState().records).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length))
     },
   }
 }

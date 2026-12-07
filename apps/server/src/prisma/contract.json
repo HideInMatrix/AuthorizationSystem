@@ -1501,13 +1501,6 @@
                   "kind": "scalar"
                 }
               },
-              "providersCipher": {
-                "nullable": true,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
               "redirectUris": {
                 "nullable": false,
                 "type": {
@@ -1558,9 +1551,6 @@
                 },
                 "mode": {
                   "column": "mode"
-                },
-                "providersCipher": {
-                  "column": "providers_cipher"
                 },
                 "redirectUris": {
                   "column": "redirect_uris"
@@ -1882,6 +1872,13 @@
                 "nullable": true,
                 "type": {
                   "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
+              },
+              "creationMethod": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -2215,6 +2212,9 @@
                 },
                 "createdBy": {
                   "column": "created_by"
+                },
+                "creationMethod": {
+                  "column": "creation_method"
                 },
                 "extraFields": {
                   "column": "extra_fields"
@@ -4139,11 +4139,6 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
-                "providers_cipher": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": true
-                },
                 "redirect_uris": {
                   "codecId": "pg/jsonb@1",
                   "dataType": "pg/jsonb",
@@ -4435,6 +4430,11 @@
                 "created_by": {
                   "codecId": "pg/int8@1",
                   "dataType": "pg/int8",
+                  "nullable": true
+                },
+                "creation_method": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
                   "nullable": true
                 },
                 "extra_fields": {
@@ -5336,7 +5336,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "db3cd60458c1116a40c3bd94f2261852c40d04723b7ecb99ddfb185084859c1f"
+    "storageHash": "cbea432c54c61f8d1a859c40bfd1cb49e243110cc602a66fe9ad2861f99fce8d"
   },
   "capabilities": {
     "postgres": {

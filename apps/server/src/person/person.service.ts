@@ -1,3 +1,4 @@
+import {authenticationRegistry} from '#src/authentication/registry'
 import { Injectable,type OnModuleInit } from '@nestjs/common'
 import { DatabaseService } from '#src/prisma/database.module'
 import { AuditService, type Transaction } from '#src/common/audit.service'
@@ -168,6 +169,7 @@ export class PersonService implements OnModuleInit {
   /** Registration can create a new person in its caller's transaction, never
    * claim a person solely from a match on contact details. */
   async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null;username?:string|null;requireEmail?:boolean}){
+    if(!authenticationRegistry.channel(credentials.registrationMethod)?.registration)throw new PersonError('FIELD_NOT_AVAILABLE')
     const rules=await this.prepare(tx),values=this.inputValues(input,rules),entries=this.entries(values,rules)
     const emailRule=rules.find(r=>r.code==='email')
     const requireEmail=credentials.requireEmail??true
@@ -179,7 +181,7 @@ export class PersonService implements OnModuleInit {
     this.required(values,rules)
     const username=credentials.username??(typeof values.email==='string'?values.email:null)
     if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
-    await tx.orm.public.Person.create({id,status:'active',username,registrationMethod:credentials.registrationMethod,passwordHash:credentials.passwordHash,...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
+    await tx.orm.public.Person.create({id,status:'active',username,creationMethod:'registration',registrationMethod:credentials.registrationMethod,passwordHash:credentials.passwordHash,...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
     for(const {fieldId,valueKey} of entries)await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
     return username
   }
@@ -196,7 +198,7 @@ export class PersonService implements OnModuleInit {
       this.required(values,rules)
       const username=typeof values.email==='string'?values.email:null
       if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
-      await tx.orm.public.Person.create({id,status:'active',username,passwordHash:null,registrationMethod:source.appId?'application':source.accountId?'administrator':'system',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
+      await tx.orm.public.Person.create({id,status:'active',username,passwordHash:null,creationMethod:source.appId?'application':source.accountId?'administrator':'system',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
       for(const {fieldId,valueKey} of entries) await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
       return {personId:serializeId(id),result:'created' as const}
     },result=>BigInt(result.personId))

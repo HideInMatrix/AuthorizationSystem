@@ -1,20 +1,10 @@
-import * as React from "react"
-import { cn } from "@/lib/utils"
-
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
-  return (
-    <input
-      type={type}
-      data-slot="input"
-      className={cn(
-        "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm dark:bg-input/30",
-        "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        "aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
-        className
-      )}
-      {...props}
-    />
-  )
+import {Search} from 'lucide-react'
+import {useContext,type ComponentProps } from 'react'
+import { cn } from '@/lib/utils'
+import {FieldLabelContext} from '../field-context'
+export const controlStyles = 'w-full min-w-0 rounded-lg border border-input bg-background text-foreground px-3 text-sm font-normal shadow-[0_1px_2px_#18181b08] placeholder:text-muted-foreground hover:not-disabled:border-[#a1a1aa] focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none disabled:bg-accent disabled:opacity-60 transition-colors duration-150 ease-out'
+export function Input({className,leadingIcon,...props}:ComponentProps<'input'>&{leadingIcon?:'search'}){
+ const field=useContext(FieldLabelContext)
+ const input=<input id={field?.controlId} aria-describedby={field?.descriptionId} data-slot="input" className={cn(controlStyles,'h-9 py-[7px]',leadingIcon&&'pl-9',leadingIcon?undefined:className)} {...props}/>
+ return leadingIcon?<span className={cn('relative block min-w-0',className)}><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"/>{input}</span>:input
 }
-
-export { Input }

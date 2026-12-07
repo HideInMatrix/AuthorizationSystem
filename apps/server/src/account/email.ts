@@ -11,7 +11,7 @@ export function normalizeEmail(value:unknown):string|null {
   return email
 }
 export function normalizeLogin(value:unknown):string|null {
-  return normalizeEmail(value)??normalizePhone(value)??(typeof value==='string'&&/^[a-zA-Z0-9_.-]{3,64}$/.test(value)?value.toLowerCase():null)
+  return normalizeEmail(value)??normalizePhone(value)
 }
 
 // A verified international phone number is a login alias, not a person ID.

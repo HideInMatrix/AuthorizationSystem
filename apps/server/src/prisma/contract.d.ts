@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'db3cd60458c1116a40c3bd94f2261852c40d04723b7ecb99ddfb185084859c1f'>;
+  StorageHashBase<'cbea432c54c61f8d1a859c40bfd1cb49e243110cc602a66fe9ad2861f99fce8d'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -455,7 +455,6 @@ export namespace Models {
   export type public_OidcClientConfig = {
     appId: FieldOutputTypes['public']['OidcClientConfig']['appId'];
     mode: FieldOutputTypes['public']['OidcClientConfig']['mode'];
-    providersCipher: FieldOutputTypes['public']['OidcClientConfig']['providersCipher'];
     redirectUris: FieldOutputTypes['public']['OidcClientConfig']['redirectUris'];
     secretCipher: FieldOutputTypes['public']['OidcClientConfig']['secretCipher'];
     updatedAt: FieldOutputTypes['public']['OidcClientConfig']['updatedAt'];
@@ -495,6 +494,7 @@ export namespace Models {
     createdAppId: FieldOutputTypes['public']['Person']['createdAppId'];
     createdAt: FieldOutputTypes['public']['Person']['createdAt'];
     createdBy: FieldOutputTypes['public']['Person']['createdBy'];
+    creationMethod: FieldOutputTypes['public']['Person']['creationMethod'];
     extraFields: FieldOutputTypes['public']['Person']['extraFields'];
     id: FieldOutputTypes['public']['Person']['id'];
     idCard: FieldOutputTypes['public']['Person']['idCard'];
@@ -1579,12 +1579,6 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly providers_cipher: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
-                  readonly many: false;
-                };
                 readonly redirect_uris: {
                   readonly dataType: 'pg/jsonb';
                   readonly codecId: 'pg/jsonb@1';
@@ -1826,6 +1820,12 @@ type ContractBase = Omit<
                 readonly created_by: {
                   readonly dataType: 'pg/int8';
                   readonly codecId: 'pg/int8@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly creation_method: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
                   readonly nullable: true;
                   readonly many: false;
                 };
@@ -3545,10 +3545,6 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly providersCipher: {
-                readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
               readonly redirectUris: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
@@ -3586,7 +3582,6 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly appId: { readonly column: 'app_id' };
                 readonly mode: { readonly column: 'mode' };
-                readonly providersCipher: { readonly column: 'providers_cipher' };
                 readonly redirectUris: { readonly column: 'redirect_uris' };
                 readonly secretCipher: { readonly column: 'secret_cipher' };
                 readonly updatedAt: { readonly column: 'updated_at' };
@@ -3792,6 +3787,10 @@ type ContractBase = Omit<
               readonly createdBy: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
+              };
+              readonly creationMethod: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly extraFields: {
                 readonly nullable: false;
@@ -4025,6 +4024,7 @@ type ContractBase = Omit<
                 readonly createdAppId: { readonly column: 'created_app_id' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly createdBy: { readonly column: 'created_by' };
+                readonly creationMethod: { readonly column: 'creation_method' };
                 readonly extraFields: { readonly column: 'extra_fields' };
                 readonly id: { readonly column: 'id' };
                 readonly idCard: { readonly column: 'id_card' };

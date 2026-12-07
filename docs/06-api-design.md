@@ -1,172 +1,144 @@
-# REST API 接口设计评审稿
+# REST API 接口设计（v0.2.8）
 
-版本：V0.1  
-状态：待评审，非已实现接口  
-依据：01-requirements.md、05-database-design.md V0.2。OAuth 2.0 / OIDC 的端点及令牌流程待 P4 协议库选型，不自行实现协议。
+本文件为当前接口概要，完整请求/响应、枚举及操作定义唯一来源为 [openapi.ts](../apps/server/src/http/openapi.ts)，运行时文档 /api/docs/、/api/docs/openapi.json；OIDC 标准端点以 /oidc/.well-known/openid-configuration 为准。
 
-## 1. 接口约定
+## 1. 通用契约
 
-建议业务接口前缀 /api/v1，现有 GET /api/health 保持不变。管理后台 /api/v1/admin，第三方应用 /api/v1 下的人员、组织等资源。按实际调用者校验管理功能权限或应用接口权限，不能因为路径不同而跳过鉴权。HTTP JSON 使用 UTF-8、camelCase，ID 全部字符串，日期时间 ISO 8601 UTC；日期为 YYYY-MM-DD。未授权字段省略，不以 null 伪装成资料为空。PATCH 未提交字段不改动，null 表示显式清空可空字段。
+业务 JSON 使用 UTF-8、camelCase，所有 BIGINT ID 为字符串，时间使用 ISO 8601 UTC。业务响应 HTTP 200，统一 {code,msg,data}；成功 code=0、msg=接口调用成功，失败 code 为对应错误状态且 data=null。OAuth/OIDC、HTML、文档资源不包装。PATCH 未提交字段保持不变，null 仅用于明确可空字段。字段读取默认拒绝，未授权字段省略。错误不披露堆栈、数据库原文或凭证。
 
-列表建议 page/pageSize（默认 1/20，最大 100），固定排序并用 id 作为并列排序键。返回 {items, page, pageSize, total}，total 仅统计调用者可访问的数据。允许的查询条件按接口和字段读取权限决定；不得借过滤、排序、匹配或错误响应泄露敏感信息。统一业务响应 {code, msg, data}，HTTP 200；成功 code=0，失败 code 为原 HTTP 错误状态。不返回堆栈、数据库错误原文或凭证。
+后台人员、账号、人员关系、审计日志、应用授权人员五种分页接口均返回 data={items,total}。page/pageSize 默认 1/20，最大 pageSize=100；total 为同一查询权限及过滤条件下的真实总数，即使请求页为空也返回总数。不支持 includeTotal 或旧数组返回格式。非分页配置列表及业务应用接口保持当前契约。
 
-## 2. 第三方应用资源接口
+## 2. 鉴权与人员来源
 
-所有操作均需应用详情授予对应稳定 operationCode；用户身份调用还需校验用户令牌、目标应用及准入，应用身份调用校验服务端凭证和允许的操作。字段权限对读写、返回与过滤同时生效。普通组织范围过滤是否保留仍待 P1-01 确认，不增设关联人特殊权限。
+管理员按能力与组织范围操作，超级管理员管理全局配置；业务应用凭证和用户凭证独立校验接口权限、字段权限及应用准入。Person.id 是统一人员 ID 和 sub；账号、管理员、会话接口均操作该主体，不另建账号表。仅规范邮箱或已验证 E.164 手机号可作为密码登录名。
 
-| Method | Path（相对 /api/v1） | operationCode | 用途 |
-| --- | --- | --- | --- |
-| POST | /persons | person.create | 创建或匹配人员；不自动修改已有档案 |
-| GET | /persons | person.list | 按授权字段与范围查人员 |
-| GET | /persons/{personId} | person.read | 查询人员授权信息 |
-| PATCH | /persons/{personId} | person.update | 部分修改，唯一值冲突拒绝 |
-| GET | /person-fields | person.field.read | 返回允许访问的人员字段定义 |
-| GET | /organizations | organization.list | 查询组织节点/树，层级不固定 |
-| GET | /organizations/{organizationId} | organization.read | 节点详情 |
-| GET | /persons/{personId}/organizations | membership.read | 按需查询直接归属，非登录返回 |
-| PUT | /persons/{personId}/organizations/{organizationId} | membership.add | 幂等添加组织绑定 |
-| DELETE | /persons/{personId}/organizations/{organizationId} | membership.remove | 删除绑定，身份一致性规则待确认 |
-| GET | /identity-types | identity.type.read | 查询启用的动态身份类型 |
-| GET | /persons/{personId}/identities | identity.read | 人员身份及对应组织节点 |
-| PUT | /persons/{personId}/identities/{identityTypeId}/{organizationId} | identity.add | 幂等添加身份 |
-| DELETE | /persons/{personId}/identities/{identityTypeId}/{organizationId} | identity.remove | 删除指定身份 |
-| GET | /relation-types | relation.type.read | 查询动态关系类型 |
-| GET | /persons/{personId}/relations | relation.read | 查询直接人员关系，支持关系类型、方向、目标人员身份节点筛选 |
-| POST | /persons/{personId}/relations | relation.create | 按关系类型及方向建立关系，重复请求返回已有关系 |
-| DELETE | /persons/{personId}/relations/{relationId} | relation.remove | 删除与当前人员相关的指定关系 |
+人员和账号筛选 creationMethod、registrationMethod、registeredAppId、status、registeredFrom、registeredTo；人员另支持 createdAppId、personId（权限范围内的完整 BIGINT 字符串精确定位）、organizationId（仅匹配当前组织的直属归属，不含下级；普通管理员需同时具备 organization.read、person.read 且组织在管理范围内）。创建方式为 registration/application/administrator/system，注册渠道只接受注册表声明的实际可注册渠道；两者独立。注册时间/应用只在自主注册时返回；保留创建来源。普通管理员按 account.read 和组织范围读取注册信息。
 
-不另建公共人员查重接口：创建/匹配接口已满足招生录入场景，避免新增无约束的人员存在性探测能力。若实际需要独立查重再评审。第三方应用不默认获得创建组织、定义身份/字段/关系类型、删除人员或管理登录凭证等权限。
+后台审计支持 action（忽略大小写包含匹配）、resource（精确资源类型）、result（精确结果）、from、to（YYYY-MM-DD，UTC 起始含/截止不含）。筛选后同一查询返回 items 和 total，仍要求超级管理员权限。
 
-### 2.1 创建或匹配
+## 3. 认证与应用接入
 
-POST /api/v1/persons
+应用持久化 channelPolicy（login/registration/autoGrant），无历史策略回退。全局认证提供方和应用关联分离，Secret 不随普通配置返回；专用超级管理员查看操作审计并禁止缓存。机密客户端创建时生成 Secret，轮换需完整应用名称确认。应用停用后才删除，提供方停用且无关联才删除；人员停用后删除并保护本人和超级管理员。
 
-```json
-{
-  "mobile": "13800000000",
-  "extraFields": {}
-}
-```
+业务应用使用 OIDC Authorization Code + PKCE S256，验证 state、nonce、签名、iss、aud、exp，以 sub 建立自管会话。企业微信工作台由业务发起标准流程，增加 authsys_workbench=1、prompt=login；中心验证真实平台身份和准入后签发。独立工作台扩展 grant 及小程序 grant 的完整参数见 [工作台](09-wecom-workbench.md)、[多渠道](13-multi-channel-login.md)。中心不签发 Refresh Token。协议签发、会话边界见 [令牌生命周期](11-token-lifecycle.md)。
 
-新建返回 201，已有匹配返回 200，示例：
+## 4. 当前接口清单
 
-```json
-{"personId":"1985327600123456788","result":"matched"}
-```
+从 OpenAPI 生成，共 92 个 HTTP 操作；具体参数及权限以对应实现为准。
 
-personId 仅在调用者被授权获得该标识时返回；没有授权不得借匹配泄露存在性。启用的唯一字段匹配多个不同人员返回 409 PERSON_MATCH_CONFLICT，不附人员详情。请求不能指定 personId、来源、登录身份、账号或创建者，匹配结果不代表本人认证，也不自动取得任何其他应用权限。
-
-### 2.2 修改
-
-PATCH /api/v1/persons/{personId}
-
-```json
-{"name":"张三","extraFields":{"remark":"已更新"}}
-```
-
-remark 仅为动态字段示例，未由管理员定义或授权时拒绝。extraFields 按字段合并。未提交的资料保持不变。修改不改变首次来源。涉及敏感资料的实际返回按读取权限投影，不因拥有写权限就自动获得读取权限。成功返回 204 或经授权的统一详情（本稿建议 204）。
-
-### 2.3 关系查询
-
-GET /api/v1/persons/{personId}/relations?relationTypeId=...&direction=out
-
-单条关系从双方视角显示对应方向名称，返回 relationId、relationTypeId、direction、relationName、relatedPersonId。根据应用配置返回允许的关联人员字段。关系记录不额外嵌套关联人的关系链或子女详情，不建立关系专属授权体系。查询可带 organizationId 作为关联目标身份的普通业务筛选，不表示授权范围或固定组织层级。家长获取子女通过该接口指定已配置的关系类型和方向，再按业务需要读取资料。
-
-创建请求包含 relationTypeId、relatedPersonId 与 direction（out/in），服务据此归一化实际 from/to，再按唯一约束建立一条关系。禁止把类型名称写死成家长/子女。删除时检查 relationId 确实关联当前路径人员。
-
-### 2.4 登录返回
-
-OIDC UserInfo 返回当前认证主体的 sub 以及应用获准读取的信息，例如 name、identities[]。每条身份含 code、name、organizationId、organizationName。不返回独立 organizations 或自动附带子女、其他关系数据。sub 是协议必需且唯一的人员标识，不重复返回 personId。第三方应用可使用 sub 作为 GET /api/v1/persons/{id} 的路径 ID，仍需有效访问令牌、person.read 接口权限和相应字段读权限。普通人员业务接口仍使用 personId。未经允许的资料不出现在 ID Token/UserInfo 中。
-
-## 3. 管理后台接口清单
-
-相对 /api/v1/admin；以下资源是同一后台业务服务的接口入口，不是独立微服务。超管全局，普通管理员按功能及组织范围操作；应用授权配置不因管理某个组织自动获得。未确认的普通管理员应用授权边界须先核对，默认拒绝越权操作。管理端资源复用相同业务服务和数据库一致性规则，不复制 CRUD 逻辑。
-
-| 资源 | 建议方法及操作 |
-| --- | --- |
-| /organizations | GET 树；POST 创建节点；PATCH /{id} 修改名称/上级；DELETE /{id} 在引用保护规则确认后开放 |
-| /persons | GET 分页；POST 创建/匹配；GET/PATCH /{id} 详情修改；通过 PATCH 管理状态；组织、身份、关系子资源复用同一操作语义 |
-| /person-fields | GET/POST；PATCH /{id} 配置名称、必填、唯一、启用、选项等；类型/编码变更需规则检查 |
-| /identity-types | GET/POST；PATCH /{id}；启用/停用 |
-| /relation-types | GET/POST；PATCH /{id}；启用/停用 |
-| /accounts | GET；GET/PATCH /{id} 查询/状态；登录绑定及密码管理操作待 P4 安全设计 |
-| /applications | GET/POST；GET/PATCH /{id} 应用详情及认证/注册/准入配置；不返回密钥原值 |
-| /applications/{id}/organization-grants | GET；PUT/DELETE /{organizationId} |
-| /applications/{id}/person-grants | GET；PUT /{personId} {decision:allow/deny}；DELETE /{personId} 恢复默认 |
-| /applications/{id}/api-grants | GET/PUT 一次提交接口 operationCode 集合 |
-| /applications/{id}/field-grants | GET/PUT 一次提交字段 ID、canRead、canWrite 配置 |
-| /administrators | GET/POST；GET/PATCH /{personId}；普通管理员功能及组织范围配置 |
-| /sessions | GET 在线会话；POST /{id}/revoke；按账号撤销端点待 P4 |
-| /audit-logs | GET 按已授权的应用、主体、对象、操作类型与时间查询 |
-
-批量权限配置 PUT 建议以事务替换当前集合，先校验全部权限和输入；拒绝静默部分成功。并发编辑策略在实现时选择条件版本或串行更新，不让旧页面无提示覆盖较新授权。账号、自助会话、应用密钥轮换及初始化的完整契约待对应阶段。人员手动合并、硬删除、邀请注册未确认，不开放预留写接口。
-
-## 4. 错误语义（建议）
-
-| HTTP | code 示例 | 用途 |
+| 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| 400 | INVALID_REQUEST | JSON/参数/ID 格式错误 |
-| 401 | UNAUTHENTICATED | 缺少、过期或无效凭证 |
-| 403 | FORBIDDEN | 已认证但无应用准入、接口、字段或管理操作权限 |
-| 404 | NOT_FOUND | 对象不存在或调用者无权知悉其存在 |
-| 409 | PERSON_MATCH_CONFLICT | 唯一字段匹配不同人员 |
-| 409 | PERSON_UNIQUE_CONFLICT | 修改或创建冲突，不覆盖已有人员 |
-| 409 | FIELD_RULE_CONFLICT | 历史数据不满足拟启用规则 |
-| 409 | REFERENCE_CONFLICT | 尚有引用，不允许解除或删除 |
-| 422 | FIELD_VALIDATION_FAILED | 已知字段不满足类型/必填/选项等规则 |
-| 429 | RATE_LIMITED | 认证或受限调用超出策略 |
-| 500/503 | INTERNAL_ERROR / TEMPORARILY_UNAVAILABLE | 服务或依赖异常、可重试冲突耗尽 |
+| POST | `/api/v1/persons` | 创建或匹配人员 |
+| GET | `/api/v1/persons` | 人员列表 |
+| GET | `/api/v1/persons/{id}` | 人员详情 |
+| PATCH | `/api/v1/persons/{id}` | 修改人员 |
+| GET | `/api/v1/person-fields` | 字段配置 |
+| GET | `/api/v1/organizations` | 组织列表 |
+| GET | `/api/v1/organizations/{id}` | 组织详情 |
+| POST | `/api/v1/persons/{id}/account/external` | 受信应用为已独立核验人员建立账号 |
+| GET | `/api/v1/persons/{id}/organizations` | 组织归属 |
+| PUT | `/api/v1/persons/{id}/organizations/{org}` | 绑定归属 |
+| DELETE | `/api/v1/persons/{id}/organizations/{org}` | 解除归属 |
+| GET | `/api/v1/identity-types` | 身份类型 |
+| GET | `/api/v1/persons/{id}/identities` | 人员身份 |
+| PUT | `/api/v1/persons/{id}/identities/{type}/{org}` | 绑定身份 |
+| DELETE | `/api/v1/persons/{id}/identities/{type}/{org}` | 移除身份 |
+| GET | `/api/v1/relation-types` | 关系类型 |
+| GET | `/api/v1/persons/{id}/relations` | 人员关系 |
+| POST | `/api/v1/persons/{id}/relations` | 建立关系 |
+| DELETE | `/api/v1/persons/{id}/relations/{relation}` | 移除关系 |
+| GET | `/api/v1/admin/me` | 当前管理员 |
+| GET | `/api/v1/admin/organizations` | 组织树 |
+| POST | `/api/v1/admin/organizations` | 创建下级组织 |
+| PATCH | `/api/v1/admin/organizations/{id}` | 修改组织 |
+| DELETE | `/api/v1/admin/organizations/{id}` | 删除组织 |
+| GET | `/api/v1/admin/persons` | 人员列表 |
+| POST | `/api/v1/admin/persons` | 创建或匹配人员 |
+| GET | `/api/v1/admin/persons/{id}` | 人员详情 |
+| PATCH | `/api/v1/admin/persons/{id}` | 修改人员 |
+| DELETE | `/api/v1/admin/persons/{id}` | 永久删除已停用人员及其登录、授权和关系 |
+| PUT | `/api/v1/admin/persons/{id}/status` | 人员状态 |
+| GET | `/api/v1/admin/persons/{id}/organizations` | 人员归属 |
+| PUT | `/api/v1/admin/persons/{id}/organizations/{org}` | 绑定归属 |
+| DELETE | `/api/v1/admin/persons/{id}/organizations/{org}` | 解除归属 |
+| GET | `/api/v1/admin/person-fields` | 人员字段 |
+| POST | `/api/v1/admin/person-fields` | 新建字段 |
+| PATCH | `/api/v1/admin/person-fields/{id}` | 修改字段 |
+| GET | `/api/v1/admin/identity-types` | 身份类型 |
+| POST | `/api/v1/admin/identity-types` | 新建身份类型 |
+| PATCH | `/api/v1/admin/identity-types/{id}` | 修改身份类型 |
+| GET | `/api/v1/admin/persons/{id}/identities` | 人员身份 |
+| PUT | `/api/v1/admin/persons/{id}/identities/{type}/{org}` | 绑定身份 |
+| DELETE | `/api/v1/admin/persons/{id}/identities/{type}/{org}` | 移除身份 |
+| GET | `/api/v1/admin/relation-types` | 关系类型 |
+| POST | `/api/v1/admin/relation-types` | 新建关系类型 |
+| PATCH | `/api/v1/admin/relation-types/{id}` | 修改关系类型 |
+| GET | `/api/v1/admin/persons/{id}/relations` | 人员关系 |
+| POST | `/api/v1/admin/persons/{id}/relations` | 建立关系 |
+| DELETE | `/api/v1/admin/persons/{id}/relations/{rel}` | 移除关系 |
+| GET | `/api/v1/admin/registration-settings` | 读取全局初始密码配置状态 |
+| PUT | `/api/v1/admin/registration-settings` | 设置或清除新注册初始密码（仅超级管理员） |
+| GET | `/api/v1/admin/accounts` | 账号列表 |
+| GET | `/api/v1/admin/persons/{id}/account` | 人员登录信息 |
+| POST | `/api/v1/admin/persons/{id}/account` | 为现有人员配置初始登录凭证 |
+| PUT | `/api/v1/admin/accounts/{id}/status` | 账号状态 |
+| PUT | `/api/v1/admin/accounts/{id}/password` | 重置密码 |
+| GET | `/api/v1/admin/accounts/{id}/identities` | 登录身份 |
+| DELETE | `/api/v1/admin/accounts/{id}/identities/{login}` | 解绑登录身份并撤销相关会话 |
+| GET | `/api/v1/admin/accounts/{id}/sessions` | 账号会话 |
+| POST | `/api/v1/admin/accounts/{id}/sessions/revoke` | 强制下线 |
+| GET | `/api/v1/admin/applications` | 应用列表及协议配置摘要 |
+| POST | `/api/v1/admin/applications` | 登记应用 |
+| GET | `/api/v1/admin/registration-sources` | 历史来源应用列表 |
+| GET | `/api/v1/admin/applications/{id}/members` | 应用授权人员及注册来源 |
+| GET | `/api/v1/admin/persons/{id}/applications` | 人员应用授权关系 |
+| GET | `/api/v1/admin/applications/{id}` | 应用详情 |
+| PATCH | `/api/v1/admin/applications/{id}` | 修改应用 |
+| DELETE | `/api/v1/admin/applications/{id}` | 永久逻辑删除已停用应用并撤销凭证 |
+| PUT | `/api/v1/admin/applications/{id}/oidc` | 保存协议配置（保留已有密钥） |
+| GET | `/api/v1/admin/authentication-capabilities` | 已注册适配器的公开配置元数据与渠道能力 |
+| GET | `/api/v1/admin/auth-providers` | 全局登录提供方列表 |
+| POST | `/api/v1/admin/auth-providers` | 创建登录提供方 |
+| POST | `/api/v1/admin/applications/{id}/secret` | 查看应用密钥 |
+| POST | `/api/v1/admin/applications/{id}/secret/rotate` | 重新生成应用密钥 |
+| POST | `/api/v1/admin/auth-providers/{id}/secret` | 查看平台 Secret |
+| PATCH | `/api/v1/admin/auth-providers/{id}` | 修改登录提供方配置（平台标识变更须确认） |
+| DELETE | `/api/v1/admin/auth-providers/{id}` | 删除已停用且未被应用关联的提供方 |
+| PUT | `/api/v1/admin/applications/{id}/auth-providers/{provider}` | 关联或解除全局登录提供方 |
+| PUT | `/api/v1/admin/applications/{id}/organization-grants/{org}` | 组织准入 |
+| PUT | `/api/v1/admin/applications/{id}/person-grants/{person}` | 个人准入 |
+| PUT | `/api/v1/admin/applications/{id}/api-grants` | 覆盖接口授权 |
+| PUT | `/api/v1/admin/applications/{id}/field-grants` | 覆盖字段授权 |
+| GET | `/api/v1/admin/administrators` | 管理员列表 |
+| PUT | `/api/v1/admin/administrators/{id}` | 配置管理员 |
+| GET | `/api/v1/admin/audit-logs` | 审计日志 |
+| POST | `/api/v1/auth/wecom/workbench/start` | 企业微信工作台免登授权地址 |
+| GET | `/api/v1/me/profile` | 个人中心身份、管理权限及自己的账号信息 |
+| GET | `/api/v1/me/sessions` | 个人会话 |
+| POST | `/api/v1/me/sessions/revoke` | 撤销会话 |
+| POST | `/api/v1/me/logout` | 退出当前会话 |
+| POST | `/api/v1/me/password` | 修改密码 |
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/setup-status` | 首次初始化状态（不返回初始化链接） |
 
-冲突和验证错误只附允许公开的字段编码/原因，不暴露其他人员或敏感原值。认证端点使用标准 OAuth/OIDC 错误契约，不套用业务错误体。
+## 5. 错误及验收
 
-## 5. 实施验收
+详见 [统一响应与错误码](10-response-vo.md)。变更接口必须同步控制器、前端类型和 OpenAPI，并运行 pnpm test:openapi。旧返回格式不作为当前接口契约。
 
-接口权限目录、DTO、OpenAPI 生成、真实测试将在 P1-05 后按 P2–P4 逐模块实现。先对照需求 R01–R18 审核；测试包括无凭证、错误应用、未授权字段、并发匹配、禁止伪造来源、组织授权继承、个人禁止、直接关系查询、登录身份返回及管理员范围。未确认的身份绑定、注册准入及组织范围细节不得在本稿阶段擅自定为已实现规则。
+### 内置认证中心应用
 
-## 应用访问 URL
+应用列表及详情新增 system 布尔字段。system=true 的记录（保留 ID "1"）为认证中心自身，OIDC clientId 固定 authsys-admin，回调由 ADMIN_WEB_URL 确定。PATCH 接受 channelPolicy 和 registrationPolicy，其中 password、sso 必须保留，autoGrant 为空，registration 可按支持的渠道配置，其余登录项限网页登录及已实现的企业微信工作台免登渠道；使用既有 PUT /admin/applications/{id}/auth-providers/{provider} 关联提供方。禁止删除、停用、修改 OIDC 客户端、设置业务 API/组织/人员授权；允许使用既有 field-grants 接口配置自主注册字段。业务客户端与内置应用配置互相独立。不新增表或字段，不改变原 OIDC 协议标识。
 
-管理员 POST /api/v1/admin/applications 与 PATCH /api/v1/admin/applications/{id} 支持 url（字符串或 null），列表、详情及登记返回 url。PATCH 省略表示保留，null 或空字符串清除；非法地址返回 INVALID_APP_URL / HTTP 400。URL 仅为业务应用入口，不作为授权回调或权限来源。
+### 统一认证能力与渠道配置元数据
 
-## 统一人员标识
+GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并增加 policyProfiles.business 与 policyProfiles.center。每个 profile 返回 allowedLogin（可选登录渠道 ID）、requiredLogin（固定启用的登录渠道 ID）、operations（login / registration / autoGrant 中适用的操作）、defaultPolicy（完整三数组默认策略）。新增应用使用 business.defaultPolicy；内置应用使用 center 约束，后端保存时复用同一 profile 校验。渠道描述仍由 AuthenticationRegistry 生成，新适配器不应新增前端硬编码渠道表。该元数据仅用于配置 UI 与策略约束，不替代每次实际认证、注册、准入时的后端校验。已有业务应用策略与数据库契约不变。
 
-账号/管理员 DTO 使用 personId，不再返回独立 accountId。所有账号管理、管理员配置、会话管理的 ID 路径参数均传入人员 ID。OIDC sub 与 personId 相同。此变更影响此前依赖独立账号 ID 或旧 sub 的应用；迁移后旧令牌、会话失效。应用 Client ID 和 Secret 不变。
+认证能力元数据增加 secureIssuer（当前 OIDC issuer 是否为 HTTPS）；内置应用允许 wecom_workbench，仍以同一 providerKind=wecom_web 关联。固定公开客户端通过标准 OIDC authsys_workbench=1 + prompt=login + PKCE 发起中心专用工作台认证，不增加 Client Credentials 或业务扩展 grant。
 
-## 企业微信工作台免登
+### 个人第三方身份管理
 
-新增 POST /api/v1/auth/wecom/workbench/start 与 token 扩展 grant urn:authsys:grant-type:wecom-workbench-code。第三方应用显式发起 H5 snsapi_base 授权，不做 UA 识别。使用现有 wecom_web 配置，无需新表，返回 ID Token 中的唯一 sub。详见 [企业微信工作台免登](09-wecom-workbench.md)。
-
-## VO 统一响应（覆盖此前直接返回业务对象和字符串错误码的约定）
-
-所有业务 JSON 使用 {code:number,msg:string,data:T|null}；HTTP 200；成功码 0（创建操作亦为 0），失败 code 为原 HTTP 错误状态，msg 由后端统一给出。OAuth/OIDC 协议、HTML 和文档资源不包装。详见 [统一响应与错误码](10-response-vo.md)。
-
-## 集中授权确认
-
-所有已登记应用的 OIDC 登录在认证成功并通过应用准入后，由后端自动完成协议 Grant，无需用户点击确认。管理员资格、组织/个人准入、接口权限、字段权限及令牌有效性仍按原规则校验。未通过准入返回协议 access_denied，不签发授权码。已有人员的第三方登录身份绑定仍须独立核验，不因取消确认页而自动绑定。
-
-## 认证与业务会话边界
-
-用户中心提供统一身份认证、OIDC sub、应用准入、资料授权和 SSO。仅签发短期 Access Token 及 ID Token，不签发 Refresh Token；第三方应用自行建立和维护业务会话。机密应用按接口及字段权限使用 Client Credentials 调取人员信息。详见 [认证与业务会话边界](11-token-lifecycle.md)。
-
-## 全局认证管理（最新约定）
-
-第三方提供方改为全局管理及应用关联，原应用内部提供方配置接口移除。业务认证协议参数不变，详见 [全局登录提供方](12-global-auth-providers.md)。
-
-### 应用删除
-
-超级管理员调用 `DELETE /api/v1/admin/applications/:id`，JSON 请求体为 `{"confirmName":"完整应用名称"}`。名称必须与当前记录精确匹配。删除不可恢复，应用从列表和详情中隐藏，Client ID 不再可用；同一事务清理客户端密钥、应用权限、提供方关联和该应用的 OIDC 记录，保留人员/账号的历史来源、全局提供方、其他应用 SSO 及审计。删除标记存放于内部 authConfig.deletedAt，不变更数据库契约；公开配置接口不得提交该字段。已签发的自包含 ID Token 无法远程抹除，业务端会话仍需业务应用自行管理。
-
-### 应用凭证生命周期（v0.1.6）
-
-登记应用可选 clientMode（默认 confidential，公开客户端为 public），机密客户端在创建事务内自动生成密钥。查看 POST /api/v1/admin/applications/:id/secret，轮换 POST /api/v1/admin/applications/:id/secret/rotate（confirmName 为完整应用名称）；仅超级管理员，审计且 no-store。普通协议保存保留已有密钥；变更回调或客户端类型时撤销原协议记录；切换为公开客户端清除密钥。轮换拒绝旧密钥与已撤销的服务端凭证，不影响其他应用及统一身份绑定。
-
-### v0.1.8 自动授权及来源查询
-
-accessPolicy 支持 auto（新应用默认）、authorized（指定）、authenticated（认证后访问）；已有策略不自动变更。自动授权记录由真实身份认证服务端创建，管理员个人 deny 优先，default 恢复规则，不直接覆盖自动记录。新增超级管理员 GET /api/v1/admin/registration-sources（含已删除应用）、GET /api/v1/admin/applications/:id/members?page=1&pageSize=20&filter=registered（all/registered/allowed/denied）、GET /api/v1/admin/persons/:id/applications。人员及账号列表支持 registeredAppId、registrationMethod、status、registeredFrom/registeredTo（UTC 日期，下界含、上界不含），人员另支持 createdAppId。管理员查询返回 createdSource、registeredSource、registrationMethod、registeredAt；普通管理员仍受组织范围和 account.read 约束，业务 API 不新增来源字段。自动授权的记录和审计原子提交，注册来源在账号创建事务中写入；不自动认领已有档案。
-
-### v0.1.9 邮箱字段
-
-人员接口增加 email 字段，邮箱资料继续存于加密人员档案内；应用读取邮箱须具有 email 读权限。注册表单以及小程序注册对象须提交邮箱，自动作为规范化的唯一 username。可信服务器为已知人员开通第三方账号时使用其已有邮箱；未授予邮箱读取权限时不在账号开通响应中返回邮箱登录名。已有账号的传统用户名仍可登录。
-
-### v0.2.0 统一人员与账号
-
-所有人员创建即拥有统一主体。原 /admin/accounts 和 /admin/persons/:id/account 等兼容路径仍提供登录信息与凭证管理，均操作 person，不再创建账号记录。新增 DELETE /api/v1/admin/persons/:id，超级管理员提交 confirmId（精确人员 ID），事务内删除人员及相关授权、身份、组织关系、管理员与协议会话，保留审计；拒绝删除超级管理员及当前操作者。应用接口不获得删除权限。人员来源与首次注册来源均为首次建档来源，原始 ID 与 OIDC sub 不变。
+- GET /api/v1/me/identities：返回本人绑定列表、secure（HTTPS 可验证状态）和可绑定的内置应用网页提供方（id、name、label、bound）。不返回平台凭证或第三方 subject。
+- POST /api/v1/me/identities/start：请求 providerId，返回平台授权地址、浏览器验证器与有效期。仅中心个人或管理员会话可发起。
+- GET /oidc/identity-binding/callback：交换真实平台身份，返回固定后台地址及短期确认票据；不建立绑定，不切换登录账号。回调状态一次性使用。
+- POST /api/v1/me/identities/finish：提交 ticket 和 verifier，由服务端验证当前账号、原会话、短期凭证、提供方与渠道版本，并在事务中绑定本人；不接受目标人员 ID 或手工平台身份。
+- DELETE /api/v1/me/identities/{id}：仅解除本人绑定，返回 reauthRequired。复用最后登录方式保护、会话撤销及审计，不允许操作他人身份。

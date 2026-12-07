@@ -1,10 +1,12 @@
+import {centerInteractiveChannel} from '#src/access/channel-policy'
+import {CENTER_APP_ID,centerProviderBinding} from '#src/access/center-application'
 import {Injectable} from '@nestjs/common'
 import {DatabaseService} from '#src/prisma/database.module'
 import {AuditService,type Transaction} from '#src/common/audit.service'
 import {OperationSource} from '#src/common/operation-source'
 import {serializeId} from '#src/common/id'
 import {lockAccess} from '#src/access/lock'
-import {ProtocolSecrets,digest,portalProviderStamp} from '#src/oidc/secrets'
+import {ProtocolSecrets,digest} from '#src/oidc/secrets'
 import {SnowflakeService} from '#src/common/snowflake.service'
 import {AccessError} from '#src/common/errors'
 import {revokeApplicationRecords} from '#src/oidc/application-records'
@@ -94,6 +96,7 @@ export class ExternalLoginService{
       if(reconfigured){
         const links=await tx.orm.public.ApplicationAuthProvider.where({providerId:id}).all()
         for(const link of links){
+          if(link.appId===CENTER_APP_ID&&!authenticationRegistry.channelsFor(config.kind).some(c=>centerInteractiveChannel(c.id)))throw new AccessError('INVALID_CONFIG')
           for(const other of await tx.orm.public.ApplicationAuthProvider.where({appId:link.appId}).all()){
             if(other.providerId!==id&&(await tx.orm.public.AuthProvider.where({id:other.providerId}).first())?.kind===config.kind)throw new AccessError('PROVIDER_CHANNEL_CONFLICT')
           }
@@ -145,37 +148,13 @@ export class ExternalLoginService{
     if(typeof allowed!=='boolean')throw new AccessError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'application.auth_provider.associate',resourceType:'application',resourceId:appId,relatedResourceId:providerId},async tx=>{
       await lockAccess(tx)
-      if(!await tx.orm.public.OidcClientConfig.where({appId}).first())throw new AccessError('NOT_FOUND')
+      if(appId===CENTER_APP_ID){
+        if(!await tx.orm.public.Application.where({id:appId}).first())throw new AccessError('NOT_FOUND')
+        const provider=await tx.orm.public.AuthProvider.where({id:providerId}).first()
+        if(allowed&&(!provider||!authenticationRegistry.channelsFor(provider.kind).some(c=>centerInteractiveChannel(c.id))))throw new AccessError('INVALID_CONFIG')
+      }else if(!await tx.orm.public.OidcClientConfig.where({appId}).first())throw new AccessError('NOT_FOUND')
       if(allowed)await this.link(tx,appId,providerId)
       else if(await tx.orm.public.ApplicationAuthProvider.where({appId,providerId}).first())await tx.orm.public.ApplicationAuthProvider.where({appId,providerId}).delete()
-    })
-  }
-  /** One-time encrypted legacy import. Idempotent; commit all links before clearing old ciphertext. */
-  async migrateLegacy(){
-    const candidates=await this.db.client.orm.public.OidcClientConfig.all()
-    if(!candidates.some(r=>r.providersCipher))return 0
-    return this.audit.mutate(OperationSource.system(),{action:'auth_provider.migrate',resourceType:'auth_provider'},async tx=>{
-      await lockAccess(tx)
-      let count=0
-      for(const old of await tx.orm.public.OidcClientConfig.all()){
-        if(!old.providersCipher)continue
-        const configs=this.secrets.open<ProviderConfig[]>(old.providersCipher,'providers:'+old.appId)
-        if(!Array.isArray(configs)||new Set(configs.map(c=>c.kind)).size!==configs.length)throw new Error('Invalid legacy provider configuration')
-        const app=await tx.orm.public.Application.where({id:old.appId}).first()
-        if(!app)throw new Error('Missing legacy application')
-        for(const raw of configs){
-          const config=configOf(raw)
-          const matches=await tx.orm.public.AuthProvider.where({kind:config.kind,appId:config.appId,agentId:config.agentId??null}).all()
-          let row=matches.find(r=>r.enabled&&this.credentials(r).secret===config.secret)
-          if(!row){
-            const id=await this.ids.next(),now=new Date()
-            row=await tx.orm.public.AuthProvider.create({id,name:(app.name+' · '+config.kind).slice(0,100),kind:config.kind,appId:config.appId,agentId:config.agentId??null,unionScope:null,secretCipher:this.secrets.seal(config.secret,'auth-provider:'+id),enabled:true,createdAt:now,updatedAt:now})
-          }
-          await this.link(tx,old.appId,row.id);count++
-        }
-        await tx.orm.public.OidcClientConfig.where({appId:old.appId}).update({providersCipher:null})
-      }
-      return count
     })
   }
   private async binding(appId:bigint,kind:ProviderKind){
@@ -208,29 +187,28 @@ export class ExternalLoginService{
     await this.requireBinding(appId,kind,stamp)
     return phone
   }
-  /** Center-owned sign-in only. An enabled web provider can verify an
-   * already-bound global identity without borrowing any app admission. */
-  async portalProviders(){
-    return (await this.db.client.orm.public.AuthProvider.orderBy(r=>r.id.asc()).all()).filter(row=>row.enabled&&authenticationRegistry.browser(row.kind)).map(row=>this.dto(row))
+  /** Only explicitly associated and enabled browser channels of the center. */
+  async portalProviders(channel?:string){
+    const result=[]
+    for(const link of await this.db.client.orm.public.ApplicationAuthProvider.where({appId:CENTER_APP_ID}).all()){
+      try{const {provider}=await centerProviderBinding(this.db.client,link.providerId,channel);result.push(this.dto(provider))}
+      catch(error){if(!(error instanceof AccessError)||error.code!=='EXTERNAL_PROVIDER_UNAVAILABLE')throw error}
+    }
+    return result
   }
-  private async portalBinding(id:bigint){
-    const row=await this.db.client.orm.public.AuthProvider.where({id}).first()
-    if(!row?.enabled||!authenticationRegistry.browser(row.kind))throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
-    return row
+  async portalStamp(id:bigint,channel?:string){return (await centerProviderBinding(this.db.client,id,channel)).stamp}
+  async requirePortalBinding(id:bigint,stamp:string,channel?:string){
+    if(await this.portalStamp(id,channel)!==stamp)throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
   }
-  async portalStamp(id:bigint){return portalProviderStamp(await this.portalBinding(id))}
-  async requirePortalBinding(id:bigint,stamp:string){
-    if(await this.portalStamp(id)!==stamp)throw new AccessError('EXTERNAL_PROVIDER_UNAVAILABLE')
-  }
-  async verifyPortal(id:bigint,code:string){
-    const row=await this.portalBinding(id),stamp=portalProviderStamp(row)
-    const identity=await exchangeExternal(this.config(row),code)
-    await this.requirePortalBinding(id,stamp)
+  async verifyPortal(id:bigint,code:string,channel?:string){
+    const {provider,stamp}=await centerProviderBinding(this.db.client,id,channel)
+    const identity=await exchangeExternal(this.config(provider),code)
+    await this.requirePortalBinding(id,stamp,channel)
     return identity
   }
-  async portalAuthorizationUrl(id:bigint,callback:string,state:string){
-    const row=await this.portalBinding(id)
-    return authenticationRegistry.begin(row.kind,this.config(row),callback,state)
+  async portalAuthorizationUrl(id:bigint,callback:string,state:string,channel?:string){
+    const {provider}=await centerProviderBinding(this.db.client,id,channel)
+    return authenticationRegistry.begin(provider.kind,this.config(provider),callback,state,channel??provider.kind)
   }
   async authorizationUrl(appId:bigint,kind:ProviderKind,callback:string,state:string,workbench=false){
     const row=await this.binding(appId,kind)

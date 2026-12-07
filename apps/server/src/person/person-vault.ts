@@ -9,9 +9,6 @@ function object(value:unknown):Record<string,unknown>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('PERSON_DATA_INVALID')
   return value as Record<string,unknown>
 }
-function profile(row:Stored):Profile{
-  return {name:row.name,mobile:row.mobile,idCard:row.idCard,extraFields:object(row.extraFields)}
-}
 function keyId(key:Buffer){return createHash('sha256').update(key).digest('hex').slice(0,32)}
 export class PersonVault{
   private readonly keys=new Map<string,Buffer>()
@@ -49,14 +46,11 @@ export class PersonVault{
       return {name:p.name as string|null,mobile:p.mobile as string|null,idCard:p.idCard as string|null,extraFields:object(p.extraFields)}
     }catch{throw new Error('PERSON_DATA_INVALID')}
   }
-  /** Explicit migration only; never interpret malformed encrypted payloads as plaintext. */
+  /** Rotate authenticated current-format data only. Never import plaintext. */
   convert(row:Stored){
-    const extras=object(row.extraFields)
-    if(Object.hasOwn(extras,'_encrypted')){
-      const plain=this.open(row)
-      return (extras._encrypted as string).startsWith(prefix+'.'+this.activeId+'.')?null:this.seal(row.id,plain)
-    }
-    return this.seal(row.id,profile(row))
+    const plain=this.open(row)
+    const envelope=object(row.extraFields)._encrypted as string
+    return envelope.startsWith(prefix+'.'+this.activeId+'.')?null:this.seal(row.id,plain)
   }
 }
 export async function encryptProfiles(db:DatabaseService,vault=new PersonVault()){

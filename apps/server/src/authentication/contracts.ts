@@ -5,7 +5,7 @@ export type ProviderConfig={kind:string;appId:string;secret:string;agentId?:stri
 export type ConfigField={key:string;label:string;required:boolean;secret?:boolean;pattern?:string;maxLength?:number;help?:string}
 export type ClientMode='public'|'confidential'
 export type GrantDescriptor={type:string;channel:string;clientMode:ClientMode;parameters:string[];handler:string}
-export type ChannelDescriptor={id:string;label:string;registration:boolean;providerKind:string|null;browser:boolean;legacySource?:string}
+export type ChannelDescriptor={id:string;label:string;registration:boolean;providerKind:string|null;browser:boolean}
 export interface AuthenticationAdapter {
   readonly kind:string
   readonly label:string

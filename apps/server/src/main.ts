@@ -127,7 +127,11 @@ async function start(){
   announce(url)
 }
 try{await start()}catch(error){
-  console.error('应用启动失败：请确认 PostgreSQL 连接、数据库契约及运行配置。',error instanceof Error&&/^DATABASE_(MIGRATE|VERIFY)_FAILED$/.test(error.message)?error.message:'')
+  if((error as NodeJS.ErrnoException)?.code==='EADDRINUSE'){
+    console.error('应用启动失败：端口 '+host+':'+port+' 已被占用，请先停止旧开发服务。')
+  }else{
+    console.error('应用启动失败：请确认 PostgreSQL 连接、数据库契约及运行配置。',error instanceof Error&&/^DATABASE_(MIGRATE|VERIFY)_FAILED$/.test(error.message)?error.message:'')
+  }
   await closeProbe().catch(()=>{})
   await app?.close().catch(()=>{})
   process.exit(1)

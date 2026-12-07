@@ -7,7 +7,7 @@ export const wecomAdapter:AuthenticationAdapter={
   kind:'wecom_web',label:'企业微信（扫码 / 工作台免登）',identityProvider:'wecom',
   channels:[
     {id:'wecom_web',label:'企业微信 PC 扫码',providerKind:'wecom_web',browser:true,registration:true},
-    {id:'wecom_workbench',label:'企业微信工作台免登',providerKind:'wecom_web',browser:false,registration:true,legacySource:'wecom_web'}
+    {id:'wecom_workbench',label:'企业微信工作台免登',providerKind:'wecom_web',browser:false,registration:true}
   ],
   fields,formOrigins:['https://open.weixin.qq.com','https://login.work.weixin.qq.com'],
   grants:[{type:WECOM_WORKBENCH_GRANT,channel:'wecom_workbench',clientMode:'confidential',parameters:['wecom_code','wecom_state','nonce'],handler:'workbench'}],

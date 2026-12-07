@@ -187,6 +187,9 @@ export class AffiliationService {
   /** Direct relationships only. Optional organization filter describes the related
    * person's active identity, not a permission or a cross-organization rule. */
   async relations(personId:bigint,filter:{relationTypeId?:bigint;direction?:Direction;organizationId?:bigint;includeDisabled?:boolean;page?:number;pageSize?:number;administratorAccountId?:bigint}={}) {
+    return (await this.relationsPage(personId,filter)).items
+  }
+  async relationsPage(personId:bigint,filter:{relationTypeId?:bigint;direction?:Direction;organizationId?:bigint;includeDisabled?:boolean;page?:number;pageSize?:number;administratorAccountId?:bigint}={}) {
     serializeId(personId)
     const direction=filter.direction===undefined?'both':directionOf(filter.direction)
     const type=filter.relationTypeId===undefined?'0':serializeId(filter.relationTypeId)
@@ -207,8 +210,8 @@ export class AffiliationService {
           UNION ALL
           SELECT r.id,r.relation_type_id,r.from_person_id AS related_person_id,'in'::text AS direction
           FROM public.person_relation r WHERE r.to_person_id=${personId}
-        )
-        SELECT d.id::text AS relation_id,d.relation_type_id::text AS type_id,t.code,t.enabled::text AS enabled,
+        ), filtered AS (
+        SELECT d.id AS sort_id,d.id::text AS relation_id,d.relation_type_id::text AS type_id,t.code,t.enabled::text AS enabled,
           d.related_person_id::text AS related_person_id,d.direction,
           CASE WHEN d.direction='out' THEN t.forward_name ELSE t.reverse_name END AS relation_name
         FROM direct d JOIN public.relation_type t ON t.id=d.relation_type_id
@@ -220,9 +223,13 @@ export class AffiliationService {
             SELECT 1 FROM public.person_identity i JOIN public.identity_type it ON it.id=i.identity_type_id
             WHERE i.person_id=d.related_person_id AND i.organization_id=${org}::bigint AND it.enabled
           ))
-        ORDER BY d.id LIMIT ${size} OFFSET ${offset}
-      `.returnsRow({relation_id:'pg/text@1',type_id:'pg/text@1',code:'pg/text@1',enabled:'pg/text@1',related_person_id:'pg/text@1',direction:'pg/text@1',relation_name:'pg/text@1'}).build())
-      return rows.map(r=>({relationId:r.relation_id,relationTypeId:r.type_id,code:r.code,enabled:r.enabled==='true',relatedPersonId:r.related_person_id,direction:r.direction as Direction,relationName:r.relation_name}))
+        ), page_rows AS (SELECT * FROM filtered ORDER BY sort_id LIMIT ${size} OFFSET ${offset})
+        SELECT COALESCE(p.relation_id,'') AS relation_id,COALESCE(p.type_id,'') AS type_id,COALESCE(p.code,'') AS code,
+          COALESCE(p.enabled,'') AS enabled,COALESCE(p.related_person_id,'') AS related_person_id,
+          COALESCE(p.direction,'') AS direction,COALESCE(p.relation_name,'') AS relation_name,totals.total::text AS total
+        FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page_rows p ON true ORDER BY p.sort_id
+      `.returnsRow({relation_id:'pg/text@1',type_id:'pg/text@1',code:'pg/text@1',enabled:'pg/text@1',related_person_id:'pg/text@1',direction:'pg/text@1',relation_name:'pg/text@1',total:'pg/text@1'}).build())
+      return {total:Number(rows[0]?.total??0),items:rows.filter(r=>r.relation_id).map(r=>({relationId:r.relation_id,relationTypeId:r.type_id,code:r.code,enabled:r.enabled==='true',relatedPersonId:r.related_person_id,direction:r.direction as Direction,relationName:r.relation_name}))}
     })
   }
 }

@@ -1,3 +1,4 @@
+import {CENTER_APP_ID,createCenterApplication} from '#src/access/center-application'
 import { randomBytes } from 'node:crypto'
 import { ProtocolSecrets } from '#src/oidc/secrets'
 import { Injectable } from '@nestjs/common'
@@ -7,7 +8,7 @@ import { SnowflakeService } from '#src/common/snowflake.service'
 import { OperationSource } from '#src/common/operation-source'
 import { serializeId } from '#src/common/id'
 import { lockAccess } from '#src/access/lock'
-import {channelState,permitsChannel,explicitPolicy,providerKind,type ChannelPolicy,type LoginChannel} from '#src/access/channel-policy'
+import {channelState,permitsChannel,readChannelPolicy,defaultChannelPolicy,validateCenterChannelPolicy,providerKind,type ChannelPolicy,type LoginChannel} from '#src/access/channel-policy'
 import { isDeletedApplication } from '#src/access/application-lifecycle'
 import { revokeApplicationRecords } from '#src/oidc/application-records'
 import {AccessError} from '#src/common/errors'
@@ -25,11 +26,11 @@ function urlOf(value:unknown):string|null{
   if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new AccessError('INVALID_APP_URL')
   return url.href
 }
-async function requireApp(tx:Transaction,id:bigint){serializeId(id);const r=await tx.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return r}
+async function requireApp(tx:Transaction,id:bigint,allowCenter=false){serializeId(id);if(id===CENTER_APP_ID&&!allowCenter)throw new AccessError('FORBIDDEN');const r=await tx.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return r}
 async function requirePerson(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Person.where({id}).first())throw new AccessError('NOT_FOUND')}
 async function requireOrg(tx:Transaction,id:bigint){serializeId(id);if(!await tx.orm.public.Organization.where({id}).first())throw new AccessError('NOT_FOUND')}
-type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown}
-function appDto(row:AppRow){return {id:serializeId(row.id),name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:storedConfig(row.authConfig)}}
+type AppRow={id:bigint;name:string;url:string|null;status:string;registrationPolicy:string;accessPolicy:string;authConfig:unknown;updatedAt:Date}
+function appDto(row:AppRow){return {id:serializeId(row.id),system:row.id===CENTER_APP_ID,name:row.name,url:row.url,status:row.status,registrationPolicy:row.registrationPolicy,accessPolicy:row.accessPolicy,authConfig:storedConfig(row.authConfig),updatedAt:row.updatedAt.toISOString()}}
 export type AutoMethod=LoginChannel
 export type VerifiedIdentity=IdentityKey
 type Policy={registrationPolicy:'closed'|'open';accessPolicy:'authorized'|'authenticated'|'auto'}
@@ -39,9 +40,7 @@ function configOf(input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['returnIdentities','channelPolicy'].includes(k)))throw new AccessError('INVALID_CONFIG')
   const cfg=input as {returnIdentities?:boolean;channelPolicy?:unknown}
   if(cfg.returnIdentities!==undefined&&typeof cfg.returnIdentities!=='boolean')throw new AccessError('INVALID_CONFIG')
-  let channelPolicy:ChannelPolicy|undefined
-  try{channelPolicy=explicitPolicy(cfg)}catch{throw new AccessError('INVALID_CONFIG')}
-  return {returnIdentities:cfg.returnIdentities??false,...(channelPolicy?{channelPolicy}:{})}
+  return {returnIdentities:cfg.returnIdentities??false,channelPolicy:readChannelPolicy(cfg)}
 }
 function storedConfig(value:unknown){
   const cfg=value as {returnIdentities?:boolean;channelPolicy?:unknown}
@@ -50,12 +49,23 @@ function storedConfig(value:unknown){
 @Injectable()
 export class AccessService {
   constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){}
+  async onModuleInit(){
+    // Provision an explicit, password-only center configuration for an already
+    // initialized installation; never infer associations from business apps.
+    const db=this.db.client
+    if(!await db.orm.public.Administrator.select('accountId').first()||await db.orm.public.Application.where({id:CENTER_APP_ID}).first())return
+    await this.audit.mutate(OperationSource.system(),{action:'application.center.initialize',resourceType:'application',resourceId:CENTER_APP_ID},async tx=>{
+      await lockAccess(tx)
+      if(await tx.orm.public.Application.where({id:CENTER_APP_ID}).first())return false
+      await createCenterApplication(tx);return true
+    },undefined,result=>result)
+  }
   async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean;clientMode?:'public'|'confidential';channelPolicy?:ChannelPolicy}){
     const mode=input.clientMode??'confidential'
     if(!['public','confidential'].includes(mode))throw new AccessError('INVALID_CLIENT_MODE')
     const id=await this.ids.next(),name=nameOf(input.name),url=urlOf(input.url)
     const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'auto'})
-    const authConfig=configOf({returnIdentities:input.returnIdentities??false,channelPolicy:input.channelPolicy})
+    const authConfig=configOf({returnIdentities:input.returnIdentities??false,channelPolicy:input.channelPolicy===undefined?defaultChannelPolicy():input.channelPolicy})
     return this.audit.mutate(source,{action:'application.create',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx)
       const now=new Date()
@@ -68,13 +78,23 @@ export class AccessService {
   async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return appDto(r)}
   async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;channelPolicy?:ChannelPolicy}){
     await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
-      await lockAccess(tx);const row=await requireApp(tx,id)
+      await lockAccess(tx);const row=await requireApp(tx,id,true)
+      if(id===CENTER_APP_ID){
+        if(Object.keys(patch).some(k=>!['channelPolicy','registrationPolicy'].includes(k)))throw new AccessError('FORBIDDEN')
+        const policy=validateCenterChannelPolicy(patch.channelPolicy??readChannelPolicy(row.authConfig))
+        const registrationPolicy=patch.registrationPolicy??row.registrationPolicy
+        if(!['open','closed'].includes(registrationPolicy))throw new AccessError('INVALID_POLICY')
+        if(JSON.stringify(readChannelPolicy(row.authConfig))===JSON.stringify(policy)&&row.registrationPolicy===registrationPolicy)return
+        await tx.orm.public.Application.where({id}).update({registrationPolicy,authConfig:{returnIdentities:false,channelPolicy:policy},updatedAt:new Date()})
+        // Do not revoke the administrator's own session while saving its login options.
+        return
+      }
       const status=patch.status??row.status
       if(!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
       const authConfig=configOf({...storedConfig(row.authConfig),...(patch.returnIdentities===undefined?{}:{returnIdentities:patch.returnIdentities}),...(patch.channelPolicy===undefined?{}:{channelPolicy:patch.channelPolicy})})
       const policy=policies({registrationPolicy:patch.registrationPolicy??row.registrationPolicy as Policy['registrationPolicy'],accessPolicy:patch.accessPolicy??row.accessPolicy as Policy['accessPolicy']})
       if(row.accessPolicy==='auto'&&policy.accessPolicy!=='auto')await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE app_id=${id}`.affectedCount().build())
-      if((row.status==='active'&&status==='disabled')||JSON.stringify(explicitPolicy(row.authConfig))!==JSON.stringify(authConfig.channelPolicy))await revokeApplicationRecords(tx,String(id))
+      if((row.status==='active'&&status==='disabled')||JSON.stringify(readChannelPolicy(row.authConfig))!==JSON.stringify(authConfig.channelPolicy))await revokeApplicationRecords(tx,String(id))
       await tx.orm.public.Application.where({id}).update({name:patch.name===undefined?row.name:nameOf(patch.name),url:patch.url===undefined?row.url:urlOf(patch.url),status,...policy,authConfig,updatedAt:new Date()})
     })
   }
@@ -164,16 +184,14 @@ export class AccessService {
   async admitVerified(accountId:bigint,appId:bigint,method:AutoMethod,identity?:VerifiedIdentity,registered=false){
     // Record auto membership even if an organization/manual allow already exists.
     // Explicit deny is never overwritten, and a manual-only policy never auto-enrolls.
-    const configured=await this.db.client.orm.public.Application.where({id:appId}).first()
-    const recordedMethod=!explicitPolicy(configured?.authConfig)?authenticationRegistry.channel(method)?.legacySource??method:method
     if(await this.canAutoJoin(accountId,appId,method,identity)&&!await this.db.client.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first()){
       const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId,accountId})
-      await this.audit.mutate(source,{action:'application.auto.grant',resourceType:'application',resourceId:appId,relatedResourceId:accountId,authorizationSource:registered?'registration:'+recordedMethod:recordedMethod},async tx=>{
+      await this.audit.mutate(source,{action:'application.auto.grant',resourceType:'application',resourceId:appId,relatedResourceId:accountId,authorizationSource:registered?'registration:'+method:method},async tx=>{
         await lockAccess(tx)
         if(!await this.canAutoJoin(accountId,appId,method,identity,tx))return false
         if(identity&&!(await tx.orm.public.LoginIdentity.where({accountId,...identityKey(identity)}).first()))return false
         if(await tx.orm.public.ApplicationAutoGrant.where({appId,personId:accountId}).first())return false
-        await tx.orm.public.ApplicationAutoGrant.create({appId,personId:accountId,source:registered?'registration:'+recordedMethod:recordedMethod,createdAt:new Date()})
+        await tx.orm.public.ApplicationAutoGrant.create({appId,personId:accountId,source:registered?'registration:'+method:method,createdAt:new Date()})
         return true
       },undefined,result=>result)
     }
@@ -181,14 +199,17 @@ export class AccessService {
   }
   /** Administrative effective access view, using the same precedence as admission. */
   async applicationMembers(appId:bigint,page:number,size:number,filter:'all'|'registered'|'allowed'|'denied'='all'){
+    return (await this.applicationMembersPage(appId,page,size,filter)).items
+  }
+  async applicationMembersPage(appId:bigint,page:number,size:number,filter:'all'|'registered'|'allowed'|'denied'='all'){
     await this.getApp(appId)
     const rows=await this.db.client.query(this.db.client.raw.sql`
       WITH RECURSIVE ancestors(person_id,org_id) AS (
         SELECT person_id,organization_id FROM public.person_organization
         UNION SELECT n.person_id,o.parent_id FROM ancestors n JOIN public.organization o ON o.id=n.org_id WHERE o.parent_id IS NOT NULL
       ), members AS (
-        SELECT p.id::text AS "personId", COALESCE(p.created_app_id::text,'') AS "registeredAppId", COALESCE(p.registration_method,'') AS "registrationMethod",
-          COALESCE(p.created_at::text,'') AS "registeredAt", COALESCE(g.decision,'default') AS "manualDecision",
+        SELECT p.id::text AS "personId", COALESCE(CASE WHEN p.creation_method='registration' THEN p.created_app_id::text END,'') AS "registeredAppId", COALESCE(CASE WHEN p.creation_method='registration' THEN p.registration_method END,'') AS "registrationMethod",
+          COALESCE(CASE WHEN p.creation_method='registration' THEN p.created_at::text END,'') AS "registeredAt", COALESCE(g.decision,'default') AS "manualDecision",
           COALESCE(ag.source,'') AS "autoSource", COALESCE(ag.created_at::text,'') AS "autoAt",
           COALESCE(CASE WHEN g.decision IS NOT NULL THEN g.updated_at
           WHEN app.access_policy='authenticated' THEN NULL
@@ -207,14 +228,19 @@ export class AccessService {
         FROM public.person p CROSS JOIN public.application app
         LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
         LEFT JOIN public.application_auto_grant ag ON ag.app_id=app.id AND ag.person_id=p.id WHERE app.id=${appId}
-      ) SELECT "personId","registeredAppId","registrationMethod","registeredAt","manualDecision","autoSource","autoAt","grantAt",decision,source
-      FROM members WHERE (related OR source<>'none') AND (${filter}='all' OR (${filter}='registered' AND "registeredAppId"=${String(appId)}) OR (${filter}='allowed' AND decision='allowed') OR (${filter}='denied' AND decision<>'allowed'))
-      ORDER BY "personId"::bigint LIMIT ${size} OFFSET ${(page-1)*size}
-    `.returnsRow({personId:'pg/text@1',registeredAppId:'pg/text@1',registrationMethod:'pg/text@1',registeredAt:'pg/text@1',manualDecision:'pg/text@1',autoSource:'pg/text@1',autoAt:'pg/text@1',grantAt:'pg/text@1',decision:'pg/text@1',source:'pg/text@1'}).build())
-    return rows.map(r=>({...r,registeredAppId:r.registeredAppId||null,registrationMethod:r.registrationMethod||null,registeredAt:r.registeredAt?new Date(r.registeredAt).toISOString():null,autoSource:r.autoSource||null,autoAt:r.autoAt?new Date(r.autoAt).toISOString():null,grantAt:r.grantAt?new Date(r.grantAt).toISOString():null}))
+      ) , filtered AS (SELECT * FROM members WHERE (related OR source<>'none') AND (${filter}='all' OR (${filter}='registered' AND "registeredAppId"=${String(appId)}) OR (${filter}='allowed' AND decision='allowed') OR (${filter}='denied' AND decision<>'allowed'))
+      ), page_rows AS (SELECT * FROM filtered ORDER BY "personId"::bigint LIMIT ${size} OFFSET ${(page-1)*size})
+      SELECT COALESCE(p."personId",'') AS "personId",COALESCE(p."registeredAppId",'') AS "registeredAppId",
+        COALESCE(p."registrationMethod",'') AS "registrationMethod",COALESCE(p."registeredAt",'') AS "registeredAt",
+        COALESCE(p."manualDecision",'') AS "manualDecision",COALESCE(p."autoSource",'') AS "autoSource",
+        COALESCE(p."autoAt",'') AS "autoAt",COALESCE(p."grantAt",'') AS "grantAt",
+        COALESCE(p.decision,'') AS decision,COALESCE(p.source,'') AS source,totals.total::text AS total
+      FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page_rows p ON true ORDER BY p."personId"::bigint
+    `.returnsRow({personId:'pg/text@1',registeredAppId:'pg/text@1',registrationMethod:'pg/text@1',registeredAt:'pg/text@1',manualDecision:'pg/text@1',autoSource:'pg/text@1',autoAt:'pg/text@1',grantAt:'pg/text@1',decision:'pg/text@1',source:'pg/text@1',total:'pg/text@1'}).build())
+    return {total:Number(rows[0]?.total??0),items:rows.filter(r=>r.personId).map(({total:_,...r})=>({...r,registeredAppId:r.registeredAppId||null,registrationMethod:r.registrationMethod||null,registeredAt:r.registeredAt?new Date(r.registeredAt).toISOString():null,autoSource:r.autoSource||null,autoAt:r.autoAt?new Date(r.autoAt).toISOString():null,grantAt:r.grantAt?new Date(r.grantAt).toISOString():null}))}
   }
   async personApplications(personId:bigint){
-    const apps=await this.listApps()
+    const apps=(await this.listApps()).filter(app=>!app.system)
     const person=await this.db.client.orm.public.Person.where({id:personId}).first()
     if(!person)throw new AccessError('NOT_FOUND')
     const account=person
@@ -244,7 +270,7 @@ export class AccessService {
   async setFieldGrants(source:OperationSource,appId:bigint,grants:{fieldId:bigint;canRead:boolean;canWrite:boolean}[]){
     if(!Array.isArray(grants)||new Set(grants.map(x=>serializeId(x.fieldId))).size!==grants.length||grants.some(x=>typeof x.canRead!=='boolean'||typeof x.canWrite!=='boolean'))throw new AccessError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'application.field.grants',resourceType:'application',resourceId:appId},async tx=>{
-      await lockAccess(tx);await requireApp(tx,appId)
+      await lockAccess(tx);await requireApp(tx,appId,true)
       for(const grant of grants)if(!await tx.orm.public.PersonField.where({id:grant.fieldId}).first())throw new AccessError('NOT_FOUND')
       await tx.execute(tx.raw.sql`DELETE FROM public.application_field_grant WHERE app_id=${appId}`.affectedCount().build())
       const now=new Date()
@@ -330,13 +356,33 @@ export class AccessService {
   async personSources(personId:bigint,includeAccount=true){
     const p=await this.db.client.orm.public.Person.where({id:personId}).first()
     if(!p)throw new AccessError('NOT_FOUND')
-    const a=includeAccount?p:undefined
+    const a=includeAccount&&p.creationMethod==='registration'?p:undefined
     const lookup=async(id:bigint|null|undefined)=>{
       if(!id)return null
       const app=await this.db.client.orm.public.Application.where({id}).first()
       return {id:String(id),name:app?.name??String(id),deleted:!!app&&isDeletedApplication(app)}
     }
-    return {createdSource:await lookup(p.createdAppId),registeredSource:await lookup(a?.createdAppId),registrationMethod:a?.registrationMethod??null,registeredAt:a?.createdAt.toISOString()??null}
+    return {creationMethod:p.creationMethod,createdSource:await lookup(p.createdAppId),registeredSource:await lookup(a?.createdAppId),registrationMethod:a?.registrationMethod??null,registeredAt:a?.createdAt.toISOString()??null}
   }
-  async auditLogs(page=1,size=20){return (await this.db.client.orm.public.AuditLog.orderBy(r=>r.id.desc()).offset((page-1)*size).limit(size).all()).map(r=>({id:String(r.id),appId:r.appId?.toString()??null,actorAccountId:r.actorAccountId?.toString()??null,action:r.action,resourceType:r.resourceType,resourceId:r.resourceId?.toString()??null,occurredAt:r.occurredAt.toISOString(),result:r.result,detail:r.detail}))}
+  async auditLogsPage(page=1,size=20,filters:{resource?:string;result?:string;from?:string;to?:string;action?:string}={}){
+    const {resource='',result='',from='',to='',action=''}=filters
+    // A count and page from the same SQL snapshot, including an empty page.
+    const rows=await this.db.client.query(this.db.client.raw.sql`
+      WITH filtered AS (SELECT * FROM public.audit_log WHERE
+        (${resource}='' OR resource_type=${resource})
+        AND (${result}='' OR result=${result})
+        AND (${action}='' OR strpos(lower(action),lower(${action}))>0)
+        AND (${from}='' OR occurred_at>=NULLIF(${from},'')::timestamptz)
+        AND (${to}='' OR occurred_at<NULLIF(${to},'')::timestamptz)
+      ), page_rows AS (SELECT * FROM filtered ORDER BY id DESC LIMIT ${size} OFFSET ${(page-1)*size})
+      SELECT COALESCE(p.id::text,'') AS id,COALESCE(p.app_id::text,'') AS "appId",
+        COALESCE(p.actor_account_id::text,'') AS "actorAccountId",COALESCE(p.action,'') AS action,
+        COALESCE(p.resource_type,'') AS "resourceType",COALESCE(p.resource_id::text,'') AS "resourceId",
+        COALESCE(p.occurred_at::text,'') AS "occurredAt",COALESCE(p.result,'') AS result,
+        COALESCE(p.detail::text,'{}') AS detail,totals.total::text AS total
+      FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page_rows p ON true ORDER BY p.id DESC
+    `.returnsRow({id:'pg/text@1',appId:'pg/text@1',actorAccountId:'pg/text@1',action:'pg/text@1',resourceType:'pg/text@1',resourceId:'pg/text@1',occurredAt:'pg/text@1',result:'pg/text@1',detail:'pg/text@1',total:'pg/text@1'}).build())
+    return {total:Number(rows[0]?.total??0),items:rows.filter(r=>r.id).map(({total:_,...r})=>({...r,appId:r.appId||null,actorAccountId:r.actorAccountId||null,resourceId:r.resourceId||null,occurredAt:new Date(r.occurredAt).toISOString(),detail:JSON.parse(r.detail)}))}
+  }
+
 }

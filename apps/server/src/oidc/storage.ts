@@ -176,7 +176,7 @@ export class OidcStorage {
   }
   /** Remove credentials from the withdrawn dual-token design, without
    * deleting SSO sessions, grants, or still-valid access tokens. */
-  async removeLegacyRefreshTokens(){
+  async purgeUnsupportedRefreshTokens(){
     await this.db.client.transaction(async tx=>{
       await lockStorage(tx)
       await tx.execute(tx.raw.sql`DELETE FROM public.oidc_record WHERE model='RefreshToken'`.affectedCount().build())

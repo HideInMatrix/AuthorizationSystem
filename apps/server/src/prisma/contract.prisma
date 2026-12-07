@@ -4,6 +4,7 @@ model Person {
   id BigInt @id
   username String? @unique
   passwordHash String? @map("password_hash")
+  creationMethod String? @map("creation_method")
   registrationMethod String? @map("registration_method")
   name String?
   mobile String?
@@ -299,7 +300,6 @@ model OidcClientConfig {
   mode String
   redirectUris Json(storage: jsonb) @map("redirect_uris")
   secretCipher String? @map("secret_cipher")
-  providersCipher String? @map("providers_cipher")
   updatedAt DateTime @map("updated_at")
   app Application @relation(fields: [appId], references: [id], onDelete: Restrict)
   @@check(expression: sql`mode IN ('public', 'confidential')`, name: "oidc_client_mode")
