@@ -13,6 +13,8 @@ export const CENTER_APP_NAME='统一认证中心'
 export async function createCenterApplication(tx:Transaction){
  const now=new Date()
  await tx.orm.public.Application.create({id:CENTER_APP_ID,name:CENTER_APP_NAME,url:null,status:'active',registrationPolicy:'closed',accessPolicy:'authenticated',authConfig:{returnIdentities:false,channelPolicy:channelPolicyProfile(true).defaultPolicy},createdAt:now,updatedAt:now})
+ // Fresh installation defaults; all later registrations obey these actual grants.
+ for(const field of await tx.orm.public.PersonField.all())if(['name','email'].includes(field.code))await tx.orm.public.ApplicationFieldGrant.create({appId:CENTER_APP_ID,fieldId:field.id,canRead:true,canWrite:true,createdAt:now,updatedAt:now})
 }
 export async function centerProviderBinding(db:Database|Transaction,id:bigint,channel?:string){
  const app=await db.orm.public.Application.where({id:CENTER_APP_ID}).first()

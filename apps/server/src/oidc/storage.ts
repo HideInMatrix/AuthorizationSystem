@@ -193,11 +193,6 @@ export class OidcStorage {
       await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,3)`.returnsRow({locked:'pg/int4@1'}).build())
       await lockStorage(tx)
       let count=0
-      const setting=await tx.orm.public.RegistrationSettings.where({id:1}).first()
-      if(setting){
-        const cipher=this.secrets.rotate(setting.defaultPasswordCipher,'registration-default-password')
-        if(cipher!==setting.defaultPasswordCipher){await tx.orm.public.RegistrationSettings.where({id:1}).update({defaultPasswordCipher:cipher});count++}
-      }
       for(const row of await tx.orm.public.OidcClientConfig.all()){
         const secretCipher=row.secretCipher?this.secrets.rotate(row.secretCipher,'client:'+row.appId):null
         if(secretCipher!==row.secretCipher){await tx.orm.public.OidcClientConfig.where({appId:row.appId}).update({secretCipher});count++}

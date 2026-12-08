@@ -39,7 +39,7 @@ wechat_code=wx.login返回的临时凭证
 nonce=客户端生成的16至128位安全随机字符串
 ```
 
-无绑定时 token 端点返回 invalid_grant（registration_required）。用户确认后重新 wx.login，附加 registration JSON 字符串；邮箱仅在管理员设为必填时要求，普通密码自主注册需要有效且唯一的邮箱或手机号登录名。v0.2.6 新增 phone_code、bind_username/bind_password、new_password、expected_sub；中心使用微信服务器验证手机号授权及 UnionID，范围限定于管理员确认的同一开放平台。任何冲突均不自动合并。已绑定人员始终得到相同 sub，应用准入独立，未授权拒绝签发令牌。返回 access_token、token_type、expires_in、scope、id_token；验证 ID Token 签名/iss/aud/nonce/exp；UserInfo 与个人会话接口沿用现有标准流程。重新认证必须使用新平台 code；第三方自行管理业务会话，无 refresh token grant。详见 examples/mini-program/README.md。实际 HTTPS 联调使用模拟平台，真机仍待验收。
+无绑定时 token 端点返回 invalid_grant（registration_required）。用户确认后重新 wx.login，附加 registration JSON 字符串及必填 new_password；所有账号注册均需有效登录标识（邮箱或手机号）和个人密码。v0.2.6 新增 phone_code、bind_username/bind_password、new_password、expected_sub；中心使用微信服务器验证手机号授权及 UnionID，范围限定于管理员确认的同一开放平台。任何冲突均不自动合并。已绑定人员始终得到相同 sub，应用准入独立，未授权拒绝签发令牌。返回 access_token、token_type、expires_in、scope、id_token；验证 ID Token 签名/iss/aud/nonce/exp；UserInfo 与个人会话接口沿用现有标准流程。重新认证必须使用新平台 code；第三方自行管理业务会话，无 refresh token grant。详见 examples/mini-program/README.md。实际 HTTPS 联调使用模拟平台，真机仍待验收。
 
 平台资料参考微信开发文档：https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html 和 https://developers.weixin.qq.com/miniprogram/dev/api-backend/open-api/login/auth.code2Session.html 。本项目扩展授权与标准授权码流程独立，不宣称微信官方支持自定义 grant。
 
@@ -207,3 +207,15 @@ GET 减少 2 条命令（20%），PATCH 平均减少约 2 条（约 12.4%），�
 | dc0e487c847d | 500 | 9066 | 935 | 404.7/602.0 |
 
 各轮已执行操作无非预期错误、死锁，数据和审计一致性通过；固定到达率调度丢弃按实际启动数加丢弃数统计（k6 边界可能多一次计划迭代）。300/s 复测亦有丢弃，500/s 两轮丢弃约 12.20%/9.35%，比上一阶段单轮结果差。因此本阶段只验收重复查询减少和纯读写吞吐改善，混合容量与尾延迟未验收，不归因于单一代码变更。需在隔离进程环境进行交错 A/B、固定到达率阶梯、长时及多实例测试；不能宣称生产容量提升。测试报告保存在 tests/server/load/results，未提交发布。
+
+### 统一个人密码注册（2026-12-08，中间方案，已由下节替代）
+
+取消全局默认密码、首次密码激活和无密码外部注册。人员预建档案不生成登录凭证；账号开通必须同时写入有效登录标识与个人密码哈希，数据库 CHECK 约束拒绝单边或非法哈希。首次外部注册原子创建人员/开通账号并绑定经验证身份；已有账号通过原密码绑定；已绑定身份直接认证，不再允许补设密码。受信应用预建人员开通接口要求 password，事务内复核 account.register 权限，按实际邮箱或手机号的字段读取权限返回登录标识。小程序注册要求 new_password，已绑定登录仅允许附加经平台核验的手机号，不允许设置密码。
+
+验收：TypeScript、生产构建、基础契约及约束、字段事务并发、准入授权、OIDC、密钥轮换、HTTPS（模拟平台）、独立业务应用、浏览器和全新安装通过；OpenAPI 与实际控制器一致（97 个操作）。HTTPS 验证缺失密码、确认密码不一致、已绑定直接登录、已有密码绑定、受信应用缺少密码/权限拒绝、保留原 Person.id 及重复注册不覆盖密码。微信/企业微信真实平台联调尚未执行。采用全新初始化契约，不保留历史密码和旧数据库兼容；未清理当前开发数据库。测试全部使用独立临时数据库，测试结束已清理。
+
+### v0.2.14 人员即账号
+
+统一创建和注册核心，人员登录标识与个人密码哈希为 NOT NULL，不存在先建档后开通的状态。管理员创建使用内置应用注册字段及版本；默认姓名、邮箱可读写，自主注册关闭不限制管理员主动创建。业务应用仅匹配时可省略密码，不覆盖任何凭证；新增必须提供个人密码。独立账号开通接口及全局初始密码配置均移除。
+
+已通过统一注册专项、核心数据库、招生关联、字段并发、浏览器、独立业务应用、全新安装、OpenAPI 96 操作及 k6 冒烟。完整 OIDC/HTTPS 专项的旧建档准备数据尚未全部改造及重新验证，真实第三方平台亦未联调；上一节的通过记录不代表当前契约已经通过全部第三方专项。历史无密码创建的性能基线不直接适用于当前含密码哈希的注册流程。测试仍仅保留在本地 tests 目录。本版必须采用当前空库契约初始化，不支持旧库迁移。

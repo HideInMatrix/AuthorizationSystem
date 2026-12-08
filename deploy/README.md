@@ -1,6 +1,6 @@
 # 生产部署
 
-> v0.2.13 含不兼容的人员存储契约变更（基础密文列与独立扩展字段值表）。从 v0.2.12 或更早的旧契约部署切换时，必须先备份并使用新的专用空数据库初始化；不支持旧库原地迁移。已按新契约初始化的数据库无需重新初始化。
+> v0.2.14 采用人员即账号契约，登录名及个人密码哈希均非空，取消全局初始密码与独立账号开通接口。从 v0.2.13 或更早版本切换时，先备份并使用新的专用空数据库初始化；不支持旧库原地迁移，不自动清理业务数据。已经按 v0.2.14 当前契约初始化的数据库无需再次初始化。
 
 ## 共通要求
 
@@ -18,7 +18,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.13
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.14
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -88,7 +88,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.13
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.14
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"

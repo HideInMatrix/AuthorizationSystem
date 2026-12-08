@@ -70,8 +70,8 @@ Page({
   showRegister() {if(!this.data.busy&&!this.session)this.setData({stage:'register',error:'',status:'新用户注册',confirmed:false,bindPassword:''})},
   passwordValue() {
     const password=this.data.newPassword
-    if(password!==this.data.confirmPassword||(password&&password.length<12))throw new AuthError('validation','两次个人密码必须一致，且至少 12 个字符。')
-    return password||undefined
+    if(password!==this.data.confirmPassword||password.length<12)throw new AuthError('validation','两次个人密码必须一致，且至少 12 个字符。')
+    return password
   },
   async register(phoneCode) {
     if(this.data.busy||this.data.stage!=='register'||!this.data.confirmed)return
@@ -79,13 +79,13 @@ Page({
     try{
       if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new AuthError('validation','请输入有效邮箱，或留空。')
       const newPassword=this.passwordValue()
-      if(newPassword&&!phoneCode&&!email)throw new AuthError('validation','设置个人密码需要授权手机号或填写邮箱。')
+      if(!phoneCode&&!email)throw new AuthError('validation','注册必须授权手机号或填写有效邮箱。')
       await this.exchange({...(email?{email}:{}),...(name?{name}:{})},{phoneCode:typeof phoneCode==='string'?phoneCode:undefined,newPassword})
     }catch(error){this.setData({error:displayError(error)})}
   },
   registerWithoutPhone(){return this.register()},
   registerWithPhone(e){
-    if(typeof e.detail.code!=='string'||!e.detail.code){this.setData({error:'未获得手机号授权。可重新授权，或选择仅使用微信身份注册。'});return}
+    if(typeof e.detail.code!=='string'||!e.detail.code){this.setData({error:'未获得手机号授权。可重新授权，或填写邮箱及个人密码注册。'});return}
     return this.register(e.detail.code)
   },
   async bind(phoneCode){
@@ -100,14 +100,9 @@ Page({
     return this.bind(e.detail.code)
   },
   async updateCredentials(phoneCode) {
-    if(this.data.busy||!this.session)return
-    try {
-      const newPassword=this.passwordValue()
-      if(!phoneCode&&!newPassword)throw new AuthError('validation','请输入新的个人密码，或授权手机号。')
-      await this.exchange(undefined,{phoneCode:typeof phoneCode==='string'?phoneCode:undefined,newPassword,expectedSub:this.session.sub})
-    }catch(error){this.setData({error:displayError(error)})}
+    if(this.data.busy||!this.session||typeof phoneCode!=='string'||!phoneCode)return
+    await this.exchange(undefined,{phoneCode,expectedSub:this.session.sub})
   },
-  activatePassword(){return this.updateCredentials()},
   authorizePhone(e){
     if(typeof e.detail.code!=='string'||!e.detail.code){this.setData({error:'未获得手机号授权。'});return}
     return this.updateCredentials(e.detail.code)

@@ -29,9 +29,8 @@ function safeError(body, status) {
     const descriptions = {
       account_binding_required: '该已验证手机号已关联账号，请先验证已有账号密码，再绑定当前微信身份。',
       identity_conflict: '身份关联存在冲突，无法自动合并或变更手机号，请联系管理员。',
-      binding_credentials_invalid: '已有账号或个人密码错误。共享初始密码不能用于绑定。',
-      initial_password_reuse: '个人密码不得与管理员共享初始密码相同。',
-      login_identifier_required: '设置个人密码前请授权手机号或填写有效邮箱。',
+      binding_credentials_invalid: '已有账号或个人密码错误。',
+      login_identifier_required: '注册需要授权手机号或填写有效邮箱。',
     }
     if (Object.prototype.hasOwnProperty.call(descriptions, body.error_description)) return new AuthError(body.error_description, descriptions[body.error_description])
   }

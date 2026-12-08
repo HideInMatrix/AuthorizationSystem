@@ -18,7 +18,7 @@ import {AccessError} from '#src/common/errors'
 export {AccessError} from '#src/common/errors'
 import {authenticationRegistry} from '#src/authentication/registry'
 import {identityKey,type IdentityKey} from '#src/authentication/contracts'
-export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','membership.add','membership.remove','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove','account.register'] as const
+export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','membership.add','membership.remove','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove'] as const
 export const ADMIN_CAPABILITIES=['organization.read','organization.write','person.read','person.write','membership.write','identity.write','relation.write','account.read','account.write','audit.read','session.revoke'] as const
 function nameOf(value:string){if(typeof value!=='string'||!value.trim()||value.length>200||value.includes('\u0000'))throw new AccessError('INVALID_NAME');return value.trim()}
 function urlOf(value:unknown):string|null{

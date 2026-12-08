@@ -1,3 +1,5 @@
+import {CENTER_APP_ID} from '#src/access/center-application'
+import {OperationSource} from '#src/common/operation-source'
 import {publicOrigins} from '#src/oidc/proxy'
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
 import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject,personMutation} from '#src/http/http-authorization'
@@ -5,7 +7,7 @@ import {AccessService,OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.se
 import {AccessError} from '#src/common/errors'
 import {AccountService} from '#src/account/account.service'
 import {PersonService} from '#src/person/person.service'
-import {registrationFieldStatus} from '#src/person/person-fields'
+import {registrationFieldStatus,registrationFieldPlan,isBase} from '#src/person/person-fields'
 import {OrganizationService} from '#src/organization/organization.service'
 import {AffiliationService} from '#src/affiliation/affiliation.service'
 import {DatabaseService} from '#src/prisma/database.module'
@@ -111,8 +113,24 @@ export class AdminController{
     return {total:Number(rows[0]?.total??0),items:profiles.map(row=>({...row,...sources.get(row.personId)}))}
     })
   }
+  @Get('persons/registration-fields')
+  async personRegistrationFields(@Headers('authorization') h:string){
+    const c=await this.auth.admin(h)
+    return this.persons.snapshot(async tx=>{
+      await this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx)
+      const {rules,allowed,revision}=await this.access.fieldSnapshot(CENTER_APP_ID,tx)
+      const plan=registrationFieldPlan(rules,allowed)
+      return {...plan,fields:plan.fields.map(f=>({...f,id:String(f.id),builtIn:isBase(f.code),createdAt:f.createdAt.toISOString(),updatedAt:f.updatedAt.toISOString()})),revision}
+    })
+  }
   @Post('persons')
-  async createPerson(@Headers('authorization') h:string,@Body() body:unknown){const c=await this.auth.admin(h);const input=personMutation(body);if(typeof input.expectedFields!=='string')throw new AccessError('INVALID_REQUEST');return this.persons.createOrMatch(c.source,input.body,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx),input.expectedFields)}
+  async createPerson(@Headers('authorization') h:string,@Body() body:unknown){
+    const c=await this.auth.admin(h)
+    const {password,...profile}=bodyObject(body),input=personMutation(profile)
+    if(typeof password!=='string'||typeof input.expectedFields!=='string')throw new AccessError('INVALID_REQUEST')
+    const source=OperationSource.fromVerifiedPrincipal({kind:'administrator',accountId:c.principal.accountId,appId:CENTER_APP_ID})
+    return this.accounts.registerPassword(source,this.persons,input.body,password,input.expectedFields,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx))
+  }
   @Get('persons/:id')
   async person(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id),c=await this.auth.admin(h,'person.read',{personId});return this.persons.snapshot(async tx=>{const admin=await this.access.requireAdministrator(c.principal.accountId,'person.read',{personId},tx);return {...await this.persons.get(personId,tx),...await this.access.personSources(personId,admin.kind==='super'||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read')),tx),fieldDefinitions:await this.persons.listFields(tx)}})}
   @Patch('persons/:id')
@@ -225,16 +243,6 @@ export class AdminController{
     await this.auth.admin(h,'relation.write',{personId:row.fromPersonId===personId?row.toPersonId:row.fromPersonId})
     await this.affiliation.removeRelation(c.source,personId,relationId);return {ok:true}
   }
-  @Get('registration-settings')
-  async registrationSettings(@Headers('authorization') h:string){
-    await this.auth.admin(h);return this.accounts.registrationSettings()
-  }
-  @Put('registration-settings')
-  async setRegistrationSettings(@Headers('authorization') h:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['defaultPassword'])
-    if(!Object.hasOwn(body,'defaultPassword'))throw new AccessError('INVALID_REQUEST')
-    await this.accounts.setRegistrationPassword(c.source,body.defaultPassword);return {ok:true}
-  }
   @Get('accounts')
   async accountsList(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
     await this.auth.admin(h)
@@ -257,11 +265,6 @@ export class AdminController{
   }
   @Get('persons/:id/account')
   async personAccount(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'account.read',{personId});return {...await this.accounts.get(personId),...await this.access.personSources(personId)}}
-  @Post('persons/:id/account')
-  async createAccount(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['username','password'])
-    return this.accounts.create(c.source,parseId(id),{username:body.username as string,password:body.password as string})
-  }
   @Put('accounts/:id/status')
   async accountStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),accountId=parseId(id),body=only(input,['status'])

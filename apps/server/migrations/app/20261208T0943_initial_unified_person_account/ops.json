@@ -829,7 +829,7 @@
     "execute": [
       {
         "description": "create table \"person\"",
-        "sql": "CREATE TABLE \"public\".\"person\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"creation_method\" text,\n  \"email\" text,\n  \"id\" int8 NOT NULL,\n  \"id_card\" text,\n  \"mobile\" text,\n  \"name\" text,\n  \"password_hash\" text,\n  \"registration_method\" text,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  \"username\" text,\n  \"version\" int8 DEFAULT '0'::int8 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"person_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
+        "sql": "CREATE TABLE \"public\".\"person\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"creation_method\" text,\n  \"email\" text,\n  \"id\" int8 NOT NULL,\n  \"id_card\" text,\n  \"mobile\" text,\n  \"name\" text,\n  \"password_hash\" text NOT NULL,\n  \"registration_method\" text,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  \"username\" text NOT NULL,\n  \"version\" int8 DEFAULT '0'::int8 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"person_credentials_3fcccf88\" CHECK (username <> '' AND password_hash ~ '^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$'),\n  CONSTRAINT \"person_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
         "params": []
       }
     ],
@@ -1139,55 +1139,6 @@
         "expectation": {
           "expects": "present",
           "object": "table \"person_unique_value\""
-        }
-      }
-    ]
-  },
-  {
-    "id": "table.registration_settings",
-    "label": "Create table \"registration_settings\"",
-    "summary": "Creates table \"registration_settings\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "table",
-        "name": "registration_settings"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure table \"registration_settings\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"registration_settings\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "table \"registration_settings\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create table \"registration_settings\"",
-        "sql": "CREATE TABLE \"public\".\"registration_settings\" (\n  \"default_password_cipher\" text NOT NULL,\n  \"id\" int4 NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"registration_settings_singleton_7faf435e\" CHECK (id = 1)\n)",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify table \"registration_settings\" exists",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
-        "params": [
-          "\"public\".\"registration_settings\"",
-          "r",
-          "p"
-        ],
-        "expectation": {
-          "expects": "present",
-          "object": "table \"registration_settings\""
         }
       }
     ]

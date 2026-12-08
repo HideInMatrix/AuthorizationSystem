@@ -56,8 +56,18 @@ export function PersonPage({me}:{me:Me}){
     <div className="task-table"><DataState load={list}>{data=>filtered(data.items).length?<Table className="person-table" headers={['姓名 / 人员 ID','联系方式','首次注册应用','注册渠道','状态','操作']}>{filtered(data.items).map(p=><TableRow key={p.personId} data-state={selected===p.personId?'selected':undefined}><TableCell><Button variant="inline" size="compact" className="font-medium" onClick={()=>select(p.personId)}>{p.name||'未填写姓名'}</Button><span className="row-secondary"><Id value={p.personId}/></span></TableCell><TableCell>{p.mobile||'—'}<span className="row-secondary">{p.email||'—'}</span></TableCell><TableCell>{sourceName(p.registeredSource)}</TableCell><TableCell>{methodLabel(p.registrationMethod)}</TableCell><TableCell><Status value={p.status}/></TableCell><TableCell><InlineAction onClick={()=>select(p.personId)}>详情</InlineAction></TableCell></TableRow>)}</Table>:<div className="empty">{keyword?'当前页没有匹配人员':'暂无人员记录'}</div>}</DataState></div>
     {keyword&&<p className="note mt-2">当前页匹配 {filtered(list.data?.items??[]).length} 人；分页总数按服务端筛选统计。</p>}
     <Pagination page={page} setPage={setPage} total={list.data?.total} loading={list.loading} unit="位人员"/>
-  </>} detail={creating?<Inspector title="创建或匹配人员" description="重复匹配不会覆盖原档案。" close={close}><DataState load={fields}>{rules=><Form onSubmit={data=>actions.run(async()=>{const r=await api<{personId:string;result:string}>('/admin/persons','POST',{...personBody(data,rules),expectedFields:fieldRevision(rules)});setCreating(false);setSelected(r.personId);list.reload()},'人员已创建或匹配')}><div className="form-grid">{rules.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f}/>)}</div><FormButtons busy={actions.busy} cancel={close} label="创建 / 匹配"/></Form>}</DataState></Inspector>:selected?<PersonDetails key={selected} id={selected} me={me} close={close} onChange={list.reload}/>:undefined}/>
+  </>} detail={creating?<CreatePerson close={close} onCreated={id=>{setCreating(false);setSelected(id);list.reload()}}/>:selected?<PersonDetails key={selected} id={selected} me={me} close={close} onChange={list.reload}/>:undefined}/>
   </>
+}
+type RegistrationPlan={ready:boolean;missingWriteFields:{code:string;name:string}[];loginFields:{code:string;name:string}[];fields:FieldDef[];revision:string}
+function CreatePerson({close,onCreated}:{close:()=>void;onCreated:(id:string)=>void}){
+  const plan=useData<RegistrationPlan>('/admin/persons/registration-fields'),actions=useActions()
+  return <Inspector title="创建人员" close={close}><DataState load={plan}>{p=>!p.ready||!p.loginFields.length?<div className="space-y-3"><p>内置应用的注册字段配置未就绪。</p>{p.missingWriteFields.length>0&&<p className="note">必填字段缺少写权限：{p.missingWriteFields.map(f=>f.name).join('、')}</p>}{!p.loginFields.length&&<p className="note">请为内置应用配置至少一个可写的唯一登录字段（邮箱或手机号）。</p>}<Refresh onClick={plan.reload}/></div>:<Form key={p.revision} onSubmit={data=>actions.run(async()=>{
+    const password=value(data,'$password')
+    if(password!==value(data,'$confirmation'))throw new Error('两次输入的密码不一致。')
+    const r=await api<{personId:string}>('/admin/persons','POST',{...personBody(data,p.fields),password,expectedFields:p.revision})
+    onCreated(r.personId)
+  },'人员已创建')}><div className="form-grid">{p.fields.map(f=><DynamicInput key={f.id} field={f}/>)}</div><p className="note mt-3">登录账号：{p.loginFields.map(f=>f.name).join(' / ')}，至少填写一项；同时填写时优先使用邮箱。</p><div className="form-grid mt-4"><Field label="个人密码 *"><Input name="$password" type="password" minLength={12} maxLength={512} required autoComplete="new-password"/></Field><Field label="确认密码 *"><Input name="$confirmation" type="password" minLength={12} maxLength={512} required autoComplete="new-password"/></Field></div><FormButtons busy={actions.busy} cancel={close} label="创建人员"/></Form>}</DataState></Inspector>
 }
 function PersonDetails({id,me,close,onChange}:{id:string;me:Me;close:()=>void;onChange:()=>void}){
   const detail=useData<Person&{fieldDefinitions:FieldDef[]}>('/admin/persons/'+id),[tab,setTab]=useState('profile'),actions=useActions()
@@ -93,7 +103,7 @@ function Relations({id,me}:{id:string;me:Me}){
 }
 function PersonAccount({id,me,email,onChange,onDelete}:{id:string;me:Me;email:string|null;onChange:()=>void;onDelete?:()=>void}){
   const account=useData<Account>('/admin/persons/'+id+'/account')
-  return <DataState load={account}>{row=><><dl className="person-login-summary" aria-label="登录概况"><div><dt>登录账号</dt><dd>{row.username??'尚未设置'}</dd></div><div><dt>人员状态</dt><dd><Status value={row.status}/></dd></div><div><dt>密码登录</dt><dd>{row.initialPassword?'默认初始密码 · 待设置个人密码':row.hasPassword?'已设置':'未设置'}</dd></div></dl>{me.kind==='super'?<LazyView label="登录管理"><PersonLoginManagement row={row} email={email} onDelete={onDelete} reload={()=>{account.reload();onChange()}}/></LazyView>:<p className="note">登录凭证由超级管理员管理。</p>}</>}</DataState>
+  return <DataState load={account}>{row=><><dl className="person-login-summary" aria-label="登录概况"><div><dt>登录账号</dt><dd>{row.username}</dd></div><div><dt>人员状态</dt><dd><Status value={row.status}/></dd></div><div><dt>密码登录</dt><dd>已设置</dd></div></dl>{me.kind==='super'?<LazyView label="登录管理"><PersonLoginManagement row={row} email={email} onDelete={onDelete} reload={()=>{account.reload();onChange()}}/></LazyView>:<p className="note">登录凭证由超级管理员管理。</p>}</>}</DataState>
 }
 
 function PersonApplications({id}:{id:string}){

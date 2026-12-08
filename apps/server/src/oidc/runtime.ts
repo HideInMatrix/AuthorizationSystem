@@ -77,15 +77,11 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       extraParams:{authsys_workbench:async(ctx,value,client)=>{
         if(value===undefined)return
         const p=ctx.oidc.params
-        if(!p||value!=='1'||p.authsys_bind!==undefined||p.authsys_setup_password!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||!await this.registry.workbenchAuthorization(client.clientId===ADMIN_CLIENT?CENTER_APP_ID:parseId(client.clientId),String(p.redirect_uri)))throw new errors.InvalidRequest('Invalid workbench authorization request')
+        if(!p||value!=='1'||p.authsys_bind!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||!await this.registry.workbenchAuthorization(client.clientId===ADMIN_CLIENT?CENTER_APP_ID:parseId(client.clientId),String(p.redirect_uri)))throw new errors.InvalidRequest('Invalid workbench authorization request')
       },authsys_bind:async(ctx,value,client)=>{
         if(value===undefined)return
         const p=ctx.oidc.params
-        if(value!=='wecom'||client.clientId===ADMIN_CLIENT||!p||p.authsys_workbench!==undefined||p.authsys_setup_password!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||new URL(this.issuer).protocol!=='https:'||!await this.access.canUseChannel(parseId(client.clientId),'wecom_web'))throw new errors.InvalidRequest('Invalid external binding request')
-      },authsys_setup_password:async(ctx,value,client)=>{
-        if(value===undefined)return
-        const p=ctx.oidc.params
-        if(value!=='1'||client.clientId===ADMIN_CLIENT||!p||p.authsys_workbench!==undefined||p.authsys_bind!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||new URL(this.issuer).protocol!=='https:'||!await this.access.canUseChannel(parseId(client.clientId),'password')||!await this.hasBrowserProvider(parseId(client.clientId)))throw new errors.InvalidRequest('Invalid password initialization request')
+        if(value!=='wecom'||client.clientId===ADMIN_CLIENT||!p||p.authsys_workbench!==undefined||p.prompt!=='login'||p.response_type!=='code'||p.code_challenge_method!=='S256'||typeof p.state!=='string'||p.state.length<16||p.state.length>256||typeof p.nonce!=='string'||p.nonce.length<16||p.nonce.length>256||new URL(this.issuer).protocol!=='https:'||!await this.access.canUseChannel(parseId(client.clientId),'wecom_web'))throw new errors.InvalidRequest('Invalid external binding request')
       }},
       pkce:{required:()=>true},
       scopes:['openid','profile'],
@@ -104,7 +100,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         try{
           const account=await this.accounts.get(parseId(sub))
           const person=await this.persons.get(parseId(account.personId))
-          if(account.status!=='active'||person.status!=='active'){if(!token)throw new errors.AccessDenied('Account unavailable');return undefined}
+          if(account.status!=='active'||person.status!=='active'||!account.username||!account.hasPassword){if(!token)throw new errors.AccessDenied('Account unavailable');return undefined}
           const clientId=ctx.oidc.client?.clientId??token?.clientId
           if(clientId&&!await this.allowed(parseId(sub),clientId)){
             if(!token&&ctx.oidc.route==='authorization'&&clientId!==ADMIN_CLIENT&&!await this.access.canUseChannel(parseId(clientId),'sso'))return {accountId:sub,claims:async()=>({sub})}
@@ -165,16 +161,14 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   }
 
 
-  private async hasBrowserProvider(appId:bigint){
-    for(const provider of await this.external.list(appId))if(provider.enabled&&authenticationRegistry.browser(provider.kind)&&await this.access.canUseChannel(appId,provider.kind))return true
-    return false
-  }
   private async lookupFederated(appId:bigint,channel:string,stamp:string,identity:FederatedIdentity){
     try{return (await this.accounts.resolveFederated(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,{identity,stamp,channel},{lookupOnly:true})).account}
     catch(error){if((error as {code?:string})?.code==='IDENTITY_NOT_BOUND')return null;throw error}
   }
   private async allowed(accountId:bigint,clientId:string){
-    return clientId===ADMIN_CLIENT?(await this.accounts.forPerson(accountId))?.status==='active':await this.access.admission(accountId,parseId(clientId))
+    if(clientId!==ADMIN_CLIENT)return this.access.admission(accountId,parseId(clientId))
+    const account=await this.accounts.forPerson(accountId)
+    return !!account&&account.status==='active'&&!!account.username&&account.hasPassword
   }
   private async admitLogin(accountId:string,clientId:string,method:AutoMethod,identity?:VerifiedIdentity,registered=false){
     if(clientId!==ADMIN_CLIENT&&!await this.access.canUseChannel(parseId(clientId),method))return false
@@ -193,7 +187,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
   private pendingKey(uid:string){return this.prefix+'pending:'+digest(uid)}
   private async pending(uid:string){
     const value=await this.redis.get(this.pendingKey(uid))
-    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:FederatedIdentity;passwordSetupAccountId?:string;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
+    return value?this.secrets.open<{clientId:string;kind:ProviderKind;stamp:string;identity:FederatedIdentity;workbench?:{redirectUri:string}}>(value,'pending:'+uid):null
   }
   private async selfSession(header:unknown){
     const {principal,sessionId}=await this.currentSession(header)
@@ -253,10 +247,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     await this.accounts.bindPortalIdentity(own.accountId,own.sessionId,parseId(proof.providerId),proof.stamp,proof.identity,proof.channel)
     return {ok:true}
   }
-  private portalPendingKey(uid:string){return this.prefix+'portal-password:'+digest(uid)}
+  private portalPendingKey(uid:string){return this.prefix+'portal-registration:'+digest(uid)}
   private async portalPending(uid:string){
     const value=await this.redis.get(this.portalPendingKey(uid))
-    return value?this.secrets.open<{accountId?:string;providerId:string;stamp:string;identity:FederatedIdentity;channel:string}>(value,'portal-password:'+uid):null
+    return value?this.secrets.open<{providerId:string;stamp:string;identity:FederatedIdentity;channel:string}>(value,'portal-registration:'+uid):null
   }
   private async beginPortal(res:ServerResponse,uid:string,providerId:bigint,channel:string){
     if(new URL(this.issuer).protocol!=='https:')throw new Error('HTTPS required')
@@ -280,24 +274,19 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const providerId=parseId(proof.providerId)
     await this.external.requirePortalBinding(providerId,proof.stamp,proof.channel)
     const verified=await this.external.verifyPortal(providerId,code,proof.channel)
-    const identity=identityKey(verified)
     await this.external.requirePortalBinding(providerId,proof.stamp,proof.channel)
     const account=await this.accounts.resolvePortalIdentity(providerId,proof.stamp,verified,proof.channel)
     if(!account){
-      await this.redis.set(this.portalPendingKey(uid),this.secrets.seal({providerId:proof.providerId,stamp:proof.stamp,identity:verified,channel:proof.channel},'portal-password:'+uid),{EX:600})
-      this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
-    }
-    if(account.username&&(!account.hasPassword||account.initialPassword)){
-      await this.redis.set(this.portalPendingKey(uid),this.secrets.seal({accountId:account.personId,providerId:proof.providerId,stamp:proof.stamp,identity,channel:proof.channel},'portal-password:'+uid),{EX:600})
+      await this.redis.set(this.portalPendingKey(uid),this.secrets.seal({providerId:proof.providerId,stamp:proof.stamp,identity:verified,channel:proof.channel},'portal-registration:'+uid),{EX:600})
       this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
     }
     await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
   }
-  private async registrationForm(appId:bigint,password=false){
+  private async registrationForm(appId:bigint){
     const {app,allowed,rules,revision}=await this.persons.snapshot(tx=>this.access.fieldSnapshot(appId,tx))
     if(app.registrationPolicy!=='open')return null
     const plan=registrationFieldPlan(rules,allowed)
-    if(!plan.ready||password&&!plan.loginFields.length)return null
+    if(!plan.ready||!plan.loginFields.length)return null
     return '<input type="hidden" name="registration_revision" value="'+revision+'">'+plan.fields.map(f=>{
       const label=escape(f.name),name='field_'+escape(f.code),required=f.required?' required':''
       const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
@@ -306,7 +295,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         return '<label>'+label+'<select name="'+name+'"'+required+'><option value="">请选择</option>'+values.map(o=>'<option value="'+escape(o.code)+'">'+escape(o.name)+'</option>').join('')+'</select></label>'
       }
       return '<label>'+label+(f.type==='multi_select'?'（以逗号分隔选项编码）':'')+'<input name="'+name+'"'+required+' maxlength="'+(f.code==='email'?254:1000)+'"'+(f.code==='email'?' type="email" autocomplete="email"':f.type==='date'?' type="date"':'')+'></label>'
-    }).join('')+(password?'<p class="help">请至少填写一项可用登录标识：'+escape(plan.loginFields.map(f=>f.name).join(' / '))+'。同时填写时优先使用邮箱。手机号仅作为账号名，不代表已验证号码归属。</p>':'')
+    }).join('')+'<p class="help">请至少填写一项可用登录标识：'+escape(plan.loginFields.map(f=>f.name).join(' / '))+'。同时填写时优先使用邮箱。手机号仅作为账号名，不代表已验证号码归属。</p>'
   }
   private async registrationValues(appId:bigint,data:URLSearchParams){
     const {allowed,rules,revision}=await this.persons.snapshot(tx=>this.access.fieldSnapshot(appId,tx))
@@ -322,9 +311,14 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(Object.keys(extras).length)input.extraFields=extras
     return {input,revision}
   }
+  private registrationPassword(data:URLSearchParams){
+    const password=data.get('password')
+    if(password===null||data.getAll('password').length!==1||data.getAll('confirmPassword').length!==1||password!==data.get('confirmPassword'))throw new Error('INVALID_PASSWORD')
+    return password
+  }
   private async registrationOptions(appId:bigint,data:URLSearchParams){
     const {input,revision}=await this.registrationValues(appId,data)
-    return {registration:input,formRevision:revision}
+    return {registration:input,formRevision:revision,newPassword:this.registrationPassword(data)}
   }
   private workbenchRedirect(res:ServerResponse,target:string){
     res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
@@ -400,7 +394,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(details.prompt.name==='consent'){
       await this.finishConsent(req,res,details,true);return
     }
-    const workbench=details.params.authsys_workbench==='1',bindingOnly=details.params.authsys_bind==='wecom',passwordSetup=details.params.authsys_setup_password==='1'
+    const workbench=details.params.authsys_workbench==='1',bindingOnly=details.params.authsys_bind==='wecom'
     const pending=await this.pending(uid)
     if(workbench&&details.params.client_id!==ADMIN_CLIENT){
       if(details.prompt.name!=='login')throw new Error('Invalid workbench interaction')
@@ -418,20 +412,16 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     if(details.prompt.name==='login'){
       const message=error?'<p role="alert">'+escape(error)+'</p>':''
       const loginFields='<label>邮箱 / 手机号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
+      const passwordFields='<label>个人密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><label>确认密码<input name="confirmPassword" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label>'
       if(client.clientId===ADMIN_CLIENT){
         const proof=await this.portalPending(uid)
         if(proof){
           await this.external.requirePortalBinding(parseId(proof.providerId),proof.stamp,proof.channel)
-          if(!proof.accountId){
             const registrationAllowed=await this.access.canUseChannel(CENTER_APP_ID,proof.channel,'registration')
             const fields=registrationAllowed?await this.registrationForm(CENTER_APP_ID):null
             const login='<form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">登录并绑定</button></form>'
-            const register=fields===null?'':'<form action="'+action+'" method="post">'+hidden+fields+'<button name="mode" value="register">注册并绑定</button></form>'
+            const register=fields===null?'':'<form action="'+action+'" method="post">'+hidden+fields+passwordFields+'<button name="mode" value="register">注册并绑定</button></form>'
             return response(res,200,intro+'<p class="verified" role="status">第三方身份已验证</p><p>未找到关联的统一账号，请登录已有账号'+(register?'或注册新账号':'')+'，完成后自动绑定当前第三方身份。</p>'+message+loginOptions(login,register,retry==='register')+(register?'':'<p class="help">当前渠道未开放注册或注册字段尚未配置，请使用已有账号。</p>'),formOrigins)
-          }
-          const account=await this.accounts.resolveVerified(proof.identity)
-          if(!account||account.personId!==proof.accountId||(account.hasPassword&&!account.initialPassword))throw new Error('Invalid personal password setup')
-          return response(res,200,intro+message+'<p class="verified">第三方身份已验证</p><p>请为自己的统一账号设置个人密码，以替换默认初始密码或启用密码登录。</p><form action="'+action+'" method="post">'+hidden+'<label>新密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><label>确认密码<input name="confirmPassword" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="portal_initialize">设置密码并登录</button></form>',formOrigins)
         }
         if(workbench){
           if(error)return response(res,400,intro+message)
@@ -441,27 +431,23 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         }
         const providers=new URL(this.issuer).protocol==='https:'?await this.external.portalProviders():[]
         const buttons=providers.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="portal_provider" value="'+escape(p.id)+'">'+escape((p.kind==='wecom_web'?'企业微信扫码':authenticationRegistry.require(p.kind).label)+' · '+p.name)+'</button></form>').join('')
-        const fields=await this.access.canUseChannel(CENTER_APP_ID,'password','registration')?await this.registrationForm(CENTER_APP_ID,true):null
+        const fields=await this.access.canUseChannel(CENTER_APP_ID,'password','registration')?await this.registrationForm(CENTER_APP_ID):null
         const login='<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>'
-        const register=fields===null?'':'<form action="'+action+'" method="post">'+hidden+fields+'<label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册</button></form>'
-        return response(res,200,intro+message+loginOptions(login,register,retry==='password_register')+externalOptions(buttons)+(buttons?'<p class="help">首次使用初始密码时，请验证已绑定的第三方身份并设置个人密码。</p>':'<p class="help">初始密码不能直接登录，请联系管理员或通过已绑定身份设置个人密码。</p>'),[...formOrigins,...authenticationRegistry.formOrigins()])
+        const register=fields===null?'':'<form action="'+action+'" method="post">'+hidden+fields+passwordFields+'<button name="mode" value="register_password">注册</button></form>'
+        return response(res,200,intro+message+loginOptions(login,register,retry==='password_register')+externalOptions(buttons),[...formOrigins,...authenticationRegistry.formOrigins()])
       }
       if(pending&&pending.clientId===client.clientId){
         const appId=parseId(client.clientId)
         const method=workbench?'wecom_workbench':pending.kind
         if(!await this.access.canUseChannel(appId,method))throw new Error('Login channel disabled')
-        if(passwordSetup||pending.passwordSetupAccountId){
-          if(!pending.passwordSetupAccountId||!await this.access.canUseChannel(appId,'password'))throw new Error('Password initialization unavailable')
-          return response(res,200,intro+message+'<p>第三方身份已验证。为当前统一账号设置个人密码；如有默认初始密码，将替换它，不会覆盖已有个人密码。</p><form action="'+action+'" method="post">'+hidden+'<label>新密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><label>确认密码<input name="confirmPassword" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="initialize_password">设置密码并进入应用</button></form>',formOrigins)
-        }
         // Both choices stay visible without JavaScript or extra identity requests.
         // A rejected submission expands only the form the user was using.
         const app=await this.access.getApp(appId)
         const registrationAllowed=await this.access.canUseChannel(appId,method,'registration')
         const form=registrationAllowed?await this.registrationForm(appId):null
         const blocked=app.registrationPolicy!=='open'?'当前应用已关闭注册，未开放自主注册。':!registrationAllowed?'当前登录渠道未开放自主注册，请联系应用管理员。':'注册字段尚未配置完整（必填字段需有写权限），请联系管理员。'
-        const register=form!==null?'<details class="entry-card" id="register-option"'+(retry==='register'?' open':'')+'><summary><strong>我是新用户 · 注册新账号</strong><span>没有统一账号，注册并自动绑定当前身份。</span></summary><p class="help">填写资料即可创建统一账号，无需先拥有账号或密码。若管理员配置默认初始密码，须验证已绑定身份后设置个人密码，才能使用密码登录。已有人员档案请联系管理员核验，避免重复建档。</p><form action="'+action+'" method="post">'+hidden+form+'<button name="mode" value="register">注册并绑定</button></form></details>':'<section class="entry-card unavailable" id="register-option"><h2>我是新用户 · 注册暂不可用</h2><p>'+blocked+'</p></section>'
-        const bind='<details class="entry-card" id="bind-option"'+(retry==='bind'?' open':'')+'><summary><strong>我已有账号 · 绑定已有账号</strong><span>使用已有账号和密码验证身份并完成绑定。</span></summary><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form><p class="help">已有人员档案但尚无密码？请联系管理员核验并设置凭证。</p></details>'
+        const register=form!==null?'<details class="entry-card" id="register-option"'+(retry==='register'?' open':'')+'><summary><strong>我是新用户 · 注册新账号</strong><span>没有统一账号，注册并自动绑定当前身份。</span></summary><p class="help">填写资料及个人密码，注册并绑定当前第三方身份。已有人员档案请联系管理员核验，避免重复建档。</p><form action="'+action+'" method="post">'+hidden+form+passwordFields+'<button name="mode" value="register">注册并绑定</button></form></details>':'<section class="entry-card unavailable" id="register-option"><h2>我是新用户 · 注册暂不可用</h2><p>'+blocked+'</p></section>'
+        const bind='<details class="entry-card" id="bind-option"'+(retry==='bind'?' open':'')+'><summary><strong>我已有账号 · 绑定已有账号</strong><span>使用已有账号和密码验证身份并完成绑定。</span></summary><form action="'+action+'" method="post">'+hidden+loginFields+'<button name="mode" value="bind">确认绑定并进入应用</button></form></details>'
         return response(res,200,intro+'<p class="verified" role="status">第三方身份已验证'+(pending.kind==='wecom_web'?' · 企业微信':'')+'</p><p>首次使用，请选择账号接入方式。完成注册或绑定后，后续可直接使用已绑定的身份登录。</p>'+message+'<div class="entry-options">'+register+bind+'</div>'+(app.accessPolicy==='authorized'?'<p class="notice help">注册成功不代表已取得应用访问权限；可能需要管理员另行授权。</p>':app.accessPolicy==='auto'&&!await this.access.canUseChannel(appId,method,'autoGrant')?'<p class="notice help">当前登录渠道未开启自动授权，注册或绑定后可能仍需管理员授权。</p>':'') ,formOrigins)
       }
       const external=client.clientId!==ADMIN_CLIENT&&new URL(this.issuer).protocol==='https:'?(await this.external.list(parseId(client.clientId))).filter(p=>p.enabled&&authenticationRegistry.browser(p.kind)):[]
@@ -469,20 +455,19 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       for(const p of external)if((!bindingOnly||p.kind==='wecom_web')&&await this.access.canUseChannel(parseId(client.clientId),p.kind as ProviderKind))allowedExternal.push(p)
       const buttons=allowedExternal.map(p=>'<form action="'+action+'" method="post">'+hidden+'<button name="provider" value="'+p.kind+'">'+escape(p.kind==='wecom_web'?(bindingOnly?'使用企业微信授权':'企业微信扫码 · '+p.name):p.name)+'</button></form>').join('')
       let passwordRegister='',registrationNotice=''
-      if(!bindingOnly&&!passwordSetup&&client.clientId!==ADMIN_CLIENT){
+      if(!bindingOnly&&client.clientId!==ADMIN_CLIENT){
         const appId=parseId(client.clientId)
         if(await this.access.canUseChannel(appId,'password','registration')){
-          const fields=await this.registrationForm(appId,true)
+          const fields=await this.registrationForm(appId)
           if(fields===null)registrationNotice='<p class="help">注册字段尚未配置完整，请联系管理员。</p>'
-          passwordRegister=fields===null?'':'<form action="'+action+'" method="post">'+hidden+fields+'<label>设置密码（至少 12 个字符）<input name="password" type="password" required minlength="12" maxlength="512" autocomplete="new-password"></label><button name="mode" value="register_password">注册并进入应用</button></form><p class="help">已有人员档案请联系管理员核验，避免重复注册。</p>'
+          passwordRegister=fields===null?'':'<form action="'+action+'" method="post">'+hidden+fields+passwordFields+'<button name="mode" value="register_password">注册并进入应用</button></form><p class="help">已有人员档案请联系管理员核验，避免重复注册。</p>'
         }
       }
       const passwordAllowed=client.clientId===ADMIN_CLIENT||await this.access.canUseChannel(parseId(client.clientId),'password')
-      const setupButtons=!bindingOnly&&!passwordSetup&&passwordAllowed&&allowedExternal.length?'<details class="auth-aux"><summary>已绑定第三方身份？设置个人密码</summary><p>重新验证已绑定的身份，可替换默认初始密码，不会重置已设置的个人密码。</p>'+allowedExternal.map(p=>'<form action="'+action+'" method="post">'+hidden+'<input type="hidden" name="mode" value="initialize_password_start"><button name="provider" value="'+p.kind+'">'+escape(p.kind==='wecom_web'?'企业微信验证':p.name)+'</button></form>').join('')+'</details>':''
-      if(!bindingOnly&&!passwordSetup&&!passwordAllowed&&!allowedExternal.length)return response(res,403,intro+message+'<p>当前应用未启用普通网页登录方式，请从已配置的专用入口登录或联系管理员。</p>',formOrigins)
+      if(!bindingOnly&&!passwordAllowed&&!allowedExternal.length)return response(res,403,intro+message+'<p>当前应用未启用普通网页登录方式，请从已配置的专用入口登录或联系管理员。</p>',formOrigins)
       const login=passwordAllowed?'<form action="'+action+'" method="post">'+hidden+loginFields+'<button type="submit">登录</button></form>':''
-      const content=passwordSetup?'<p>请先使用已绑定的第三方身份进行重新验证。</p>':bindingOnly?'<p>请先完成企业微信身份验证。</p>':loginOptions(login,passwordRegister,retry==='password_register')
-      return response(res,200,intro+message+content+externalOptions(buttons)+registrationNotice+setupButtons,[...formOrigins,...authenticationRegistry.formOrigins()])
+      const content=bindingOnly?'<p>请先完成企业微信身份验证。</p>':loginOptions(login,passwordRegister,retry==='password_register')
+      return response(res,200,intro+message+content+externalOptions(buttons)+registrationNotice,[...formOrigins,...authenticationRegistry.formOrigins()])
     }
     return response(res,400,'<p>该登录方式暂不支持。</p>')
   }
@@ -509,7 +494,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         if(details.uid!==uid||details.params.authsys_workbench==='1'||details.prompt.name!=='login'||!state||!code)throw new Error('Invalid callback')
         const stored=await this.redis.getDel(this.prefix+'external:'+digest(state))
         if(!stored)throw new Error('Invalid state')
-        const pending=JSON.parse(stored) as {uid:string;clientId:string;provider:ProviderKind;stamp:string;passwordSetup?:boolean}
+        const pending=JSON.parse(stored) as {uid:string;clientId:string;provider:ProviderKind;stamp:string}
         if(pending.uid!==uid||pending.clientId!==String(details.params.client_id)||(details.params.authsys_bind==='wecom'&&pending.provider!=='wecom_web'))throw new Error('Invalid state')
         if(!await this.access.canUseChannel(parseId(pending.clientId),pending.provider))throw new Error('Login channel disabled')
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
@@ -518,11 +503,6 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         await this.external.requireBinding(parseId(pending.clientId),pending.provider,pending.stamp)
         if(!await this.access.canUseChannel(parseId(pending.clientId),pending.provider))throw new Error('Login channel disabled')
         const account=await this.lookupFederated(parseId(pending.clientId),pending.provider,pending.stamp,verified)
-        if(details.params.authsys_setup_password==='1'||pending.passwordSetup===true){
-          if(!account||(account.hasPassword&&!account.initialPassword)||!await this.access.canUseChannel(parseId(pending.clientId),'password')||!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity))return response(res,403,'<h1>统一认证中心</h1><p>当前身份未绑定、已有密码或无应用权限。请使用普通登录，或联系管理员。</p>')
-          await this.redis.set(this.pendingKey(uid),this.secrets.seal({clientId:pending.clientId,kind:pending.provider,stamp:pending.stamp,identity,passwordSetupAccountId:account.personId},'pending:'+uid),{EX:600})
-          this.workbenchRedirect(res,'/oidc/interaction/'+uid);return
-        }
         if(account){
           if(!await this.admitLogin(account.personId,pending.clientId,pending.provider,identity)){if(details.params.authsys_bind==='wecom')return response(res,403,'<h1>统一认证中心</h1><p>当前人员没有此应用的访问权限，请联系管理员。</p>');await this.provider.interactionFinished(req,res,{error:'access_denied',error_description:'Application access denied'},{mergeWithLastSubmission:false});return}
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false});return
@@ -534,7 +514,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(req.method!=='POST'||req.headers.origin!==new URL(this.issuer).origin){response(res,403,'<p>请求被拒绝。</p>');return}
       const details=await this.provider.interactionDetails(req,res)
       if(details.uid!==uid)throw new Error('Invalid interaction')
-      const workbench=details.params.authsys_workbench==='1',bindingOnly=details.params.authsys_bind==='wecom',passwordSetup=details.params.authsys_setup_password==='1'
+      const workbench=details.params.authsys_workbench==='1',bindingOnly=details.params.authsys_bind==='wecom'
       const data=await form(req)
       const expected=await this.redis.getDel(this.prefix+'csrf:'+digest(uid)),provided=data.get('csrf')??''
       if(!expected||Buffer.byteLength(expected)!==Buffer.byteLength(provided)||!timingSafeEqual(Buffer.from(expected),Buffer.from(provided))){response(res,403,'<p>登录请求已失效，请重新开始。</p>');return}
@@ -542,9 +522,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(details.prompt.name==='login'){
         const pending=await this.pending(uid)
         const mode=data.get('mode')
+        if(mode&&!['bind','register','register_password'].includes(mode))throw new Error('Invalid login mode')
         if(clientId===ADMIN_CLIENT){
           const proof=await this.portalPending(uid)
-          if(proof&&!proof.accountId){
+          if(proof){
             if(!['bind','register'].includes(mode??'')||data.has('provider')||data.has('portal_provider')||workbench!==(proof.channel==='wecom_workbench'))throw new Error('Invalid personal binding')
             const providerId=parseId(proof.providerId)
             await this.external.requirePortalBinding(providerId,proof.stamp,proof.channel)
@@ -557,22 +538,13 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
                 const account=await this.accounts.authenticate(username,password)
                 result=await this.accounts.resolveFederated(OperationSource.fromVerifiedPrincipal({kind:'user',appId:CENTER_APP_ID,accountId:parseId(account.personId)}),this.persons,federated,{bindUsername:username,bindPassword:password})
               }else{
-                if(data.has('username')||data.has('password')||!await this.access.canUseChannel(CENTER_APP_ID,proof.channel,'registration')||await this.registrationForm(CENTER_APP_ID)===null)throw new Error('Registration unavailable')
+                if(data.has('username')||!await this.access.canUseChannel(CENTER_APP_ID,proof.channel,'registration')||await this.registrationForm(CENTER_APP_ID)===null)throw new Error('Registration unavailable')
                 if(!await this.limit('registration-ip:'+this.requestIp(req),10,600)||!await this.limit('registration-app:'+clientId,100,600))return response(res,429,'<p>注册请求过于频繁，请稍后重试。</p>')
                 result=await this.accounts.resolveFederated(OperationSource.fromVerifiedPrincipal({kind:'application',appId:CENTER_APP_ID}),this.persons,federated,{...await this.registrationOptions(CENTER_APP_ID,data)})
               }
-            }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':mode==='bind'?'无法绑定，请检查账号密码；第三方身份不能重复绑定其他账号。':'无法注册，请检查填写资料及注册配置；已有人员请登录已有账号。',mode==='bind'?'bind':'register');return}
+            }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':mode==='bind'?'无法绑定，请检查账号密码；第三方身份不能重复绑定其他账号。':'无法注册，请检查登录标识、密码、资料及注册配置；已有账号请登录绑定。',mode==='bind'?'bind':'register');return}
             await this.redis.del(this.portalPendingKey(uid))
             await this.provider.interactionFinished(req,res,{login:{accountId:result.account.personId,amr:mode==='bind'?['pwd','federated']:['federated']}},{mergeWithLastSubmission:false});return
-          }
-          if(proof?.accountId){
-            if(mode!=='portal_initialize'||data.has('provider')||data.has('portal_provider')||data.has('username'))throw new Error('Invalid personal password setup')
-            if(data.get('password')!==data.get('confirmPassword')){await this.render(req,res,uid,'两次输入的密码不一致。');return}
-            if(!await this.limit('password-setup:'+proof.accountId,5,600))return response(res,429,'<p>密码设置尝试过于频繁，请稍后重试。</p>')
-            const accountId=parseId(proof.accountId)
-            try{await this.accounts.setPortalPasswordVerified(OperationSource.fromVerifiedPrincipal({kind:'personal',accountId}),accountId,proof.identity,parseId(proof.providerId),proof.stamp,data.get('password')??'',proof.channel)}catch{await this.render(req,res,uid,'无法设置密码，请检查密码长度且不要使用默认初始密码，或联系管理员。');return}
-            await this.redis.del(this.portalPendingKey(uid))
-            await this.provider.interactionFinished(req,res,{login:{accountId:proof.accountId,amr:['federated']}},{mergeWithLastSubmission:false});return
           }
           if(data.has('portal_provider')){
             if(workbench||mode||data.has('provider')||data.has('username')||data.has('password')||new URL(this.issuer).protocol!=='https:')throw new Error('Invalid personal login')
@@ -583,49 +555,32 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
             await this.beginPortal(res,uid,providerId,provider.kind);return
           }
           if(workbench||mode&&mode!=='register_password'||data.has('provider'))throw new Error('Invalid personal login')
-        }else if(data.has('portal_provider')||mode==='portal_initialize')throw new Error('Invalid application login')
+        }else if(data.has('portal_provider'))throw new Error('Invalid application login')
         if(workbench){
           if(!pending||(mode!=='bind'&&mode!=='register')||data.has('provider'))throw new Error('Workbench requires verified platform identity')
           await this.requireWorkbenchBinding(details,pending)
-        }
-        if(passwordSetup||pending?.passwordSetupAccountId){
-          if(pending){
-            if(mode!=='initialize_password'||data.has('provider')||pending.clientId!==clientId||!pending.passwordSetupAccountId)throw new Error('Invalid password initialization')
-            const appId=parseId(clientId),accountId=parseId(pending.passwordSetupAccountId),password=data.get('password')??''
-            if(password!==data.get('confirmPassword')){await this.render(req,res,uid,'两次输入的密码不一致。');return}
-            await this.external.requireBinding(appId,pending.kind,pending.stamp)
-            if(!await this.allowed(accountId,clientId))throw new Error('Application access denied')
-            if(!await this.limit('password-setup:'+accountId,5,600))return response(res,429,'<p>密码设置尝试过于频繁，请稍后重试。</p>')
-            const source=OperationSource.fromVerifiedPrincipal({kind:'user',appId,accountId})
-            try{await this.accounts.setInitialPasswordVerified(source,accountId,pending.identity,pending.kind,pending.stamp,password)}catch{await this.render(req,res,uid,'无法设置密码，请检查密码长度且不要使用默认初始密码，或联系管理员。');return}
-            await this.redis.del(this.pendingKey(uid))
-            await this.provider.interactionFinished(req,res,{login:{accountId:String(accountId),amr:['federated']}},{mergeWithLastSubmission:false});return
-          }
-          if(!data.has('provider')||mode)throw new Error('Fresh external identity required')
         }
         if((pending&&mode!=='bind'&&mode!=='register')||(bindingOnly&&!pending&&(!data.has('provider')||data.get('provider')!=='wecom_web'))||(bindingOnly&&pending&&mode!=='bind'&&mode!=='register'))throw new Error('Verified binding required')
         const provider=data.get('provider') as ProviderKind|null
         if(provider){
           if(pending||clientId===ADMIN_CLIENT||!authenticationRegistry.browser(provider))throw new Error('Invalid provider')
           if(!await this.access.canUseChannel(parseId(clientId),provider))throw new Error('Login channel disabled')
-          const setup=passwordSetup||mode==='initialize_password_start'
-          if(setup&&(bindingOnly||!await this.access.canUseChannel(parseId(clientId),'password')))throw new Error('Password initialization unavailable')
           const state=randomBytes(32).toString('base64url')
           const stamp=await this.external.bindingStamp(parseId(clientId),provider)
           const target=await this.external.authorizationUrl(parseId(clientId),provider,this.issuer+'/interaction/'+uid+'/external',state)
           await this.external.requireBinding(parseId(clientId),provider,stamp)
-          await this.redis.set(this.prefix+'external:'+digest(state),JSON.stringify({uid,clientId,provider,stamp,passwordSetup:setup}),{EX:600})
+          await this.redis.set(this.prefix+'external:'+digest(state),JSON.stringify({uid,clientId,provider,stamp}),{EX:600})
           res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return
         }
         if(mode==='register_password'){
           if(workbench||bindingOnly||pending||data.has('provider'))throw new Error('Invalid registration')
           const appId=clientId===ADMIN_CLIENT?CENTER_APP_ID:parseId(clientId)
-          if(!await this.access.canUseChannel(appId,'password','registration')||await this.registrationForm(appId,true)===null){await this.render(req,res,uid,'当前应用不允许密码自主注册。');return}
+          if(!await this.access.canUseChannel(appId,'password','registration')||await this.registrationForm(appId)===null){await this.render(req,res,uid,'当前应用不允许密码自主注册。');return}
           if(!await this.limit('registration-ip:'+this.requestIp(req),10,600)||!await this.limit('registration-app:'+clientId,100,600))return response(res,429,'<p>注册请求过于频繁，请稍后重试。</p>')
           let account
           try{
             const {input,revision}=await this.registrationValues(appId,data)
-            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('password')??'',revision)
+            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,this.registrationPassword(data),revision)
           }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':'无法注册。请检查登录标识、密码和资料；已有人员档案请联系管理员核验。','password_register');return}
           if(!await this.admitLogin(account.personId,clientId,'password',undefined,true))return response(res,403,'<h1>统一认证中心</h1><p>注册成功，账号已激活；当前应用需要管理员授权。</p>')
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false});return
@@ -641,8 +596,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
             if(workbench)await this.requireWorkbenchBinding(details,pending)
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-            account=(await this.accounts.resolveFederated(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:workbench?'wecom_workbench':pending.kind},{registration:input,formRevision:revision})).account
-          }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':'无法注册。请检查邮箱及填写资料；已有档案请联系管理员核验，或登录已有账号。','register');return}
+            account=(await this.accounts.resolveFederated(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:workbench?'wecom_workbench':pending.kind},{registration:input,formRevision:revision,newPassword:this.registrationPassword(data)})).account
+          }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':'无法注册。请检查登录标识、密码和填写资料；已有账号请登录绑定。','register');return}
           await this.redis.del(this.pendingKey(uid))
           if(!await this.admitLogin(account.personId,clientId,workbench?'wecom_workbench':pending.kind,pending.identity,true)){
             if(workbench||bindingOnly)return response(res,403,'<h1>统一认证中心</h1><p>注册成功，统一账号已激活并绑定第三方身份。</p><p>当前应用需要管理员授权。请获得访问权限后重新打开应用，无需再次注册。</p>')
@@ -655,7 +610,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const username=data.get('username')??'',password=data.get('password')??''
         if(!await this.limit('login-ip:'+this.requestIp(req),20,60)||!await this.limit('login-user:'+(normalizeLogin(username)??username.toLowerCase()),10,60)){response(res,429,'<p>登录尝试过于频繁。</p>');return}
         let account
-        try{account=await this.accounts.authenticate(username,password)}catch{await this.render(req,res,uid,'用户名或密码错误；如使用默认初始密码，请先通过已绑定第三方身份设置个人密码。',mode==='bind'?'bind':undefined);return}
+        try{account=await this.accounts.authenticate(username,password)}catch{await this.render(req,res,uid,'用户名或密码错误。',mode==='bind'?'bind':undefined);return}
         const joining=mode==='bind'&&pending&&pending.clientId===clientId
         const permitted=joining?(await this.allowed(parseId(account.personId),clientId)||await this.access.canAutoJoin(parseId(account.personId),parseId(clientId),workbench?'wecom_workbench':pending.kind,pending.identity)):await this.admitLogin(account.personId,clientId,'password')
         if(!permitted){

@@ -30,9 +30,9 @@ function AccountStatus({tone,children}:{tone:'good'|'warning'|'muted'|'bad';chil
  return <span className={'inline-flex items-center gap-2 text-sm '+color}><Icon size={16} className="shrink-0" aria-hidden="true"/>{children}</span>
 }
 function AccountInformation({profile}:{profile:PersonalProfile}){
- const actions=useActions(),load=useData<OwnField[]>('/me/person-fields')
+ const load=useData<OwnField[]>('/me/person-fields')
  const account=profile.account
- const password=account.initialPassword?<AccountStatus tone="warning">待设置个人密码</AccountStatus>:account.hasPassword?<AccountStatus tone="good">已设置个人密码</AccountStatus>:<AccountStatus tone="muted">尚未设置密码</AccountStatus>
+ const password=<AccountStatus tone="good">已设置个人密码</AccountStatus>
  function contact(rows:OwnField[],code:string){
    const field=rows.find(f=>f.code===code)
    if(!field)return <span className="text-muted-foreground font-normal">未开放展示</span>
@@ -47,13 +47,11 @@ function AccountInformation({profile}:{profile:PersonalProfile}){
        <Field label="账号状态">{account.status==='active'?<AccountStatus tone="good">已启用</AccountStatus>:<AccountStatus tone="bad">{account.status==='disabled'?'已停用':'状态异常'}</AccountStatus>}</Field>
        <Field label="密码状态">{password}</Field>
      </div>
-     {!account.username&&<p className="note mt-3">尚未设置密码登录账号；可通过小程序授权手机号，或联系管理员补充登录账号。已绑定的第三方身份仍可正常认证。</p>}
-     {account.username&&(!account.hasPassword||account.initialPassword)&&<><p className="note mt-3">通过已绑定第三方身份重新验证，即可设置个人密码。共享默认密码不能独立登录。</p><Button variant="outline" className="mt-2" disabled={actions.busy} onClick={()=>void actions.run(()=>auth.signinRedirect({prompt:'login'}))}>验证身份并设置个人密码</Button></>}
    </section>
    <section aria-label="登录标识" className="mt-4 border-t border-border pt-4">
      <h3 className="subheading">登录标识</h3>
      <div className="form-grid">
-       <Field label="登录账号"><span className="break-all">{account.username??<span className="text-muted-foreground font-normal">未设置</span>}</span></Field>
+       <Field label="登录账号"><span className="break-all">{account.username}</span></Field>
        <Field label="邮箱">{load.loading?<span className="text-muted-foreground">加载中</span>:load.error?<span className="text-muted-foreground">读取失败</span>:contact(load.data??[],'email')}</Field>
        <Field label="手机号">{load.loading?<span className="text-muted-foreground">加载中</span>:load.error?<span className="text-muted-foreground">读取失败</span>:contact(load.data??[],'mobile')}</Field>
      </div>

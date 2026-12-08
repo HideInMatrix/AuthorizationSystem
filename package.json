@@ -1,7 +1,7 @@
 {
   "name": "authorization-system",
   "private": true,
-  "version": "0.2.13",
+  "version": "0.2.14",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24.11.0 <25"
@@ -24,6 +24,7 @@
     "test:oidc": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --oidc",
     "test:browser": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --browser",
     "test:security": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --security",
+    "test:unified-registration": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --unified-registration",
     "test:load": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --load",
     "test:backup-load": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --backup-load",
     "test:https": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --https",

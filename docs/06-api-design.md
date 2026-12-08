@@ -28,14 +28,13 @@
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| POST | `/api/v1/persons` | 创建或匹配人员 |
+| POST | `/api/v1/persons` | 授权创建或匹配人员；新增须提交个人密码 |
 | GET | `/api/v1/persons` | 人员列表 |
 | GET | `/api/v1/persons/{id}` | 人员详情 |
 | PATCH | `/api/v1/persons/{id}` | 修改人员 |
 | GET | `/api/v1/person-fields` | 字段配置 |
 | GET | `/api/v1/organizations` | 组织列表 |
 | GET | `/api/v1/organizations/{id}` | 组织详情 |
-| POST | `/api/v1/persons/{id}/account/external` | 受信应用为已独立核验人员建立账号 |
 | GET | `/api/v1/persons/{id}/organizations` | 组织归属 |
 | PUT | `/api/v1/persons/{id}/organizations/{org}` | 绑定归属 |
 | DELETE | `/api/v1/persons/{id}/organizations/{org}` | 解除归属 |
@@ -53,7 +52,8 @@
 | PATCH | `/api/v1/admin/organizations/{id}` | 修改组织 |
 | DELETE | `/api/v1/admin/organizations/{id}` | 删除组织 |
 | GET | `/api/v1/admin/persons` | 人员列表 |
-| POST | `/api/v1/admin/persons` | 创建或匹配人员 |
+| GET | `/api/v1/admin/persons/registration-fields` | 内置应用注册字段、登录字段及表单版本 |
+| POST | `/api/v1/admin/persons` | 创建人员及个人密码凭证 |
 | GET | `/api/v1/admin/persons/{id}` | 人员详情 |
 | PATCH | `/api/v1/admin/persons/{id}` | 修改人员 |
 | DELETE | `/api/v1/admin/persons/{id}` | 永久删除已停用人员及其登录、授权和关系 |
@@ -76,11 +76,8 @@
 | GET | `/api/v1/admin/persons/{id}/relations` | 人员关系 |
 | POST | `/api/v1/admin/persons/{id}/relations` | 建立关系 |
 | DELETE | `/api/v1/admin/persons/{id}/relations/{rel}` | 移除关系 |
-| GET | `/api/v1/admin/registration-settings` | 读取全局初始密码配置状态 |
-| PUT | `/api/v1/admin/registration-settings` | 设置或清除新注册初始密码（仅超级管理员） |
 | GET | `/api/v1/admin/accounts` | 账号列表 |
 | GET | `/api/v1/admin/persons/{id}/account` | 人员登录信息 |
-| POST | `/api/v1/admin/persons/{id}/account` | 为现有人员配置初始登录凭证 |
 | PUT | `/api/v1/admin/accounts/{id}/status` | 账号状态 |
 | PUT | `/api/v1/admin/accounts/{id}/password` | 重置密码 |
 | GET | `/api/v1/admin/accounts/{id}/identities` | 登录身份 |
@@ -158,7 +155,7 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 
 管理端及应用字段定义响应增加只读 builtIn，标识 name、mobile、idCard、email 四个内置字段。DELETE /api/v1/admin/person-fields/{id} 仅超级管理员可用，body 为 {"confirmCode":"字段编码","expectedUpdatedAt":"字段定义更新时间"}。成功 data 为 {"ok":true,"affectedPersons":实际清理人数}。内置字段禁止删除，编码不匹配拒绝，任一清理失败回滚全部操作。审计 action=person.field.delete，不记录被删除的字段值。关联的应用字段权限与唯一索引同时清理，人员、账号、组织关系及其余字段保留。注册提交继续在事务内检查当前字段定义和写权限；登录标识变化引起的绑定失效与会话撤销和资料更新同事务提交。
 - GET /api/v1/me/person-fields：仅当前中心个人或管理员身份可读取本人启用字段定义和值（id、code、name、type、options、value），按配置排序。保留原有姓名展示，其余字段必须有内置应用读取权限；不返回其他人员的资料。
-- 应用详情只保留 registrationFields（ready、missingWriteFields、loginFields），删除重复 externalRegistrationFields 和 emailConfigured。loginFields 为已启用、唯一且应用可写的 email/mobile 定义；密码注册须提供其中至少一项，第三方认证仅依统一字段规则和平台凭证。
+- 应用详情只保留 registrationFields（ready、missingWriteFields、loginFields、verifiedMobileAvailable），删除重复 externalRegistrationFields 和 emailConfigured。loginFields 为已启用、唯一且应用可写的 email/mobile 定义；所有注册须提供其中至少一项及个人密码；小程序可通过独立手机号授权建立有效登录标识（verifiedMobileAvailable 表示 mobile 已启用且可写）。
 
 ### 动态字段并发契约
 
@@ -167,3 +164,7 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 - 业务 API 人员详情/列表/修改返回 revision 和 fieldRevision，字段配置列表各项返回相同的 fieldRevision（应用范围的不可解释散列，包含字段定义及授权快照）。提交 extraFields 必须携带 expectedFields=此前取得的 fieldRevision；从旧页面提交时不要先刷新版本再盲目提交旧值。业务 PATCH 修改 extraFields 时必须同时提交 expectedRevision=原人员 revision；明确的实时局部内置字段写入可不携带版本，按执行时的权限和规则处理。完整表单编辑必须携带两种版本。写入授权和响应投影复用事务内同一字段授权快照。UserInfo 保持原有身份声明语义，不增加并发元数据。
 - 网页注册表单自动携带 registration_revision，解析和注册事务均校验；小程序 registration JSON 可以携带 expectedFields=应用 fieldRevision，提交 extraFields 时必须携带。版本过期的扩展 grant 返回 invalid_grant / registration_fields_changed，重新取得字段配置及新平台凭证后再注册。仅原始内置字段的机器请求可以不携带字段版本；不绕过事务内授权、必填、唯一性和平台凭证检查。
 - 人员资料内部由固定密文列和按不可复用字段 ID 存储的扩展值组成；外部人员资料 API 仍按字段编码及 extraFields 传输，映射、校验与权限来自同一事务的字段定义。人员 revision 由单调递增的资料版本及状态计算；字段删除只改变字段版本并删除扩展值，不重写人员主表。旧格式数据不支持读取或迁移。
+
+### 统一账号注册
+
+管理员创建请求为内置应用允许的人员资料字段、password（必填）及 expectedFields（必填，为 registration-fields 返回的 revision）；返回新人员的账号摘要。内置应用的有效字段、必填缺失项和可用登录字段由 GET /api/v1/admin/persons/registration-fields 提供，不接受客户端自选应用 ID。重复注册返回业务冲突。业务应用 POST /api/v1/persons 保留匹配返回 personId/result，新增须提供 password 与至少一个有效的授权登录标识；匹配不改变任何数据。扩展字段仍要求当前字段授权版本。账号摘要 username 为非空字符串、hasPassword 恒为 true；密码明文和哈希不回显。所有用户自主注册同时设置个人密码；网页登录注册须确认，小程序 registration 与 new_password 同时提交。旧独立开通接口已移除。

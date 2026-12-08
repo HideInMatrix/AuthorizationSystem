@@ -57,11 +57,11 @@
 | 409 | ACCOUNT_EXISTS | 该人员已有账号。 |
 | 409 | USERNAME_EXISTS | 用户名已被使用。 |
 | 409 | IDENTITY_BOUND | 该登录身份已绑定其他账号。 |
-| 409 | LAST_LOGIN_REQUIRED | 至少保留一种登录方式。 |
+| 409 | LAST_LOGIN_REQUIRED | 必须保留有效的密码登录标识。 |
 | 409 | SUPER_ADMIN_PROTECTED | 超级管理员不可通过此操作停用或降级。 |
 | 409 | CODE_EXISTS | 编码已存在。 |
 | 403 | REGISTRATION_CLOSED | 应用已关闭注册。 |
-| 409 | REGISTRATION_EXISTING_PERSON | 已有人员档案，请通过可信身份绑定流程开通账号。 |
+| 409 | REGISTRATION_EXISTING_PERSON | 已有账号，请使用原账号登录绑定。 |
 | 400 | EXTERNAL_PROVIDER_UNAVAILABLE | 第三方登录尚未配置。 |
 | 400 | EXTERNAL_CREDENTIAL_INVALID | 第三方登录凭证无效。 |
 | 400 | EXTERNAL_HTTPS_REQUIRED | 第三方授权回调必须使用 HTTPS。 |

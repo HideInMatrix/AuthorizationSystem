@@ -96,10 +96,6 @@
       "model": "PersonUniqueValue",
       "namespace": "public"
     },
-    "registration_settings": {
-      "model": "RegistrationSettings",
-      "namespace": "public"
-    },
     "relation_type": {
       "model": "RelationType",
       "namespace": "public"
@@ -1922,7 +1918,7 @@
                 }
               },
               "passwordHash": {
-                "nullable": true,
+                "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
@@ -1967,7 +1963,7 @@
                 }
               },
               "username": {
-                "nullable": true,
+                "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
@@ -2911,50 +2907,6 @@
               },
               "namespaceId": "public",
               "table": "person_unique_value"
-            }
-          },
-          "RegistrationSettings": {
-            "fields": {
-              "defaultPasswordCipher": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "id": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/int4@1",
-                  "kind": "scalar"
-                }
-              },
-              "updatedAt": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "kind": "scalar",
-                  "typeParams": {
-                    "precision": 3
-                  }
-                }
-              }
-            },
-            "relations": {},
-            "storage": {
-              "fields": {
-                "defaultPasswordCipher": {
-                  "column": "default_password_cipher"
-                },
-                "id": {
-                  "column": "id"
-                },
-                "updatedAt": {
-                  "column": "updated_at"
-                }
-              },
-              "namespaceId": "public",
-              "table": "registration_settings"
             }
           },
           "RelationType": {
@@ -4526,6 +4478,11 @@
             "person": {
               "checks": [
                 {
+                  "expression": "username <> '' AND password_hash ~ '^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$'",
+                  "name": "person_credentials_3fcccf88",
+                  "prefix": "person_credentials"
+                },
+                {
                   "expression": "status IN ('active', 'disabled')",
                   "name": "person_status_0f9c3c05",
                   "prefix": "person_status"
@@ -4583,7 +4540,7 @@
                 "password_hash": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": true
+                  "nullable": false
                 },
                 "registration_method": {
                   "codecId": "pg/text@1",
@@ -4616,7 +4573,7 @@
                 "username": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": true
+                  "nullable": false
                 },
                 "version": {
                   "codecId": "pg/int8@1",
@@ -5422,43 +5379,6 @@
                 }
               ]
             },
-            "registration_settings": {
-              "checks": [
-                {
-                  "expression": "id = 1",
-                  "name": "registration_settings_singleton_7faf435e",
-                  "prefix": "registration_settings_singleton"
-                }
-              ],
-              "columns": {
-                "default_password_cipher": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                },
-                "id": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
-                  "nullable": false
-                },
-                "updated_at": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "dataType": "pg/timestamptz",
-                  "nullable": false,
-                  "typeParams": {
-                    "precision": 3
-                  }
-                }
-              },
-              "foreignKeys": [],
-              "indexes": [],
-              "primaryKey": {
-                "columns": [
-                  "id"
-                ]
-              },
-              "uniques": []
-            },
             "relation_type": {
               "columns": {
                 "code": {
@@ -5558,7 +5478,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374"
+    "storageHash": "87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee"
   },
   "capabilities": {
     "postgres": {

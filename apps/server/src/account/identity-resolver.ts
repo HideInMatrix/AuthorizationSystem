@@ -1,4 +1,3 @@
-import {nextRevisionDate} from '#src/person/field-transaction'
 import {CENTER_APP_ID,centerProviderBinding} from '#src/access/center-application'
 import type {AuditService,Transaction} from '#src/common/audit.service'
 import type {SnowflakeService} from '#src/common/snowflake.service'
@@ -9,14 +8,13 @@ import {permitsChannel,providerKind,type RegistrationChannel} from '#src/access/
 import {authenticationRegistry} from '#src/authentication/registry'
 import {verifyPersonalPassword} from '#src/authentication/adapters/password'
 import type {VerifiedIdentity,IdentityKey} from '#src/authentication/contracts'
-import {AccountError,external,account,dto,initialRegistrationHash,type ExternalIdentity} from '#src/account/model'
-import {normalizePhone,normalizeEmail} from '#src/account/email'
-import {hashPassword,isInitialPassword,verifyInitialPassword} from '#src/account/password'
-import {digest,ProtocolSecrets} from '#src/oidc/secrets'
-import {readProfileField} from '#src/person/person-vault'
+import {AccountError,external,account,dto,type ExternalIdentity} from '#src/account/model'
+import {normalizePhone} from '#src/account/email'
+import {hashPassword} from '#src/account/password'
+import {digest} from '#src/oidc/secrets'
 import type {PersonService} from '#src/person/person.service'
 export type FederatedProof={identity:VerifiedIdentity;channel:RegistrationChannel;stamp:string;phone?:string;centerProviderId?:bigint}
-export type IdentityOptions={registration?:unknown;formRevision?:string;bindUsername?:string;bindPassword?:string;newPassword?:string;lookupOnly?:boolean;expectedSub?:string;knownPersonId?:bigint}
+export type IdentityOptions={registration?:unknown;formRevision?:string;bindUsername?:string;bindPassword?:string;newPassword?:string;lookupOnly?:boolean;expectedSub?:string}
 /** Correlation keys can resolve a person; a phone match alone never can. */
 async function resolveIdentityKeys(tx:Transaction,keys:readonly IdentityKey[]){
   let id:bigint|undefined
@@ -48,7 +46,7 @@ export class IdentityResolver{
       const id=own?.accountId??matched
       if(id===undefined)return {account:null,changed:false}
       const row=await account(tx,id)
-      if(row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
+      if(row.status!=='active'||!row.username||!row.passwordHash)throw new AccountError('INVALID_CREDENTIALS')
       const now=new Date()
       let changed=false
       for(const [i,key] of keys.entries()){
@@ -66,19 +64,20 @@ export class IdentityResolver{
     const phone=proof.phone?normalizePhone(proof.phone):null
     if(proof.phone&&!phone)throw new AccountError('INVALID_IDENTITY')
     const phoneAlias=phone?{provider:'phone',namespace:'e164',subject:phone}:null
-    const passwordHash=options.newPassword===undefined?undefined:await hashPassword(options.newPassword)
+    const registering=options.registration!==undefined
+    if(registering&&(options.bindUsername!==undefined||options.bindPassword!==undefined||options.lookupOnly||options.expectedSub!==undefined))throw new AccountError('INVALID_REQUEST')
+    if(registering&&options.newPassword===undefined)throw new AccountError('PASSWORD_PAIR_REQUIRED')
+    if(!registering&&options.newPassword!==undefined)throw new AccountError('FORBIDDEN')
+    if((options.bindUsername===undefined)!==(options.bindPassword===undefined))throw new AccountError('PASSWORD_PAIR_REQUIRED')
+    const passwordHash=registering?await hashPassword(options.newPassword!):undefined
     const [personId,identityId,phoneId,...aliasIds]=await Promise.all([this.ids.next(),this.ids.next(),this.ids.next(),...aliases.map(()=>this.ids.next())])
-    return this.audit.mutate(source,{action:options.knownPersonId!==undefined?'account.create':options.registration!==undefined?'account.register':'account.identity.authenticate',resourceType:'account',authorizationSource:channel},async tx=>{
+    return this.audit.mutate(source,{action:options.registration!==undefined?'account.register':'account.identity.authenticate',resourceType:'account',authorizationSource:channel},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(!app||!await permitsChannel(tx,app,channel,'login'))throw new AccountError('FORBIDDEN')
-      if(passwordHash){
-        const setting=await tx.orm.public.RegistrationSettings.where({id:1}).first()
-        if(setting&&new ProtocolSecrets().open<string>(setting.defaultPasswordCipher,'registration-default-password')===options.newPassword)throw new AccountError('INITIAL_PASSWORD_REUSE')
-      }
       let verified=false
       if(appId===CENTER_APP_ID){
-        if(proof.centerProviderId===undefined||phone||options.knownPersonId!==undefined)throw new AccountError('FORBIDDEN')
+        if(proof.centerProviderId===undefined||phone)throw new AccountError('FORBIDDEN')
         const {provider,stamp}=await centerProviderBinding(tx,proof.centerProviderId,channel)
         verified=stamp===proof.stamp&&authenticationRegistry.matches(provider.kind,provider.appId,identity)&&authenticationRegistry.validAliases(provider.kind,provider.unionScope,aliases)
       }else{
@@ -90,7 +89,7 @@ export class IdentityResolver{
       }
       if(!verified)throw new AccountError('FORBIDDEN')
       const matched=await resolveIdentityKeys(tx,[identity,...aliases])
-      if(appId===CENTER_APP_ID&&options.registration!==undefined&&matched!==undefined)throw new AccountError('IDENTITY_CONFLICT')
+      if(registering&&matched!==undefined)throw new AccountError('IDENTITY_CONFLICT')
       if(options.expectedSub!==undefined&&String(matched)!==options.expectedSub)throw new AccountError('IDENTITY_CONFLICT')
       const phoneBinding=phoneAlias?await tx.orm.public.LoginIdentity.where(phoneAlias).first():null
       let id=matched,registered=false,changed=false
@@ -99,32 +98,17 @@ export class IdentityResolver{
         if(!row||(source.accountId!==null&&source.accountId!==row.id)||(matched!==undefined&&matched!==row.id))throw new AccountError('INVALID_CREDENTIALS')
         id=row.id
       }
-      if(options.knownPersonId!==undefined){
-        if(source.accountId!==null||options.registration!==undefined||options.bindUsername!==undefined||options.newPassword!==undefined||phone||options.lookupOnly||options.expectedSub!==undefined)throw new AccountError('FORBIDDEN')
-        if(!await permitsChannel(tx,app,channel,'registration'))throw new AccountError('REGISTRATION_CLOSED')
-        if(matched!==undefined)throw new AccountError(matched===options.knownPersonId?'ACCOUNT_EXISTS':'IDENTITY_CONFLICT')
-        const known=await account(tx,options.knownPersonId)
-        if(known.status!=='active')throw new AccountError('PERSON_UNAVAILABLE')
-        if(known.passwordHash||await tx.orm.public.LoginIdentity.where({accountId:known.id}).first())throw new AccountError('ACCOUNT_EXISTS')
-        const username=normalizeEmail(readProfileField(known,'email'))
-        if(username){
-          const existing=await tx.orm.public.Person.where({username}).first()
-          if(existing&&existing.id!==known.id)throw new AccountError('USERNAME_EXISTS')
-        }
-        await tx.orm.public.Person.where({id:known.id}).update({username,passwordHash:await initialRegistrationHash(tx),...source.updatedFields(nextRevisionDate(known.updatedAt))})
-        id=known.id;registered=true
-      }
       if(id===undefined){
         if(options.lookupOnly)throw new AccountError('IDENTITY_NOT_BOUND')
         if(!await permitsChannel(tx,app,channel,'registration'))throw new AccountError('REGISTRATION_CLOSED')
         if(options.registration===undefined)throw new AccountError('REGISTRATION_REQUIRED')
         if(phoneBinding)throw new AccountError('PHONE_BINDING_REQUIRED')
         if(phone&&await tx.orm.public.Person.where({username:phone}).first())throw new AccountError('PHONE_BINDING_REQUIRED')
-        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,verifiedMobile:phone,formRevision:options.formRevision,passwordHash:passwordHash??await initialRegistrationHash(tx)})
+        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,verifiedMobile:phone,formRevision:options.formRevision,passwordHash:passwordHash!})
         id=personId;registered=true
       }
       const row=await account(tx,id)
-      if(row.status!=='active')throw new AccountError('INVALID_CREDENTIALS')
+      if(row.status!=='active'||!row.username||!row.passwordHash)throw new AccountError('INVALID_CREDENTIALS')
       if(phoneBinding&&phoneBinding.accountId!==id)throw new AccountError('PHONE_BINDING_REQUIRED')
       const now=new Date()
       const put=async(value:ExternalIdentity,aliasId:bigint)=>{
@@ -135,6 +119,7 @@ export class IdentityResolver{
       await put(identity,identityId)
       for(const [i,alias] of aliases.entries())await put(alias,aliasIds[i])
       if(phoneAlias){
+        if(normalizePhone(row.username)&&row.username!==phone)throw new AccountError('PHONE_CHANGE_REQUIRES_ADMIN')
         // A phone alias requires a new platform authorization, never a typed mobile field.
         const other=await tx.orm.public.Person.where({username:phone!}).first()
         if(other&&other.id!==id)throw new AccountError('PHONE_BINDING_REQUIRED')
@@ -143,17 +128,7 @@ export class IdentityResolver{
         if(await persons.syncVerifiedMobile(tx,source,id,phone!))changed=true
         await put(phoneAlias,phoneId)
       }
-      const username=(phone&&normalizePhone(row.username)?phone:row.username)??phone??(passwordHash?normalizeEmail(readProfileField(row,'email')):null)
-      if(username&&username!==row.username){
-        const other=await tx.orm.public.Person.where({username}).first()
-        if(other&&other.id!==id)throw new AccountError('USERNAME_EXISTS')
-      }
-      if(passwordHash&&!registered){
-        if(!username||(row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('FORBIDDEN')
-        if(isInitialPassword(row.passwordHash)&&await verifyInitialPassword(options.newPassword!,row.passwordHash))throw new AccountError('INITIAL_PASSWORD_REUSE')
-      }
-      if(username!==row.username||passwordHash&&!registered)await tx.orm.public.Person.where({id}).update({username,...(passwordHash&&!registered?{passwordHash}:{}),...source.updatedFields(nextRevisionDate((await account(tx,id)).updatedAt))})
-      return {account:dto(await account(tx,id)),registered,changed:changed||username!==row.username||passwordHash!==undefined}
+      return {account:dto(await account(tx,id)),registered,changed}
     },result=>BigInt(result.account.personId),result=>result.registered||result.changed)
   }
 }

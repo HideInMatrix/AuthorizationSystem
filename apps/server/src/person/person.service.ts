@@ -1,7 +1,6 @@
 import {createHash} from 'node:crypto'
 import {assertRevision,fieldRevision,formRevision,grantRevision as grantRevisionForRegistration,nextRevisionDate,readFieldSnapshot,profileRevision,lockSharedFields} from '#src/person/field-transaction'
 import {normalizeEmail,normalizePhone,normalizeMobileLogin} from '#src/account/email'
-import {isInitialPassword} from '#src/account/password'
 import {authenticationRegistry} from '#src/authentication/registry'
 import { Injectable,type OnModuleInit } from '@nestjs/common'
 import { DatabaseService } from '#src/prisma/database.module'
@@ -13,7 +12,7 @@ import { BASE_FIELDS, BASE_FIELD_NAMES, isBase, normalize, validateRule, registr
 
 import {rotateUniqueIndex} from '#src/person/unique-rotation'
 import {lockAccess} from '#src/access/lock'
-import {CENTER_APP_ID} from '#src/access/center-application'
+import {hashPassword} from '#src/account/password'
 import { PersonVault,encryptProfiles,decodeProfile,projectProfile,readStoredProfiles,writeExtras,type StoredPerson } from '#src/person/person-vault'
 
 type Values = Record<string,FieldValue>
@@ -277,9 +276,9 @@ export class PersonService implements OnModuleInit {
   }
   /** Registration can create a new person in its caller's transaction, never
    * claim a person solely from a match on contact details. */
-  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null;verifiedMobile?:string|null;formRevision?:unknown}){
+  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string;verifiedMobile?:string|null;formRevision?:unknown},lockedRules?:readonly LockedRule[]){
     if(!authenticationRegistry.channel(credentials.registrationMethod)?.registration)throw new PersonError('FIELD_NOT_AVAILABLE')
-    const rules=await this.prepare(tx)
+    const rules=lockedRules?[...lockedRules]:await this.prepare(tx)
     if(!source.appId)throw new PersonError('FIELD_NOT_AVAILABLE')
     const grants=await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId}).all()
     assertRevision(Object.hasOwn(object(input),'extraFields')?credentials.formRevision??null:credentials.formRevision,formRevision(fieldRevision(rules),grantRevisionForRegistration(grants)))
@@ -296,10 +295,10 @@ export class PersonService implements OnModuleInit {
     const phone=credentials.verifiedMobile??null
     // Only a trusted adapter supplies verifiedMobile. A typed mobile may be
     // a password username, but never creates an ownership proof.
-    const personalPassword=!!credentials.passwordHash&&!isInitialPassword(credentials.passwordHash)
-    const candidates=plan.loginFields.map(f=>f.code==='email'?normalizeEmail(values.email):personalPassword?normalizeMobileLogin(values.mobile):null)
+    if(!credentials.passwordHash)throw new PersonError('REGISTRATION_LOGIN_REQUIRED')
+    const candidates=plan.loginFields.map(f=>f.code==='email'?normalizeEmail(values.email):normalizeMobileLogin(values.mobile))
     const username=phone??candidates.find(Boolean)??null
-    if(personalPassword&&!username)throw new PersonError('REGISTRATION_LOGIN_REQUIRED')
+    if(!username)throw new PersonError('REGISTRATION_LOGIN_REQUIRED')
     if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
     const mobileLogin=normalizePhone(username)
     if(mobileLogin&&await tx.orm.public.LoginIdentity.where({provider:'phone',namespace:'e164',subject:mobileLogin}).first())throw new PersonError('REGISTRATION_EXISTING_PERSON')
@@ -312,25 +311,24 @@ export class PersonService implements OnModuleInit {
     await this.insertUnique(tx,id,entries)
     return username
   }
-  async createOrMatch(source:OperationSource,input:unknown,guard?:MutationGuard,expectedFields?:unknown) {
+  /** Authorized application matching never changes credentials. A new
+   * person must pass the same registration plan and have a personal password. */
+  async createOrMatch(source:OperationSource,input:unknown,guard:MutationGuard,expectedFields:unknown,password?:string) {
+    if(!source.appId||!guard)throw new PersonError('FORBIDDEN')
+    const passwordHash=password===undefined?undefined:await hashPassword(password)
     const id=await this.ids.next()
     return this.audit.mutate(source,{action:'person.create_or_match',resourceType:'person'},async tx=>{
-      await lockSharedFields(tx,!!guard)
+      await lockSharedFields(tx)
       const rules=await this.rules(tx)
-      await guard?.(tx,rules)
-      assertRevision(expectedFields,fieldRevision(rules))
+      await guard(tx,rules)
       const values=this.inputValues(input,rules)
       const entries=this.entries(values,rules)
       await this.lockCreateKeys(tx,entries)
       const matches=await this.matches(tx,entries)
       if(matches.size>1) throw new PersonError('PERSON_MATCH_CONFLICT')
       if(matches.size===1) return {personId:serializeId([...matches][0]),result:'matched' as const}
-      this.required(values,rules)
-      const username=typeof values.email==='string'?values.email:null
-      if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
-      await tx.orm.public.Person.create({id,status:'active',username,passwordHash:null,creationMethod:source.appId?'application':source.accountId?'administrator':'system',...this.vault.sealBase(id,values),...source.createdFields(new Date())})
-      await writeExtras(tx,this.vault,id,values,rules)
-      await this.insertUnique(tx,id,entries)
+      if(!passwordHash)throw new PersonError('INVALID_PASSWORD')
+      await this.createForRegistration(tx,source,id,input,{registrationMethod:'password',passwordHash,formRevision:expectedFields},rules)
       return {personId:serializeId(id),result:'created' as const}
     },result=>BigInt(result.personId))
   }
@@ -384,23 +382,23 @@ export class PersonService implements OnModuleInit {
       const mobileChanged=Object.hasOwn(patch,'mobile')&&values.mobile!==previous.mobile
       const removed=mobileChanged?bindings.filter(b=>b.provider==='phone'&&b.namespace==='e164'&&b.subject!==normalizeMobileLogin(values.mobile)):[]
       const remaining=bindings.filter(b=>!removed.some(r=>r.id===b.id))
-      let username=row.username
+      let username:string|null=row.username
       const emailChanged=Object.hasOwn(patch,'email')&&values.email!==previous.email
-      if(emailChanged&&(!username||normalizeEmail(username)))username=normalizeEmail(values.email)
+      if(row.passwordHash&&emailChanged&&(!username||normalizeEmail(username)))username=normalizeEmail(values.email)
       if(username&&(removed.some(b=>b.subject===username)||mobileChanged&&normalizePhone(username)&&normalizeMobileLogin(values.mobile)!==username))username=normalizeEmail(values.email)
       if(!username&&row.passwordHash)username=remaining.find(b=>b.provider==='phone'&&b.namespace==='e164'&&b.subject===normalizeMobileLogin(values.mobile))?.subject??null
       const credentialChanged=removed.length>0||username!==row.username&&!!row.passwordHash
       if(credentialChanged){
         // A generic profile writer cannot assign a new verified alias. Keep
         // at least one effective authentication route and revoke old sessions.
-        const personalPassword=!!row.passwordHash&&!isInitialPassword(row.passwordHash)&&(!!normalizeEmail(username)||!!normalizePhone(username)&&normalizeMobileLogin(values.mobile)===username||remaining.some(b=>b.provider==='phone'&&b.subject===normalizeMobileLogin(values.mobile)))
-        const external=remaining.some(b=>b.provider!=='phone')
-        if(row.status==='active'&&!personalPassword&&!external)throw new PersonError('LAST_LOGIN_REQUIRED')
+        const personalPassword=!!row.passwordHash&&(!!normalizeEmail(username)||!!normalizePhone(username)&&normalizeMobileLogin(values.mobile)===username||remaining.some(b=>b.provider==='phone'&&b.subject===normalizeMobileLogin(values.mobile)))
+        if(row.passwordHash&&(!personalPassword||!username))throw new PersonError('LAST_LOGIN_REQUIRED')
         if(!revoke)throw new PersonError('LOGIN_FIELD_CHANGE_REQUIRES_REAUTH')
         for(const binding of removed)await tx.orm.public.LoginIdentity.where({id:binding.id}).delete()
         await revoke(tx)
       }
-      const conflict=username?await tx.orm.public.Person.where({username}).first():null
+      if(!username)throw new PersonError('LAST_LOGIN_REQUIRED')
+      const conflict=await tx.orm.public.Person.where({username}).first()
       if(conflict&&conflict.id!==id)throw new PersonError('PERSON_UNIQUE_CONFLICT')
       await tx.orm.public.Person.where({id}).update({username,...this.vault.sealBase(id,patch),version:row.version+1n,...source.updatedFields(nextRevisionDate(row.updatedAt))})
       await writeExtras(tx,this.vault,id,patch,rules)

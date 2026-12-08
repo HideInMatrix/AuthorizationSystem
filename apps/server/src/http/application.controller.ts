@@ -1,7 +1,7 @@
 import {assertRevision} from '#src/person/field-transaction'
 import {OidcStorage} from '#src/oidc/storage'
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
-import {HttpAuthorization,pageNumber,relationFilter,only,personMutation} from '#src/http/http-authorization'
+import {HttpAuthorization,pageNumber,relationFilter,only,personMutation,bodyObject} from '#src/http/http-authorization'
 import {AccessService} from '#src/access/access.service'
 import {PersonService} from '#src/person/person.service'
 import {OrganizationService} from '#src/organization/organization.service'
@@ -23,13 +23,15 @@ export class ApplicationController{
   @Post('persons')
   async create(@Headers('authorization') h:string,@Body() body:unknown){
     const c=await this.auth.application(h,'person.create')
-    const input=personMutation(body)
+    const {password,...profile}=bodyObject(body)
+    if(password!==undefined&&typeof password!=='string')throw new AccessError('INVALID_REQUEST')
+    const input=personMutation(profile)
     return this.persons.createOrMatch(c.source,input.body,async (tx,rules)=>{
       const app=await this.access.requireOperation(c.appId,'person.create',c.principal.kind==='user'?c.principal.accountId:undefined,tx)
       const fields=await this.access.fieldSnapshot(c.appId,tx,app,rules)
       this.auth.assertMatchingFields(input.body,fields)
       if(Object.hasOwn(input.body,'extraFields')||input.expectedFields!==undefined)assertRevision(input.expectedFields??null,fields.revision)
-    })
+    },input.expectedFields,password)
   }
   @Get('persons')
   async list(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
@@ -74,21 +76,6 @@ export class ApplicationController{
   async organizations(@Headers('authorization') h:string){await this.auth.application(h,'organization.list');return this.org.list()}
   @Get('organizations/:id')
   async organization(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.application(h,'organization.read');return this.org.get(parseId(id))}
-  // Only explicitly trusted server applications may attest the target person's
-  // verified ownership. The external subject is always exchanged by the center.
-  @Post('persons/:id/account/external')
-  async registerKnownPerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.application(h,'account.register')
-    if(c.principal.kind!=='application')throw new AccessError('FORBIDDEN')
-    const body=only(input,['provider','code'])
-    if(typeof body.code!=='string'||typeof body.provider!=='string')throw new AccessError('INVALID_REQUEST')
-    if(!await this.access.canUseChannel(c.appId,body.provider as ProviderKind,'registration'))throw new AccessError('REGISTRATION_CLOSED')
-    const stamp=await this.external.bindingStamp(c.appId,body.provider)
-    const verified=await this.external.verify(c.appId,body.provider,body.code)
-    const {account}=await this.accounts.resolveFederated(c.source,this.persons,{identity:verified,channel:body.provider,stamp},{knownPersonId:parseId(id)})
-    await this.access.admitVerified(parseId(account.personId),c.appId,body.provider as ProviderKind,verified,true)
-    return {...account,username:(await this.access.fieldCodes(c.appId,'read')).has('email')?account.username:null}
-  }
   @Get('persons/:id/organizations')
   async memberships(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.application(h,'membership.read');return this.org.memberships(parseId(id))}
   @Put('persons/:id/organizations/:org')

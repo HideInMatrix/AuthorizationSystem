@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374'>;
+  StorageHashBase<'87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -605,12 +605,6 @@ export namespace Models {
     person: public_Person;
     readonly [RelationKeys]?: 'field' | 'person';
   };
-  export type public_RegistrationSettings = {
-    defaultPasswordCipher: FieldOutputTypes['public']['RegistrationSettings']['defaultPasswordCipher'];
-    id: FieldOutputTypes['public']['RegistrationSettings']['id'];
-    updatedAt: FieldOutputTypes['public']['RegistrationSettings']['updatedAt'];
-    readonly [RelationKeys]?: never;
-  };
   export type public_RelationType = {
     code: FieldOutputTypes['public']['RelationType']['code'];
     createdAt: FieldOutputTypes['public']['RelationType']['createdAt'];
@@ -654,7 +648,6 @@ export declare const models: {
     PersonOrganization: Models.public_PersonOrganization;
     PersonRelation: Models.public_PersonRelation;
     PersonUniqueValue: Models.public_PersonUniqueValue;
-    RegistrationSettings: Models.public_RegistrationSettings;
     RelationType: Models.public_RelationType;
     SnowflakeState: Models.public_SnowflakeState;
   };
@@ -1875,7 +1868,7 @@ type ContractBase = Omit<
                 readonly password_hash: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly registration_method: {
@@ -1912,7 +1905,7 @@ type ContractBase = Omit<
                 readonly username: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly version: {
@@ -2501,33 +2494,6 @@ type ContractBase = Omit<
                 },
               ];
             };
-            readonly registration_settings: {
-              columns: {
-                readonly default_password_cipher: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly id: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly updated_at: {
-                  readonly dataType: 'pg/timestamptz';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly nullable: false;
-                  readonly typeParams: { readonly precision: 3 };
-                  readonly many: false;
-                };
-              };
-              primaryKey: { readonly columns: readonly ['id'] };
-              uniques: readonly [];
-              indexes: readonly [];
-              foreignKeys: readonly [];
-            };
             readonly relation_type: {
               columns: {
                 readonly code: {
@@ -2696,10 +2662,6 @@ type ContractBase = Omit<
     readonly person_unique_value: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'PersonUniqueValue';
-    };
-    readonly registration_settings: {
-      readonly namespace: 'public' & NamespaceId;
-      readonly model: 'RegistrationSettings';
     };
     readonly relation_type: {
       readonly namespace: 'public' & NamespaceId;
@@ -3910,7 +3872,7 @@ type ContractBase = Omit<
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly passwordHash: {
-                readonly nullable: true;
+                readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly registrationMethod: {
@@ -3938,7 +3900,7 @@ type ContractBase = Omit<
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
               };
               readonly username: {
-                readonly nullable: true;
+                readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly version: {
@@ -4573,36 +4535,6 @@ type ContractBase = Omit<
                 readonly fieldId: { readonly column: 'field_id' };
                 readonly personId: { readonly column: 'person_id' };
                 readonly valueKey: { readonly column: 'value_key' };
-              };
-            };
-          };
-          readonly RegistrationSettings: {
-            readonly fields: {
-              readonly defaultPasswordCipher: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-              readonly id: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
-              };
-              readonly updatedAt: {
-                readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'scalar';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly typeParams: { readonly precision: 3 };
-                };
-              };
-            };
-            readonly relations: Record<string, never>;
-            readonly storage: {
-              readonly table: 'registration_settings';
-              readonly namespaceId: 'public';
-              readonly fields: {
-                readonly defaultPasswordCipher: { readonly column: 'default_password_cipher' };
-                readonly id: { readonly column: 'id' };
-                readonly updatedAt: { readonly column: 'updated_at' };
               };
             };
           };

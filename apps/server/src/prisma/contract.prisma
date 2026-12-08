@@ -2,8 +2,8 @@
 
 model Person {
   id BigInt @id
-  username String? @unique
-  passwordHash String? @map("password_hash")
+  username String @unique
+  passwordHash String @map("password_hash")
   creationMethod String? @map("creation_method")
   registrationMethod String? @map("registration_method")
   name String?
@@ -35,6 +35,7 @@ model Person {
   grants ApplicationPersonGrant[]
   autoGrants ApplicationAutoGrant[]
   @@check(expression: sql`status IN ('active', 'disabled')`, name: "person_status")
+  @@check(expression: sql`username <> '' AND password_hash ~ '^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$'`, name: "person_credentials")
   @@map("person")
 }
 
@@ -370,14 +371,4 @@ model ApplicationAuthProvider {
   @@id([appId, providerId])
   @@index([providerId])
   @@map("application_auth_provider")
-}
-
-
-// Administrator-managed initial credential policy, independent of business applications.
-model RegistrationSettings {
-  id Int @id
-  defaultPasswordCipher String @map("default_password_cipher")
-  updatedAt DateTime @map("updated_at")
-  @@check(expression: sql`id = 1`, name: "registration_settings_singleton")
-  @@map("registration_settings")
 }

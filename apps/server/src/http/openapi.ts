@@ -54,7 +54,7 @@ const schemas:Record<string,Schema>={
   Relation:obj({relationId:id,relationTypeId:id,code,enabled:bool,relatedPersonId:id,direction:en('in','out'),relationName:str}),
   RelationMatch:obj({relationId:id,result:en('created','matched')}),
   RelationInput:obj({relationTypeId:id,relatedPersonId:id,direction:en('in','out')}),
-  Account:obj({personId:id,username:nullable(str),hasPassword:bool,initialPassword:bool,status,createdAt:date,updatedAt:date}),
+  Account:obj({personId:id,username:str,hasPassword:bool,status,createdAt:date,updatedAt:date}),
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
   Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(obj({clientId:str,name:nullable(str)}))}),
   Revoke:obj({revoked:integer}),
@@ -72,7 +72,7 @@ schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,.
 schemas.AdminPersonDetail=obj({...schemas.AdminPerson.properties as Record<string,Schema>,fieldDefinitions:arr(ref('Field'))})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
 schemas.ApplicationListItem=obj({...schemas.Application.properties as Record<string,Schema>,protocols:arr(str),configurationReady:bool,clientMode:nullable(en('public','confidential'))})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,available:arr(loginChannel)}),registrationFields:obj({ready:bool,missingWriteFields:arr(obj({code,name})),loginFields:arr(obj({code:en('email','mobile'),name}))}),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,available:arr(loginChannel)}),registrationFields:obj({ready:bool,missingWriteFields:arr(obj({code,name})),loginFields:arr(obj({code:en('email','mobile'),name})),verifiedMobileAvailable:bool}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
@@ -94,14 +94,13 @@ const totalList=(s:Schema)=>obj({items:arr(s),total:{type:'integer',minimum:0}})
 function app(method:Method,path:string,operation:string,summary:string,result:Schema,body?:Schema,query:unknown[]=[]){
  route(method,'/v1'+path,'app_'+operation.replaceAll('.','_'),summary,result,body,query,'应用操作授权：'+operation+'；用户令牌还须满足应用准入。人员字段按配置过滤。')
 }
-app('post','/persons','person.create','创建或匹配人员',match,input)
+app('post','/persons','person.create','创建或匹配人员（新增必须提供个人密码）',match,optional({...personFields,expectedFields:str,password}))
 app('get','/persons','person.list','人员列表',list(project),undefined,paging)
 app('get','/persons/{id}','person.read','人员详情',project)
 app('patch','/persons/{id}','person.update','修改人员',project,ref('PersonPatch'))
 app('get','/person-fields','person.field.read','字段配置',arr(ref('AppField')))
 app('get','/organizations','organization.list','组织列表',arr(org))
 app('get','/organizations/{id}','organization.read','组织详情',org)
-app('post','/persons/{id}/account/external','account.register','受信应用为已独立核验人员建立账号',account,obj({provider,code:{type:'string',writeOnly:true}}))
 app('get','/persons/{id}/organizations','membership.read','组织归属',arr(id))
 app('put','/persons/{id}/organizations/{org}','membership.add','绑定归属',ok)
 app('delete','/persons/{id}/organizations/{org}','membership.remove','解除归属',ok)
@@ -120,7 +119,8 @@ admin('post','/organizations','createOrg','创建下级组织',org,obj({parentId
 admin('patch','/organizations/{id}','updateOrg','修改组织',org,optional({name,parentId:nullable(id)}))
 admin('delete','/organizations/{id}','removeOrg','删除组织',ok)
 admin('get','/persons','persons','人员列表',totalList(ref('AdminPerson')),undefined,[...registrationQuery,{name:'createdAppId',in:'query',schema:id},{name:'personId',in:'query',schema:id},{name:'organizationId',in:'query',schema:id}])
-admin('post','/persons','createPerson','创建或匹配人员',match,obj({...personFields,expectedFields:str},['expectedFields']))
+admin('get','/persons/registration-fields','personRegistrationFields','内置应用人员注册表单',obj({ready:bool,missingWriteFields:arr(obj({code,name})),loginFields:arr(obj({code:en('email','mobile'),name})),fields:arr(ref('Field')),revision:str}))
+admin('post','/persons','createPerson','创建人员及个人密码凭证',account,obj({...personFields,expectedFields:str,password},['expectedFields','password']))
 admin('get','/persons/{id}','person','人员详情',ref('AdminPersonDetail'))
 admin('patch','/persons/{id}','updatePerson','修改人员',person,obj({...personFields,expectedFields:str,expectedRevision:str},['expectedFields','expectedRevision']))
 admin('delete','/persons/{id}','deletePerson','永久删除已停用人员及其登录、授权和关系',ok,obj({confirmId:id}))
@@ -144,11 +144,8 @@ admin('patch','/relation-types/{id}','updateRelationType','修改关系类型',r
 admin('get','/persons/{id}/relations','relations','人员关系',totalList(relation),undefined,relQuery)
 admin('post','/persons/{id}/relations','addRelation','建立关系',ref('RelationMatch'),relationInput)
 admin('delete','/persons/{id}/relations/{rel}','removeRelation','移除关系',ok)
-admin('get','/registration-settings','registrationSettings','读取全局初始密码配置状态',obj({configured:bool,updatedAt:nullable(date)}))
-admin('put','/registration-settings','setRegistrationSettings','设置或清除新注册初始密码（仅超级管理员）',ok,obj({defaultPassword:nullable(password)}))
 admin('get','/accounts','accounts','账号列表',totalList(ref('AdminAccount')),undefined,registrationQuery)
 admin('get','/persons/{id}/account','personAccount','人员登录信息',ref('AdminAccount'))
-admin('post','/persons/{id}/account','createAccount','为现有人员配置初始登录凭证',account,obj({username,password}))
 admin('put','/accounts/{id}/status','accountStatus','账号状态',ok,obj({status}))
 admin('put','/accounts/{id}/password','password','重置密码',ok,obj({username,password}))
 admin('get','/accounts/{id}/identities','logins','登录身份',arr(ref('LoginIdentity')))

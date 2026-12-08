@@ -41,7 +41,6 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" \
 | GET | `/person-fields` |
 | GET | `/organizations` |
 | GET | `/organizations/:id` |
-| POST | `/persons/:id/account/external` |
 | GET | `/persons/:id/organizations` |
 | PUT | `/persons/:id/organizations/:org` |
 | DELETE | `/persons/:id/organizations/:org` |
@@ -140,7 +139,7 @@ curl -u "$CLIENT_ID:$CLIENT_SECRET" \
 | R05 | 真实 HTTP 字段/操作权限及来源保护通过 |
 | R06 | 招生场景内部服务集成通过，未新增招生模块 |
 | R07 | 多组织多身份及去重通过 |
-| R08 | 模拟已验证外部身份、无密码注册、已有档案拒绝自动认领通过；真实微信待联调 |
+| R08 | 模拟已验证外部身份、必填个人密码注册、已有档案拒绝自动认领通过；真实微信待联调 |
 | R09 | 密码/外部身份绑定、SSO 与独立准入通过；真实第三方渠道待联调 |
 | R10 | 组织继承、解绑及撤销后重新检查通过 |
 | R11 | 个人允许与禁止优先通过 |
@@ -177,4 +176,4 @@ docker compose -f compose.database.yml exec -T postgres pg_dump -U authsys -Fc a
 
 ## 当前数据库初始化（v0.2.8）
 
-仅保留 20261208T0549_initial_split_person_fields 与当前契约快照，新库一次性创建现行结构。旧迁移及快照不再维护，不支持原地升级或旧数据兼容。已初始化的当前契约库正常启动；不匹配的旧库需备份后另行安排重建，不自动删除业务数据。正常密钥轮换保留。
+仅保留 20261208T0943_initial_unified_person_account 与当前契约快照，新库一次性创建现行结构。旧迁移及快照不再维护，不支持原地升级或旧数据兼容。已初始化的当前契约库正常启动；不匹配的旧库需备份后另行安排重建，不自动删除业务数据。正常密钥轮换保留。

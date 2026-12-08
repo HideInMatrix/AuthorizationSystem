@@ -15,16 +15,16 @@ export const isBase = (code: string): code is BaseField => BASE_FIELDS.some(x=>x
 /** One plan for every registration channel. Password credentials need a
  * unique login identifier, not another mandatory profile field. */
 export const LOGIN_FIELDS=['email','mobile'] as const
-type RegistrationRule=Pick<FieldRule,'code'|'name'|'type'|'enabled'|'required'|'uniqueEnabled'>
+type RegistrationRule=Pick<FieldRule,'code'|'name'|'type'|'enabled'|'required'|'uniqueEnabled'|'sort'>
 export function registrationFieldPlan<T extends RegistrationRule>(rules:readonly T[],writable:ReadonlySet<string>){
-  const enabled=rules.filter(f=>f.enabled),fields=enabled.filter(f=>writable.has(f.code))
+  const enabled=rules.filter(f=>f.enabled),fields=enabled.filter(f=>writable.has(f.code)).sort((a,b)=>a.sort-b.sort||a.code.localeCompare(b.code))
   const missingWriteFields=enabled.filter(f=>f.required&&!writable.has(f.code)).map(f=>({code:f.code,name:f.name}))
   const loginFields=LOGIN_FIELDS.flatMap(code=>fields.filter(f=>f.code===code&&f.type==='text'&&f.uniqueEnabled).map(f=>({code,name:f.name})))
   return {ready:missingWriteFields.length===0,missingWriteFields,loginFields,fields}
 }
 export function registrationFieldStatus(rules:readonly RegistrationRule[],writable:ReadonlySet<string>){
   const {ready,missingWriteFields,loginFields}=registrationFieldPlan(rules,writable)
-  return {ready,missingWriteFields,loginFields}
+  return {ready,missingWriteFields,loginFields,verifiedMobileAvailable:rules.some(f=>f.code==='mobile'&&f.enabled&&writable.has(f.code))}
 }
 
 export class PersonError extends Error {

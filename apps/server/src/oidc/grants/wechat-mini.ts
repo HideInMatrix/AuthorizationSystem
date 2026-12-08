@@ -18,6 +18,7 @@ export async function miniLogin(services:GrantServices,ctx:TokenEndpointGrantCon
     // Reserve before the upstream request. A failed request requires a new wx.login code.
     if(await services.redis.set(services.prefix+'mini-used:'+digest(client.clientId+':'+code),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Code already used')
     const phoneCode=params.phone_code,bindUsername=params.bind_username,bindPassword=params.bind_password,newPassword=params.new_password,expectedSub=params.expected_sub
+    if((registration!==undefined)!==(newPassword!==undefined))throw new errors.InvalidRequest('Registration requires a personal password; password cannot be set during login')
     if((expectedSub!==undefined&&(typeof expectedSub!=='string'||!/^\d{1,19}$/.test(expectedSub)||registration!==undefined||bindUsername!==undefined))||(phoneCode!==undefined&&(typeof phoneCode!=='string'||!phoneCode||phoneCode.length>512))||
        ((bindUsername!==undefined)!==(bindPassword!==undefined))||
        (bindUsername!==undefined&&(typeof bindUsername!=='string'||bindUsername.length>254||typeof bindPassword!=='string'||bindPassword.length>512||registration!==undefined||newPassword!==undefined))||
@@ -57,8 +58,7 @@ export async function miniLogin(services:GrantServices,ctx:TokenEndpointGrantCon
       if(reason==='PHONE_BINDING_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'account_binding_required'})
       if(reason==='IDENTITY_CONFLICT'||reason==='PHONE_CHANGE_REQUIRES_ADMIN')throw Object.assign(new errors.InvalidGrant(),{error_description:'identity_conflict'})
       if(reason==='INVALID_CREDENTIALS')throw Object.assign(new errors.InvalidGrant(),{error_description:'binding_credentials_invalid'})
-      if(reason==='INITIAL_PASSWORD_REUSE')throw Object.assign(new errors.InvalidGrant(),{error_description:'initial_password_reuse'})
-      if(reason==='INVALID_USERNAME')throw Object.assign(new errors.InvalidGrant(),{error_description:'login_identifier_required'})
+      if(reason==='INVALID_USERNAME'||reason==='REGISTRATION_LOGIN_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'login_identifier_required'})
       if(reason==='REGISTRATION_CLOSED'||reason==='FORBIDDEN')throw new errors.AccessDenied('Registration or login channel disabled')
       throw new errors.InvalidGrant('External login or registration failed')
     }

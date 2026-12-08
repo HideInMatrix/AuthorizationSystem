@@ -12,7 +12,7 @@ PostgreSQL + Prisma 8。单集团、单组织树、统一人员主体。实体 I
 
 | 表 | 字段 | 职责 |
 | --- | --- | --- |
-| `person` | id, username?, password_hash?, creation_method?, registration_method?, name?, mobile?, id_card?, email?, status, version, created_app_id?, created_by?, updated_app_id?, updated_by?, created_at, updated_at | 统一人员和凭证主体 |
+| `person` | id, username, password_hash, creation_method?, registration_method?, name?, mobile?, id_card?, email?, status, version, created_app_id?, created_by?, updated_app_id?, updated_by?, created_at, updated_at | 统一人员和凭证主体 |
 | `person_field` | id, code, name, type, required, unique_enabled, enabled, options?, sort, created_at, updated_at | 动态资料规则 |
 | `person_field_value` | person_id, field_id, cipher | 非空自定义字段值，独立 AES-GCM 密文 |
 | `person_unique_value` | field_id, value_key, person_id | HMAC 唯一登记 |
@@ -37,7 +37,6 @@ PostgreSQL + Prisma 8。单集团、单组织树、统一人员主体。实体 I
 | `oidc_record` | model, key_hash, cipher, expires_at, account_id?, client_id?, grant_id?, uid?, session_uid?, user_code?, consumed | 加密协议凭证及会话 |
 | `auth_provider` | id, name, kind, app_id, agent_id?, union_scope?, secret_cipher, enabled, created_at, updated_at | 全局认证提供方 |
 | `application_auth_provider` | app_id, provider_id, created_at | 应用提供方关联 |
-| `registration_settings` | id, default_password_cipher, updated_at | 初始密码全局配置 |
 
 ## 3. 人员来源、资料和身份
 
@@ -67,7 +66,7 @@ OIDC 持久化记录使用哈希查找键和 oidc-v1 加密载荷；Redis 负责
 
 业务写入、来源、权限和审计在相应服务事务内完成。统一字段事务按组织拓扑、访问权限、字段规则的顺序获取所需 advisory lock（81012,1 → 81012,3 → 81012,2），不得在持有共享锁时升级为排他锁。字段配置及授权变更、现有人员唯一值与登录标识变更、注册保留必要的排他锁；普通创建/匹配采用访问与字段规则共享锁，按有符号 bigint 顺序获取候选唯一值（包含手机号等价拼写）的事务级咨询锁；不同候选值可并行，同值及交叉候选值串行化。空唯一登记表的首个写入通过 (81012,5) 串行化并在等待后复核 HMAC 密钥；仅修改非唯一、非认证字段的资料请求使用共享锁与目标人员 FOR NO KEY UPDATE 行锁，不重写无关唯一索引。字段定义、授权和人员投影在同一受保护的事务读取；业务详情和列表复用同一事务已取得的应用及字段授权快照；管理端列表先筛出有权限的人员 ID，再批量读取资料与来源，不逐人查询。应用人员创建/更新及唯一匹配在事务内复核权限。数据库唯一约束继续兜底，雪花发号按进程中实际等待请求成批（最多 256 个）锁定数据库 worker 游标，单事务持久化该毫秒内的连续范围，提交后才返回；不预取未来或无请求的 ID，不跨毫秒预占，保留多进程同 worker、重启、回拨及耗尽保护。
 
-现行迁移图仅保留 20261208T0549_initial_split_person_fields，从空契约一次性创建全部当前表、索引和约束，并仅保留当前契约快照。不存在旧版本迁移链、旧配置导入或历史渠道回填。首次安装使用专用空库；旧契约数据库不支持原地升级，部署前应备份并单独规划切换。详见 [交付说明](07-local-delivery.md)。
+现行迁移图仅保留 20261208T0943_initial_unified_person_account，从空契约一次性创建全部当前表、索引和约束，并仅保留当前契约快照。不存在旧版本迁移链、旧配置导入或历史渠道回填。首次安装使用专用空库；旧契约数据库不支持原地升级，部署前应备份并单独规划切换。详见 [交付说明](07-local-delivery.md)。
 
 ### 认证中心自身的应用记录
 
@@ -96,3 +95,9 @@ person_field.id 是不可复用的字段身份，扩展资料值、字段授权�
 每次 API Bearer 认证按令牌哈希一次读取 AccessToken/ClientCredentials 两个候选模型的最小持久化列；仅在当前认证调用的 AsyncLocalStorage 作用域内一次性消费候选，结束清空，不使用跨请求缓存。oidc-provider 原有模型 find、有效期、sender constraint、会话绑定、撤销标记及 Grant 校验不变。currentSession 复用本次已验证 AccessToken 的 sessionUid，不重复读取令牌。
 
 业务应用预检通过 operationDecision 一次读取活动状态、删除标记、API 授权；用户凭证同时在同一 SQL 快照中判断人员活动状态、个人 deny/allow、组织继承和自动准入。普通 admission 使用同一实现，避免两套准入规则。操作预检仅返回必要的 ID、状态与布尔决策，不构造应用配置 DTO；人员业务读写仍在原事务锁内重新检查实时 operationDecision 和字段快照，预检拒绝审计及业务事务失败审计保持不变。修改锁选择提示只读字段 ID、编码、启停、唯一性和定义更新时间；有锁定规则时字段授权仅查询 field_id、can_read、can_write。未变更持久化契约或引入新依赖。
+
+### 人员即账号
+
+Person.id 是唯一账号身份及 OIDC sub；人员与账号没有独立生命周期。username、password_hash 为 NOT NULL，person_credentials CHECK 拒绝空登录名和非 scrypt-v1 哈希。除首次安装的系统管理员外，所有新增人员调用统一 createForRegistration 核心；在同一事务内校验注册字段、唯一性、登录标识并写入个人密码哈希。不存在预建档案、待开通账号、共享密码、激活或历史兼容路径。
+
+管理员创建使用内置应用（ID 1）的注册字段及授权快照，记录实际内置应用和操作者，闭合自主注册开关只影响用户自主注册，不影响管理员主动创建。首次安装默认授予内置应用姓名和邮箱读写权限，后续由应用字段配置决定。业务应用经 person.create 授权可创建或匹配：仅匹配时可省略密码且不覆盖已有资料或凭证，新建必须提供个人密码及该应用允许的有效登录字段；API 创建授权独立于面向用户的自主注册开关。新增路径复用统一注册核心，匹配保留共享规则锁及候选唯一值锁。第三方注册与身份绑定原子提交；已有账号使用原密码绑定，不提供单独开通接口。小程序真实手机号归属证明可以建立手机号登录别名，修改别名不改变密码。停用、删除、登录标识变更和解绑仍维护人员唯一身份与有效密码凭证。

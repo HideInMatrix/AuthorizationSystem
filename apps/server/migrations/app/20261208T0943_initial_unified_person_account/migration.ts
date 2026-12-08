@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374/contract';
-import endContract from '../../snapshots/9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee/contract';
+import endContract from '../../snapshots/87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -336,7 +336,7 @@ export default class M extends Migration<never, End> {
           col('id_card', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('mobile', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('name', 'text', { codecRef: { codecId: 'pg/text@1' } }),
-          col('password_hash', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('password_hash', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('registration_method', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('status', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('updated_app_id', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
@@ -345,7 +345,7 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
           col('updated_by', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
-          col('username', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('username', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('version', 'int8', {
             notNull: true,
             default: lit('0'),
@@ -354,6 +354,10 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [
           primaryKey(['id']),
+          checkExpression(
+            'person_credentials_3fcccf88',
+            sql`username <> '' AND password_hash ~ '^scrypt-v1:[0-9a-f]{32}:[0-9a-f]{64}$'`,
+          ),
           checkExpression('person_status_0f9c3c05', sql`status IN ('active', 'disabled')`),
         ],
       }),
@@ -449,25 +453,6 @@ export default class M extends Migration<never, End> {
           col('value_key', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
         ],
         constraints: [primaryKey(['field_id', 'value_key'])],
-      }),
-      this.createTable({
-        schema: 'public',
-        table: 'registration_settings',
-        columns: [
-          col('default_password_cipher', 'text', {
-            notNull: true,
-            codecRef: { codecId: 'pg/text@1' },
-          }),
-          col('id', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
-          col('updated_at', 'timestamptz(3)', {
-            notNull: true,
-            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
-          }),
-        ],
-        constraints: [
-          primaryKey(['id']),
-          checkExpression('registration_settings_singleton_7faf435e', sql`id = 1`),
-        ],
       }),
       this.createTable({
         schema: 'public',
