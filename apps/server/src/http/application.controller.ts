@@ -1,3 +1,4 @@
+import {OidcStorage} from '#src/oidc/storage'
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
 import {HttpAuthorization,pageNumber,relationFilter,only} from '#src/http/http-authorization'
 import {AccessService} from '#src/access/access.service'
@@ -10,7 +11,7 @@ import {ExternalLoginService,type ProviderKind} from '#src/oidc/external.service
 import {AccessError} from '#src/common/errors'
 @Controller('v1')
 export class ApplicationController{
-  constructor(private readonly auth:HttpAuthorization,private readonly access:AccessService,private readonly persons:PersonService,private readonly org:OrganizationService,private readonly affiliation:AffiliationService,private readonly accounts:AccountService,private readonly external:ExternalLoginService){}
+  constructor(private readonly auth:HttpAuthorization,private readonly access:AccessService,private readonly persons:PersonService,private readonly org:OrganizationService,private readonly affiliation:AffiliationService,private readonly accounts:AccountService,private readonly external:ExternalLoginService,private readonly storage:OidcStorage){}
   @Post('auth/wecom/workbench/start')
   async startWorkbench(@Headers('authorization') h:string,@Body() input:unknown){
     const p=await this.auth.principal(h)
@@ -39,7 +40,8 @@ export class ApplicationController{
   async update(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){
     const c=await this.auth.application(h,'person.update')
     await this.access.requireWriteFields(c.appId,body)
-    const row=await this.persons.update(c.source,parseId(id),body)
+    const personId=parseId(id)
+    const row=await this.persons.update(c.source,personId,body,tx=>this.storage.revokeInTransaction(tx,personId))
     return this.access.projectPerson(c.appId,row)
   }
   @Get('person-fields')

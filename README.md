@@ -2,7 +2,7 @@
 
 **面向组织、企业和集团私有化部署的统一人员、身份认证与应用授权中心。**
 
-[![Version](https://img.shields.io/badge/version-v0.2.11-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.11)
+[![Version](https://img.shields.io/badge/version-v0.2.12-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.12)
 [![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED)](https://github.com/HideInMatrix/AuthorizationSystem/pkgs/container/authorizationsystem)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -32,8 +32,8 @@ flowchart TD
     A["用户访问认证中心或业务应用"] --> B["应用发起认证请求"]
     B --> C["校验客户端、协议参数和应用状态"]
     C --> D{"当前应用允许的认证渠道"}
-    D -->|邮箱或已验证手机号 + 密码| P{"验证个人密码"}
-    D -->|密码自主注册| R["校验注册策略、必填字段及唯一邮箱，设置个人密码并创建人员"]
+    D -->|邮箱或手机号 + 密码| P{"验证个人密码"}
+    D -->|密码自主注册| R["校验注册策略和统一字段规则，从唯一邮箱或手机号建立密码登录标识"]
     D -->|有效 SSO 会话| S{"校验统一会话及 SSO 策略"}
     D -->|企业微信扫码 / 工作台、微信网页 / 小程序| F["验证提供方关联、渠道及平台凭证"]
     F --> G{"已验证第三方身份是否关联 Person.id"}
@@ -109,14 +109,14 @@ sequenceDiagram
 
 | 功能 | 已实现能力 |
 | --- | --- |
-| 密码登录 | 规范邮箱或已验证手机号配合个人密码登录 |
+| 密码登录 | 规范邮箱或手机号配合个人密码登录；手机号作为账号名不代表归属已验证 |
 | SSO 单点登录 | 跨应用复用中心会话，按应用渠道策略独立控制 |
 | 企业微信 PC 扫码 | 服务端验证平台身份、匹配统一人员、首次注册或绑定 |
 | 企业微信工作台免登 | 业务应用主动发起标准 OIDC；内置中心也支持工作台入口；独立服务端扩展 grant |
 | 微信网页扫码 | 服务端验证微信身份，支持注册与已有账号绑定 |
 | 原生微信小程序 | 扩展 grant、平台 code 验证、授权手机号、注册、绑定及首次个人密码设置 |
 | 跨应用微信身份 | 在确认的同一微信开放平台范围内使用 UnionID 关联 OpenID，冲突拒绝 |
-| 自主注册 | 按应用、渠道及字段权限控制，默认关闭；密码注册与第三方注册采用相应字段校验 |
+| 自主注册 | 按应用、渠道及字段权限控制，默认关闭；所有渠道共用字段计划；密码注册从已授权的唯一邮箱或手机号建立登录索引 |
 | 首次自动绑定 | 未关联第三方身份在登录已有账号或注册成功后自动关联统一人员 |
 | 个人密码 | 设置初始密码、首次激活个人密码、修改密码；共享初始密码不能直接登录或绑定 |
 | 认证适配器 | 统一注册表、平台凭证验证及身份解析，支持通过受信代码扩展新提供方 |
@@ -126,7 +126,7 @@ sequenceDiagram
 | 功能 | 已实现能力 |
 | --- | --- |
 | 统一人员档案 | 人员即账号主体，唯一 BIGINT 雪花 ID；建档与注册来源独立记录 |
-| 动态资料字段 | 文本、数字、日期等字段配置，必填、唯一、启用、排序及应用字段权限 |
+| 动态资料字段 | 文本、数字、日期等字段配置，必填、唯一、启用、排序、受保护内置字段、自定义字段永久删除及应用字段权限 |
 | 人员重复检测 | 按配置的唯一字段匹配已有档案，事务内校验冲突，不自动覆盖或合并 |
 | 组织管理 | 单根多级组织树，节点新增、移动、维护和直属人员归属；人员可归属多个组织 |
 | 动态身份 | 自定义身份类型，人员身份与具体组织节点关联 |
@@ -202,7 +202,7 @@ pnpm dev
 ### Docker 部署
 
 ```bash
-docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.11
+docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.12
 ```
 
 生产部署需要独立 PostgreSQL 数据库、Redis、持久密钥、HTTPS 域名和可信反向代理。镜像默认面向 linux/amd64，前后端同源部署；具体 1Panel / Docker Compose 编排见 [生产部署说明](deploy/README.md)。

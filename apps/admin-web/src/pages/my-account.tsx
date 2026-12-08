@@ -5,12 +5,28 @@ import {Card,CardHeader,CardTitle,CardContent} from '../components/ui/card'
 import {Button} from '../components/ui/button'
 import {api,useData} from '../lib/api'
 import {auth,clearLogin} from '../lib/auth'
-import type {PersonalProfile,Session,LoginBinding} from '../lib/types'
+import type {PersonalProfile,Session,LoginBinding,Field as FieldDef} from '../lib/types'
 import {PageTitle,Panel,Id,Input,Field,Form,FormButtons,useActions,value,fmt,DataState,InlineAction} from '../components/layout'
 import {SessionList} from '../components/session-list'
 export function MySessionsPage({profile}:{profile:PersonalProfile}){
   const load=useData<Session[]>('/me/sessions'),actions=useActions(),[tab,setTab]=useState(()=>new URLSearchParams(location.search).has('identity_binding')?'identities':'profile')
-  return <><PageTitle title="我的账号" description="管理个人资料与账号安全。"/><SettingsLayout value={tab} onValueChange={setTab} items={[{id:'profile',label:'账号信息'},{id:'identities',label:'第三方身份'},{id:'sessions',label:'登录会话'},{id:'password',label:'修改密码'}]}>{tab==='profile'?<Panel title="账号信息"><div className="form-grid"><Field label="人员 ID"><Id value={profile.personId}/></Field><Field label="姓名">{profile.name??'未填写'}</Field><Field label="邮箱 / 已验证手机号 / 登录账号">{profile.account.username??'未设置'}</Field><Field label="密码状态">{profile.account.initialPassword?'默认初始密码 · 待设置个人密码':profile.account.hasPassword?'已设置个人密码':'尚未设置密码'}</Field></div>{!profile.account.username&&<p className="note mt-3">尚未设置密码登录账号；可通过小程序授权手机号，或联系管理员补充登录账号。已绑定的第三方身份仍可正常认证。</p>}{profile.account.username&&(!profile.account.hasPassword||profile.account.initialPassword)&&<><p className="note mt-3">通过已绑定第三方身份重新验证，即可设置个人密码。共享默认密码不能独立登录。</p><Button variant="outline" className="mt-2" onClick={()=>void actions.run(()=>auth.signinRedirect({prompt:'login'}))}>验证身份并设置个人密码</Button></>}</Panel>:tab==='identities'?<PersonalIdentities profile={profile}/>:tab==='sessions'?<div className="settings-section"><SessionList own load={load} revokePath="/me/sessions/revoke"/></div>:<Panel title="修改密码" description="修改密码后，当前账号全部会话将退出。"><Form onSubmit={data=>actions.run(async()=>{if(value(data,'password')!==value(data,'confirm'))throw new Error('两次新密码不一致');await api('/me/password','POST',{oldPassword:value(data,'old'),newPassword:value(data,'password')});await clearLogin('会话已撤销或凭证已变更，请重新登录。',true)})}><div className="form-grid"><Field label="当前密码"><Input name="old" type="password" required autoComplete="current-password"/></Field><Field label="新密码"><Input name="password" type="password" minLength={12} required autoComplete="new-password"/></Field><Field label="再次输入新密码"><Input name="confirm" type="password" minLength={12} required autoComplete="new-password"/></Field></div><FormButtons busy={actions.busy} label="修改密码"/></Form></Panel>}</SettingsLayout></>
+  return <><PageTitle title="我的账号" description="管理个人资料与账号安全。"/><SettingsLayout value={tab} onValueChange={setTab} items={[{id:'profile',label:'账号信息'},{id:'identities',label:'第三方身份'},{id:'sessions',label:'登录会话'},{id:'password',label:'修改密码'}]}>{tab==='profile'?<Panel title="账号信息"><div className="form-grid"><Field label="人员 ID"><Id value={profile.personId}/></Field><Field label="邮箱 / 手机号 / 登录账号">{profile.account.username??'未设置'}</Field><Field label="密码状态">{profile.account.initialPassword?'默认初始密码 · 待设置个人密码':profile.account.hasPassword?'已设置个人密码':'尚未设置密码'}</Field></div>{!profile.account.username&&<p className="note mt-3">尚未设置密码登录账号；可通过小程序授权手机号，或联系管理员补充登录账号。已绑定的第三方身份仍可正常认证。</p>}{profile.account.username&&(!profile.account.hasPassword||profile.account.initialPassword)&&<><p className="note mt-3">通过已绑定第三方身份重新验证，即可设置个人密码。共享默认密码不能独立登录。</p><Button variant="outline" className="mt-2" onClick={()=>void actions.run(()=>auth.signinRedirect({prompt:'login'}))}>验证身份并设置个人密码</Button></>}<PersonalProfileFields/></Panel>:tab==='identities'?<PersonalIdentities profile={profile}/>:tab==='sessions'?<div className="settings-section"><SessionList own load={load} revokePath="/me/sessions/revoke"/></div>:<Panel title="修改密码" description="修改密码后，当前账号全部会话将退出。"><Form onSubmit={data=>actions.run(async()=>{if(value(data,'password')!==value(data,'confirm'))throw new Error('两次新密码不一致');await api('/me/password','POST',{oldPassword:value(data,'old'),newPassword:value(data,'password')});await clearLogin('会话已撤销或凭证已变更，请重新登录。',true)})}><div className="form-grid"><Field label="当前密码"><Input name="old" type="password" required autoComplete="current-password"/></Field><Field label="新密码"><Input name="password" type="password" minLength={12} required autoComplete="new-password"/></Field><Field label="再次输入新密码"><Input name="confirm" type="password" minLength={12} required autoComplete="new-password"/></Field></div><FormButtons busy={actions.busy} label="修改密码"/></Form></Panel>}</SettingsLayout></>
+}
+
+type OwnField=Pick<FieldDef,'id'|'code'|'name'|'type'|'options'>&{value:unknown}
+function displayOwnField(field:OwnField){
+ const v=field.value
+ if(v===null||v===undefined||v==='')return '未填写'
+ const option=(code:unknown)=>field.options?.find(o=>o.code===code)?.name??String(code)
+ if(field.type==='boolean')return v===true?'是':'否'
+ if(field.type==='multi_select'&&Array.isArray(v))return v.map(option).join('、')||'未填写'
+ if(field.type==='single_select')return option(v)
+ if(field.type==='datetime'&&typeof v==='string')return fmt(v)
+ return String(v)
+}
+function PersonalProfileFields(){
+ const load=useData<OwnField[]>('/me/person-fields')
+ return <div className="mt-4 border-t border-border pt-4"><h3 className="subheading">个人资料</h3><DataState load={load}>{rows=><div className="form-grid mt-3">{rows.map(field=><Field key={field.id} label={field.name}><span className="break-all">{displayOwnField(field)}</span></Field>)}</div>}</DataState></div>
 }
 
 type IdentityCatalog={secure:boolean;bindings:LoginBinding[];providers:{id:string;name:string;label:string;bound:boolean}[]}

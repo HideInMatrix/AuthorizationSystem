@@ -11,10 +11,17 @@ export function normalizeEmail(value:unknown):string|null {
   return email
 }
 export function normalizeLogin(value:unknown):string|null {
-  return normalizeEmail(value)??normalizePhone(value)
+  return normalizeEmail(value)??normalizeMobileLogin(value)
 }
 
 // A verified international phone number is a login alias, not a person ID.
 export function normalizePhone(value:unknown):string|null {
   return typeof value==='string'&&/^\+[1-9][0-9]{6,14}$/.test(value.trim())?value.trim():null
+}
+
+// A password username is not proof of number ownership.
+export function normalizeMobileLogin(value:unknown):string|null {
+  if(typeof value!=='string')return null
+  const raw=value.trim()
+  return normalizePhone(raw)??(/^1[3-9][0-9]{9}$/.test(raw)?'+86'+raw:null)
 }

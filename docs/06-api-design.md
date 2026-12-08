@@ -10,7 +10,7 @@
 
 ## 2. 鉴权与人员来源
 
-管理员按能力与组织范围操作，超级管理员管理全局配置；业务应用凭证和用户凭证独立校验接口权限、字段权限及应用准入。Person.id 是统一人员 ID 和 sub；账号、管理员、会话接口均操作该主体，不另建账号表。仅规范邮箱或已验证 E.164 手机号可作为密码登录名。
+管理员按能力与组织范围操作，超级管理员管理全局配置；业务应用凭证和用户凭证独立校验接口权限、字段权限及应用准入。Person.id 是统一人员 ID 和 sub；账号、管理员、会话接口均操作该主体，不另建账号表。密码登录名为规范邮箱或手机号（E.164 或大陆手机号）；明确的唯一密码索引不构成手机号归属证明。
 
 人员和账号筛选 creationMethod、registrationMethod、registeredAppId、status、registeredFrom、registeredTo；人员另支持 createdAppId、personId（权限范围内的完整 BIGINT 字符串精确定位）、organizationId（仅匹配当前组织的直属归属，不含下级；普通管理员需同时具备 organization.read、person.read 且组织在管理范围内）。创建方式为 registration/application/administrator/system，注册渠道只接受注册表声明的实际可注册渠道；两者独立。注册时间/应用只在自主注册时返回；保留创建来源。普通管理员按 account.read 和组织范围读取注册信息。
 
@@ -153,3 +153,9 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 ### 批量组织准入授权
 
 `PUT /api/v1/admin/applications/{id}/organization-grants`：超级管理员操作，body 为 `{"add":["组织ID"],"remove":["组织ID"]}`，两组正 BIGINT 字符串分别最多 500 项，不允许重复或交叉。空数组表示该方向无变更。返回 `{"ok":true}`（业务 ResultVO data）。事务内校验应用及全部节点、锁定组织拓扑、按差集撤销/新增，拒绝内置应用和无效节点；新增子节点若已有直接授权的祖先则不重复写入，原有独立子节点授权不会因增加父节点而删除。未涉及的直接记录保持原样。审计事件 application.organization.grants.update 记录 requestedAdd/requestedRemove；其值是请求的变更，不含平台凭据。现有单项接口仍用于逐项撤销。OpenAPI 以源码为准。
+
+### 人员字段删除与统一校验
+
+管理端及应用字段定义响应增加只读 builtIn，标识 name、mobile、idCard、email 四个内置字段。DELETE /api/v1/admin/person-fields/{id} 仅超级管理员可用，body 为 {"confirmCode":"字段编码"}。成功 data 为 {"ok":true,"affectedPersons":实际清理人数}。内置字段禁止删除，编码不匹配拒绝，任一清理失败回滚全部操作。审计 action=person.field.delete，不记录被删除的字段值。关联的应用字段权限与唯一索引同时清理，人员、账号、组织关系及其余字段保留。注册提交继续在事务内检查当前字段定义和写权限；登录标识变化引起的绑定失效与会话撤销和资料更新同事务提交。
+- GET /api/v1/me/person-fields：仅当前中心个人或管理员身份可读取本人启用字段定义和值（id、code、name、type、options、value），按配置排序。保留原有姓名展示，其余字段必须有内置应用读取权限；不返回其他人员的资料。
+- 应用详情只保留 registrationFields（ready、missingWriteFields、loginFields），删除重复 externalRegistrationFields 和 emailConfigured。loginFields 为已启用、唯一且应用可写的 email/mobile 定义；密码注册须提供其中至少一项，第三方认证仅依统一字段规则和平台凭证。

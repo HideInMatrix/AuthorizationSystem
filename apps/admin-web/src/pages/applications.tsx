@@ -147,14 +147,15 @@ function ApplicationSecret({app}:{app:AppDetail}){
   </div>
 }
 function RegistrationReadiness({app,descriptors}:{app:AppDetail;descriptors:ChannelDescriptor[]}){
-  const fields=app.registrationFields,externalFields=app.externalRegistrationFields
+  const fields=app.registrationFields
+  const enabled=(channel:string)=>app.status==='active'&&app.registrationPolicy==='open'&&app.channels.policy.registration.includes(channel)
   const channels=descriptors.filter(c=>c.registration&&(!c.providerKind||app.externalProviders.some(p=>p.kind===c.providerKind))).map(({id:channel,label})=>{
-    const configured=app.channels.policy.registration.includes(channel )
-    const reason=app.status!=='active'?'应用已停用':app.registrationPolicy!=='open'||!configured?'渠道未允许注册':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!(channel==='password'?fields:externalFields)?.ready?'注册字段未就绪':'注册策略与字段已就绪'
+    const reason=app.status!=='active'?'应用已停用':!enabled(channel)?'渠道未允许注册':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!fields.ready?'注册字段未就绪':channel==='password'&&!fields.loginFields.length?'缺少可用登录标识':'注册策略与字段已就绪'
     return {channel,label,reason}
   })
-  return <Card><CardHeader><CardTitle><h2>自主注册配置检查</h2></CardTitle></CardHeader><CardContent><p className="note mb-2">下列为已保存配置的检查结果，不代表第三方平台真机认证或应用准入已通过。</p><Table headers={['注册渠道','当前配置状态']}>{channels.map(c=><TableRow key={c.channel}><TableCell>{c.label}</TableCell><TableCell>{c.reason}</TableCell></TableRow>)}</Table>{fields&&!fields.emailConfigured&&<p className="note danger-text mt-2">密码自主注册需要启用唯一邮箱字段；第三方注册仅要求已配置的必填字段。</p>}{fields?.missingWriteFields.length>0&&<p className="note danger-text mt-2">密码注册缺少写权限：{fields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}{externalFields?.missingWriteFields.length>0&&<p className="note danger-text mt-2">第三方注册缺少写权限：{externalFields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}<p className="note mt-2">注册与自动授权独立，若希望新用户注册后直接进入应用，还需配置适当的准入策略。</p></CardContent></Card>
+  return <Card><CardHeader><CardTitle><h2>自主注册配置检查</h2></CardTitle></CardHeader><CardContent><p className="note mb-2">下列为已保存配置的检查结果，不代表第三方平台真机认证或应用准入已通过。</p><Table headers={['注册渠道','当前配置状态']}>{channels.map(c=><TableRow key={c.channel}><TableCell>{c.label}</TableCell><TableCell>{c.reason}</TableCell></TableRow>)}</Table>{channels.some(c=>enabled(c.channel))&&fields.missingWriteFields.length>0&&<p className="note danger-text mt-2">注册缺少必填字段写权限：{fields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}{enabled('password')&&(!fields.loginFields.length?<p className="note danger-text mt-2">密码登录需要至少一个启用、唯一且可写的登录字段（邮箱或手机号）。</p>:<p className="note mt-2">可用登录标识：{fields.loginFields.map(f=>f.name).join(' / ')}。</p>)}<p className="note mt-2">注册与自动授权独立，若希望新用户注册后直接进入应用，还需配置适当的准入策略。</p></CardContent></Card>
 }
+
 function Protocol({app,reload}:{app:AppDetail;reload:()=>void}){
   const load=useData<AuthenticationCapabilities>('/admin/authentication-capabilities')
   return <DataState load={load}>{capabilities=><ProtocolConfiguration app={app} reload={reload} capabilities={capabilities}/>}</DataState>

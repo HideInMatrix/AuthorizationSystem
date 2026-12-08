@@ -119,8 +119,7 @@ export class IdentityResolver{
         if(options.registration===undefined)throw new AccountError('REGISTRATION_REQUIRED')
         if(phoneBinding)throw new AccountError('PHONE_BINDING_REQUIRED')
         if(phone&&await tx.orm.public.Person.where({username:phone}).first())throw new AccountError('PHONE_BINDING_REQUIRED')
-        if(passwordHash&&!phone&&!(options.registration as {email?:unknown})?.email)throw new AccountError('INVALID_USERNAME')
-        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,requireEmail:false,username:phone??undefined,passwordHash:passwordHash??await initialRegistrationHash(tx)})
+        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,verifiedMobile:phone,passwordHash:passwordHash??await initialRegistrationHash(tx)})
         id=personId;registered=true
       }
       const row=await account(tx,id)
@@ -140,9 +139,10 @@ export class IdentityResolver{
         if(other&&other.id!==id)throw new AccountError('PHONE_BINDING_REQUIRED')
         const existingPhones=await tx.orm.public.LoginIdentity.where({accountId:id,provider:'phone',namespace:'e164'}).all()
         if(existingPhones.some(p=>p.subject!==phone))throw new AccountError('PHONE_CHANGE_REQUIRES_ADMIN')
+        if(await persons.syncVerifiedMobile(tx,source,id,phone!))changed=true
         await put(phoneAlias,phoneId)
       }
-      const username=row.username??phone??(passwordHash?normalizeEmail(new PersonVault().open(row).extraFields.email):null)
+      const username=(phone&&normalizePhone(row.username)?phone:row.username)??phone??(passwordHash?normalizeEmail(new PersonVault().open(row).extraFields.email):null)
       if(username&&username!==row.username){
         const other=await tx.orm.public.Person.where({username}).first()
         if(other&&other.id!==id)throw new AccountError('USERNAME_EXISTS')

@@ -8,7 +8,7 @@ import { serializeId } from '#src/common/id'
 import { lockAccess } from '#src/access/lock'
 import {permitsChannel,providerKind,type RegistrationChannel} from '#src/access/channel-policy'
 import { hashPassword, verifyPassword, validatePassword, isInitialPassword, hashInitialPassword, verifyInitialPassword } from '#src/account/password'
-import {normalizeEmail,normalizeLogin,normalizePhone} from '#src/account/email'
+import {normalizeEmail,normalizeLogin,normalizePhone,normalizeMobileLogin} from '#src/account/email'
 import {digest,ProtocolSecrets} from '#src/oidc/secrets'
 import {PersonVault} from '#src/person/person-vault'
 import { PersonService } from '#src/person/person.service'
@@ -20,7 +20,7 @@ import {verifyPersonalPassword} from '#src/authentication/adapters/password'
 import type {VerifiedIdentity} from '#src/authentication/contracts'
 @Injectable()
 export class AccountService {
-  constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService){this.resolver=new IdentityResolver(ids,audit)}
+  constructor(private readonly db:DatabaseService,private readonly ids:SnowflakeService,private readonly audit:AuditService,private readonly persons:PersonService=new PersonService(db,ids,audit)){this.resolver=new IdentityResolver(ids,audit)}
   private readonly resolver:IdentityResolver
   async registrationSettings(){
     const row=await this.db.client.orm.public.RegistrationSettings.where({id:1}).first()
@@ -52,13 +52,14 @@ export class AccountService {
       const p=await tx.orm.public.Person.where({id:personId}).first()
       if(!p||p.status!=='active')throw new AccountError('PERSON_UNAVAILABLE')
       const email=normalizeEmail(new PersonVault().open(p).extraFields.email)
-      if(normalizePhone(username))throw new AccountError('INVALID_USERNAME')
+      if(username&&normalizePhone(username))await this.requireMobileUsername(tx,p.id,username)
       else if(email&&username&&username!==email)throw new AccountError('INVALID_USERNAME')
       else if(email&&!username&&binding)username=email
       if(p.passwordHash||await tx.orm.public.LoginIdentity.where({accountId:id}).first())throw new AccountError('ACCOUNT_EXISTS')
       const found=username?await tx.orm.public.Person.where({username}).first():null
       if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
       if(binding&&await tx.orm.public.LoginIdentity.where(binding).first())throw new AccountError('IDENTITY_BOUND')
+      if(username&&normalizeEmail(username))await this.persons.syncCredentialEmail(tx,source,id,username)
       const now=new Date()
       await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(now)})
       const row=await account(tx,id)
@@ -86,15 +87,26 @@ export class AccountService {
     if(!row)throw new AccountError('INVALID_CREDENTIALS')
     return dto(row)
   }
+  private async requireMobileUsername(tx:Transaction,id:bigint,username:string){
+    const row=await account(tx,id),profile=new PersonVault().open(row)
+    const rule=await tx.orm.public.PersonField.where({code:'mobile'}).first()
+    const proof=await tx.orm.public.LoginIdentity.where({provider:'phone',namespace:'e164',subject:username}).first()
+    if(normalizeMobileLogin(profile.mobile)!==username||!rule?.enabled||(!rule.uniqueEnabled&&proof?.accountId!==id)||proof&&proof.accountId!==id)throw new AccountError('INVALID_USERNAME')
+  }
   /** Internal administrative reset or independently verified account owner only. */
   async setPassword(source:OperationSource,id:bigint,usernameInput:string,password:string){
     const username=usernameOf(usernameInput),passwordHash=await hashPassword(password)
     await this.audit.mutate(source,{action:'account.password.set',resourceType:'account',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await account(tx,id)
-      const email=normalizeEmail(new PersonVault().open(row).extraFields.email)
-      if(normalizePhone(username)){if(!await tx.orm.public.LoginIdentity.where({accountId:id,provider:'phone',namespace:'e164',subject:username}).first())throw new AccountError('INVALID_USERNAME')}else if(email&&username!==email)throw new AccountError('INVALID_USERNAME')
+      const profile=new PersonVault().open(row),email=normalizeEmail(profile.extraFields.email)
       const found=await tx.orm.public.Person.where({username}).first()
       if(found&&found.id!==id)throw new AccountError('USERNAME_EXISTS')
+      if(normalizePhone(username)){
+        await this.requireMobileUsername(tx,id,username)
+      }else{
+        if(email&&username!==email)throw new AccountError('INVALID_USERNAME')
+        await this.persons.syncCredentialEmail(tx,source,id,username)
+      }
       await tx.orm.public.Person.where({id}).update({username,passwordHash,...source.updatedFields(new Date())})
     })
   }
@@ -194,10 +206,10 @@ export class AccountService {
       if(!bindings.some(r=>r.id===loginId))throw new AccountError('NOT_FOUND')
       const removed=bindings.find(r=>r.id===loginId)!
       const remaining=bindings.filter(r=>r.id!==loginId)
-      const username=removed.provider==='phone'&&row.username===removed.subject?normalizeEmail(new PersonVault().open(row).extraFields.email):row.username
+      const username=removed.provider==='phone'&&row.username===removed.subject&&row.registrationMethod!=='password'?normalizeEmail(new PersonVault().open(row).extraFields.email):row.username
       const conflict=username&&username!==row.username?await tx.orm.public.Person.where({username}).first():null
       const nextUsername=conflict&&conflict.id!==id?null:username
-      const hasPersonalPassword=!!row.passwordHash&&!isInitialPassword(row.passwordHash)&&((nextUsername&&!normalizePhone(nextUsername))||remaining.some(r=>r.provider==='phone'))
+      const hasPersonalPassword=!!row.passwordHash&&!isInitialPassword(row.passwordHash)&&(!!nextUsername||remaining.some(r=>r.provider==='phone'&&r.subject===normalizeMobileLogin(new PersonVault().open(row).mobile)))
       if(row.status==='active'&&!remaining.some(r=>r.provider!=='phone')&&!hasPersonalPassword)throw new AccountError('LAST_LOGIN_REQUIRED')
       await tx.orm.public.LoginIdentity.where({id:loginId}).delete()
       await tx.orm.public.Person.where({id}).update({username:nextUsername,...source.updatedFields(new Date())})

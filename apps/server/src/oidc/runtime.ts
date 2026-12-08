@@ -23,7 +23,7 @@ import {registerExtensionGrants} from '#src/oidc/grants/registry'
 import {issueExternalSession} from '#src/oidc/grants/session'
 import {authenticationRegistry} from '#src/authentication/registry'
 import {identityKey,type VerifiedIdentity as FederatedIdentity} from '#src/authentication/contracts'
-import {isBase,registrationFieldStatus} from '#src/person/person-fields'
+import {isBase,registrationFieldPlan} from '#src/person/person-fields'
 
 function env(name:string){const value=process.env[name];if(!value)throw new Error(name+' is required');return value}
 const escape=(value:unknown)=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
@@ -293,21 +293,22 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }
     await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
   }
-  private async registrationForm(appId:bigint,requireEmail=false){
+  private async registrationForm(appId:bigint,password=false){
     const app=await this.access.getApp(appId)
     if(app.registrationPolicy!=='open')return null
     const allowed=await this.access.fieldCodes(appId,'write')
     const rules=(await this.persons.listFields()).filter(f=>f.enabled)
-    if(!registrationFieldStatus(rules,allowed,requireEmail).ready)return null
-    return rules.filter(f=>allowed.has(f.code)).map(f=>{
-      const label=escape(f.code==='email'?'邮箱（登录账号）':f.name),name='field_'+escape(f.code),required=f.required||(requireEmail&&f.code==='email')?' required':''
+    const plan=registrationFieldPlan(rules,allowed)
+    if(!plan.ready||password&&!plan.loginFields.length)return null
+    return plan.fields.map(f=>{
+      const label=escape(f.name),name='field_'+escape(f.code),required=f.required?' required':''
       const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
       if(f.type==='single_select'||f.type==='boolean'){
         const values=f.type==='boolean'?[{code:'true',name:'是'},{code:'false',name:'否'}]:options
         return '<label>'+label+'<select name="'+name+'"'+required+'><option value="">请选择</option>'+values.map(o=>'<option value="'+escape(o.code)+'">'+escape(o.name)+'</option>').join('')+'</select></label>'
       }
       return '<label>'+label+(f.type==='multi_select'?'（以逗号分隔选项编码）':'')+'<input name="'+name+'"'+required+' maxlength="'+(f.code==='email'?254:1000)+'"'+(f.code==='email'?' type="email" autocomplete="email"':f.type==='date'?' type="date"':'')+'></label>'
-    }).join('')
+    }).join('')+(password?'<p class="help">请至少填写一项可用登录标识：'+escape(plan.loginFields.map(f=>f.name).join(' / '))+'。同时填写时优先使用邮箱。手机号仅作为账号名，不代表已验证号码归属。</p>':'')
   }
   private async registrationValues(appId:bigint,data:URLSearchParams){
     const allowed=await this.access.fieldCodes(appId,'write')
@@ -414,7 +415,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     const action='/oidc/interaction/'+encodeURIComponent(uid)
     if(details.prompt.name==='login'){
       const message=error?'<p role="alert">'+escape(error)+'</p>':''
-      const loginFields='<label>邮箱 / 已验证手机号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
+      const loginFields='<label>邮箱 / 手机号<input name="username" required maxlength="254" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="512" autocomplete="current-password"></label>'
       if(client.clientId===ADMIN_CLIENT){
         const proof=await this.portalPending(uid)
         if(proof){
@@ -623,7 +624,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           try{
             const input=await this.registrationValues(appId,data)
             account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('password')??'')
-          }catch{await this.render(req,res,uid,'无法注册。请检查邮箱、密码和资料；已有人员档案请联系管理员核验。','password_register');return}
+          }catch{await this.render(req,res,uid,'无法注册。请检查登录标识、密码和资料；已有人员档案请联系管理员核验。','password_register');return}
           if(!await this.admitLogin(account.personId,clientId,'password',undefined,true))return response(res,403,'<h1>统一认证中心</h1><p>注册成功，账号已激活；当前应用需要管理员授权。</p>')
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false});return
         }

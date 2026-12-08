@@ -12,12 +12,19 @@ export type BaseField = typeof BASE_FIELDS[number]
 const reserved = new Set(['id','personId','status','extraFields','createdAt','updatedAt','createdAppId','createdBy','updatedAppId','updatedBy','__proto__','constructor','prototype'])
 export const isBase = (code: string): code is BaseField => BASE_FIELDS.some(x=>x===code)
 
-/** Shared readiness check for the central registration page and administrator diagnostics. */
-export function registrationFieldStatus(rules:readonly Pick<FieldRule,'code'|'name'|'type'|'enabled'|'required'|'uniqueEnabled'>[],writable:ReadonlySet<string>,requireEmail=true){
-  const enabled=rules.filter(f=>f.enabled)
-  const emailConfigured=enabled.some(f=>f.code==='email'&&f.type==='text'&&f.uniqueEnabled)
-  const missingWriteFields=enabled.filter(f=>(f.required||(requireEmail&&f.code==='email'))&&!writable.has(f.code)).map(f=>({code:f.code,name:f.name}))
-  return {ready:(!requireEmail||emailConfigured)&&missingWriteFields.length===0,emailConfigured,missingWriteFields}
+/** One plan for every registration channel. Password credentials need a
+ * unique login identifier, not another mandatory profile field. */
+export const LOGIN_FIELDS=['email','mobile'] as const
+type RegistrationRule=Pick<FieldRule,'code'|'name'|'type'|'enabled'|'required'|'uniqueEnabled'>
+export function registrationFieldPlan<T extends RegistrationRule>(rules:readonly T[],writable:ReadonlySet<string>){
+  const enabled=rules.filter(f=>f.enabled),fields=enabled.filter(f=>writable.has(f.code))
+  const missingWriteFields=enabled.filter(f=>f.required&&!writable.has(f.code)).map(f=>({code:f.code,name:f.name}))
+  const loginFields=LOGIN_FIELDS.flatMap(code=>fields.filter(f=>f.code===code&&f.type==='text'&&f.uniqueEnabled).map(f=>({code,name:f.name})))
+  return {ready:missingWriteFields.length===0,missingWriteFields,loginFields,fields}
+}
+export function registrationFieldStatus(rules:readonly RegistrationRule[],writable:ReadonlySet<string>){
+  const {ready,missingWriteFields,loginFields}=registrationFieldPlan(rules,writable)
+  return {ready,missingWriteFields,loginFields}
 }
 
 export class PersonError extends Error {

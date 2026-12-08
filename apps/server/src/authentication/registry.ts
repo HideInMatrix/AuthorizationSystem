@@ -6,7 +6,7 @@ import {wecomAdapter} from '#src/authentication/adapters/wecom'
 import {text} from '#src/authentication/adapters/shared'
 
 const builtIn:ChannelDescriptor[]=[
-  {id:'password',label:'邮箱 / 密码',providerKind:null,browser:true,registration:true},
+  {id:'password',label:'账号 / 密码',providerKind:null,browser:true,registration:true},
   {id:'sso',label:'统一 SSO 会话',providerKind:null,browser:true,registration:false},
 ]
 /** Explicit trusted code registration; no runtime uploaded plugins or URLs. */

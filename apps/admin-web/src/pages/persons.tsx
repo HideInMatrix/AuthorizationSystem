@@ -14,7 +14,7 @@ import {PageTitle,InlineAction,ActionGroup,DataState,Table,Status,Id,Input,Selec
 
 function fieldValue(field:FieldDef,person:Person|undefined){
   if(!person)return null
-  return ['name','mobile','idCard','email'].includes(field.code)?person[field.code as 'name'|'mobile'|'idCard'|'email']:person.extraFields[field.code]
+  return field.builtIn?person[field.code as 'name'|'mobile'|'idCard'|'email']:person.extraFields[field.code]
 }
 function DynamicInput({field,person}:{field:FieldDef;person?:Person}){
   const v=fieldValue(field,person),name=field.code,label=field.name+(field.required?' *':'')
@@ -22,14 +22,14 @@ function DynamicInput({field,person}:{field:FieldDef;person?:Person}){
   if(field.type==='single_select')return <Field label={label}><Select name={name} defaultValue={String(v??'')} required={field.required}><SelectItem value="">请选择</SelectItem>{field.options?.map(o=><SelectItem key={o.code} value={o.code}>{o.name}</SelectItem>)}</Select></Field>
   if(field.type==='multi_select')return <Field label={label} help="打开下拉列表，可连续选择多个选项"><Select name={name} multiple defaultValue={Array.isArray(v)?v.map(String):[]} required={field.required}>{field.options?.map(o=><SelectItem key={o.code} value={o.code}>{o.name}</SelectItem>)}</Select></Field>
   if(field.type==='date')return <Field label={label}><DatePicker name={name} defaultValue={String(v??'')} required={field.required}/></Field>
-  return <Field label={label} help={field.type==='number'?'使用精确十进制文本':field.type==='datetime'?'例如 2026-12-01T09:00:00+08:00':undefined}><Input name={name} defaultValue={String(v??'')} type={field.code==='email'?'email':'text'} required={field.required} maxLength={1000}/></Field>
+  return <Field label={label} help={field.type==='number'?'使用精确十进制文本':field.type==='datetime'?'例如 2026-12-01T09:00:00+08:00':undefined}><Input name={name} defaultValue={String(v??'')} type={field.code==='email'?'email':field.code==='mobile'?'tel':'text'} required={field.required} maxLength={1000}/></Field>
 }
 function personBody(data:FormData,fields:FieldDef[]){
   const body:Record<string,unknown>={},extraFields:Record<string,unknown>={}
   for(const f of fields.filter(f=>f.enabled)){
     const str=value(data,f.code)
     const v=f.type==='multi_select'?data.getAll(f.code).map(String):str===''?null:f.type==='boolean'?str==='true':str
-    if(['name','mobile','idCard','email'].includes(f.code))body[f.code]=v;else extraFields[f.code]=v
+    if(f.builtIn)body[f.code]=v;else extraFields[f.code]=v
   }
   if(Object.keys(extraFields).length)body.extraFields=extraFields
   return body

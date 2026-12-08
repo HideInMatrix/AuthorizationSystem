@@ -1,0 +1,19 @@
+/* Fixed operation slots: both header and controls share the same left edge. */
+.person-field-table {
+  min-width: 940px;
+}
+.person-field-table th:last-child,
+.person-field-table td:last-child {
+  width: 144px;
+  min-width: 144px;
+  text-align: left;
+  white-space: nowrap;
+}
+.person-field-actions {
+  display: grid;
+  grid-template-columns: 32px 64px;
+  gap: 12px;
+  align-items: center;
+  justify-items: start;
+  justify-content: start;
+}

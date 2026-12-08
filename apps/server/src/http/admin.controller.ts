@@ -110,7 +110,7 @@ export class AdminController{
   @Get('persons/:id')
   async person(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'person.read',{personId});const {admin}=await this.auth.adminIdentity(h);return {...await this.persons.get(personId),...await this.access.personSources(personId,admin.kind==='super'||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read')))}}
   @Patch('persons/:id')
-  async updatePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){const personId=parseId(id),c=await this.auth.admin(h,'person.write',{personId});return this.persons.update(c.source,personId,body)}
+  async updatePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){const personId=parseId(id),c=await this.auth.admin(h,'person.write',{personId});return this.persons.update(c.source,personId,body,tx=>this.storage.revokeInTransaction(tx,personId))}
   @Delete('persons/:id')
   async deletePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),personId=parseId(id),body=only(input,['confirmId'])
@@ -155,6 +155,11 @@ export class AdminController{
   @Patch('person-fields/:id')
   async updateField(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<PersonService['updateField']>[2]){
     const c=await this.auth.admin(h);return this.persons.updateField(c.source,parseId(id),input)
+  }
+  @Delete('person-fields/:id')
+  async deleteField(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['confirmCode'])
+    return this.persons.deleteField(c.source,parseId(id),body.confirmCode)
   }
   @Get('identity-types')
   async identityTypes(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.affiliation.listIdentityTypes(true)}
@@ -318,7 +323,7 @@ export class AdminController{
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),registrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write')),externalRegistrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write'),false),grants:await this.access.grants(appId)}
+    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),registrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write')),grants:await this.access.grants(appId)}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){

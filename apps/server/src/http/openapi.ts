@@ -17,7 +17,7 @@ const obj=(properties:Record<string,Schema>,required=Object.keys(properties),ext
 const optional=(properties:Record<string,Schema>)=>obj(properties,[])
 const status=en('active','disabled'),name={type:'string',minLength:1,maxLength:200},code={type:'string',pattern:'^[a-zA-Z][a-zA-Z0-9_]{0,63}$'}
 const password={type:'string',format:'password',minLength:12,maxLength:512,writeOnly:true}
-const username={type:'string',maxLength:254,description:'规范邮箱或已验证的 E.164 手机号登录名'}
+const username={type:'string',maxLength:254,description:'规范邮箱或手机号登录名（号码归属需独立验证）'}
 const provider=en(...authenticationRegistry.kinds())
 const adapterOptions:Schema={type:'object',additionalProperties:str}
 const channelDescriptor=obj({id:str,label:str,registration:bool,providerKind:nullable(str),browser:bool},['id','label','registration','providerKind','browser'])
@@ -45,8 +45,8 @@ const schemas:Record<string,Schema>={
   Person:obj({personId:id,...personFields,status,createdAt:date,updatedAt:date}),
   PersonMatch:obj({personId:id,result:en('created','matched')}),
   Organization:obj({id,parentId:nullable(id),name,createdAt:date,updatedAt:date}),
-  Field:obj({id,code,...fieldMutable,createdAt:date,updatedAt:date},['id','code',...Object.keys(fieldMutable)]),
-  AppField:obj({id,code,...fieldMutable,createdAt:date,updatedAt:date,canRead:bool,canWrite:bool},['id','code',...Object.keys(fieldMutable),'canRead','canWrite']),
+  Field:obj({id,code,builtIn:bool,...fieldMutable,createdAt:date,updatedAt:date},['id','code','builtIn',...Object.keys(fieldMutable)]),
+  AppField:obj({id,code,builtIn:bool,...fieldMutable,createdAt:date,updatedAt:date,canRead:bool,canWrite:bool},['id','code','builtIn',...Object.keys(fieldMutable),'canRead','canWrite']),
   IdentityType:obj({id,code,name,enabled:bool,createdAt:date,updatedAt:date}),
   RelationType:obj({id,code,forwardName:name,reverseName:name,enabled:bool,createdAt:date,updatedAt:date}),
   Identity:obj({identityTypeId:id,code,name,enabled:bool,organizationId:id,organizationName:name}),
@@ -70,7 +70,7 @@ const schemas:Record<string,Schema>={
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
 schemas.ApplicationListItem=obj({...schemas.Application.properties as Record<string,Schema>,protocols:arr(str),configurationReady:bool,clientMode:nullable(en('public','confidential'))})
-schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,available:arr(loginChannel)}),registrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),externalRegistrationFields:obj({ready:bool,emailConfigured:bool,missingWriteFields:arr(obj({code,name}))}),grants:ref('Grants')})
+schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,available:arr(loginChannel)}),registrationFields:obj({ready:bool,missingWriteFields:arr(obj({code,name})),loginFields:arr(obj({code:en('email','mobile'),name}))}),grants:ref('Grants')})
 const paths:Record<string,Record<string,unknown>>={}
 type Method='get'|'post'|'put'|'patch'|'delete'
 const paging=[{name:'page',in:'query',schema:{type:'integer',minimum:1,maximum:1000000,default:1}},{name:'pageSize',in:'query',schema:{type:'integer',minimum:1,maximum:100,default:20}}]
@@ -129,6 +129,7 @@ admin('delete','/persons/{id}/organizations/{org}','unbind','解除归属',ok)
 admin('get','/person-fields','fields','人员字段',arr(ref('Field')))
 admin('post','/person-fields','createField','新建字段',ref('Field'),obj({code,...fieldMutable},['code','name','type']))
 admin('patch','/person-fields/{id}','updateField','修改字段',ref('Field'),optional(fieldPatch))
+admin('delete','/person-fields/{id}','deleteField','永久删除自定义人员字段及关联数据',obj({ok:bool,affectedPersons:integer}),obj({confirmCode:code}))
 admin('get','/identity-types','identityTypes','身份类型',arr(ref('IdentityType')))
 admin('post','/identity-types','createIdentityType','新建身份类型',ref('IdentityType'),obj({code,name,enabled:bool},['code','name']))
 admin('patch','/identity-types/{id}','updateIdentityType','修改身份类型',ref('IdentityType'),optional({name,enabled:bool}))
@@ -180,6 +181,7 @@ admin('put','/administrators/{id}','setAdmin','配置管理员',ok,obj({kind:adm
 admin('get','/audit-logs','logs','审计日志',totalList(ref('Audit')),undefined,[...paging,...['resource','result','action','from','to'].map(name=>({name,in:'query',schema:str}))])
 route('post','/v1/auth/wecom/workbench/start','wecom_workbench_start','企业微信工作台免登授权地址',obj({authorizationUrl:{type:'string',format:'uri'},state:str,expiresIn:integer}),obj({redirectUri:{type:'string',format:'uri'},nonce:{type:'string',pattern:'^[A-Za-z0-9_-]{16,128}$'}}),[],'仅机密应用的 Client Credentials 访问令牌；redirectUri 必须精确登记且 HTTPS。第三方后端保存 state 和 nonce 并绑定浏览器会话，回调后使用 wecom-workbench-code 扩展授权交换令牌。')
 route('get','/v1/me/profile','self_profile','个人中心身份、管理权限及自己的账号信息',ref('PersonalProfile'))
+route('get','/v1/me/person-fields','self_person_fields','本人可读人员字段及值',arr(obj({id,code,name,type:fieldType,options:fieldMutable.options,value:dynamic})),undefined,[],'仅中心个人或管理员会话；姓名及内置应用已授予读取权限的启用字段。')
 route('get','/v1/me/identities','self_identities','本人第三方身份及可绑定提供方',obj({secure:bool,bindings:arr(ref('LoginIdentity')),providers:arr(obj({id,name,label:str,bound:bool}))}))
 route('post','/v1/me/identities/start','self_identity_start','发起本人第三方身份验证',obj({authorizationUrl:{type:'string',format:'uri'},verifier:str,expiresIn:integer}),obj({providerId:id}))
 route('post','/v1/me/identities/finish','self_identity_finish','确认绑定已验证第三方身份',ok,obj({ticket:str,verifier:str}))
