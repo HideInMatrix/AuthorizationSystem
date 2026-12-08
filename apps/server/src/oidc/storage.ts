@@ -7,6 +7,7 @@ import type { OperationSource } from '#src/common/operation-source'
 import { serializeId,parseId } from '#src/common/id'
 import { ProtocolSecrets,digest } from '#src/oidc/secrets'
 import { isDeletedApplication } from '#src/access/application-lifecycle'
+import {CENTER_APP_ID,CENTER_CLIENT_ID} from '#src/access/center-application'
 import { lockStorage,recordClient } from '#src/oidc/application-records'
 import { OidcRegistry } from '#src/oidc/registry.service'
 const SESSION_TTL=86400
@@ -96,10 +97,23 @@ export class OidcStorage {
   async sessions(accountId:bigint){
     serializeId(accountId)
     const rows=await this.db.client.orm.public.OidcRecord.where({model:'Session',accountId:String(accountId)}).all()
-    return rows.filter(r=>r.uid&&r.expiresAt.getTime()>Date.now()).map(r=>{
+    const sessions=rows.filter(r=>r.uid&&r.expiresAt.getTime()>Date.now()).map(r=>{
       const p=this.secrets.open<AdapterPayload>(r.cipher,r.model+':'+r.keyHash)
       return {id:r.uid!,createdAt:p.iat?new Date(p.iat*1000).toISOString():null,expiresAt:r.expiresAt.toISOString(),clients:Object.keys(p.authorizations??{})}
     })
+    // Resolve only clients actually present in these sessions, once per client.
+    // Do not load credentials or a global application catalog into the response.
+    const clientIds=[...new Set(sessions.flatMap(s=>s.clients))]
+    const names=new Map<string,string>()
+    for(let offset=0;offset<clientIds.length;offset+=20){
+      await Promise.all(clientIds.slice(offset,offset+20).map(async clientId=>{
+        let id:bigint
+        try{id=clientId===CENTER_CLIENT_ID?CENTER_APP_ID:parseId(clientId)}catch{return}
+        const app=await this.db.client.orm.public.Application.where({id}).first()
+        if(app&&!isDeletedApplication(app))names.set(clientId,app.name)
+      }))
+    }
+    return sessions.map(s=>({...s,clients:s.clients.map(clientId=>({clientId,name:names.get(clientId)??null}))}))
   }
   async revoke(source:OperationSource,accountId:bigint,uid?:string){
     serializeId(accountId)

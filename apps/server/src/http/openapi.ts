@@ -55,7 +55,7 @@ const schemas:Record<string,Schema>={
   RelationInput:obj({relationTypeId:id,relatedPersonId:id,direction:en('in','out')}),
   Account:obj({personId:id,username:nullable(str),hasPassword:bool,initialPassword:bool,status,createdAt:date,updatedAt:date}),
   LoginIdentity:obj({id,provider:str,namespace:str,createdAt:date}),
-  Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(str)}),
+  Session:obj({id:str,createdAt:nullable(date),expiresAt:date,clients:arr(obj({clientId:str,name:nullable(str)}))}),
   Revoke:obj({revoked:integer}),
   Application:obj({id,system:bool,name,url:appMutable.url,status,registrationPolicy:appMutable.registrationPolicy,accessPolicy:appMutable.accessPolicy,updatedAt:date,authConfig:obj({returnIdentities:bool,channelPolicy})}),
   OidcConfig:obj({clientId:id,mode:en('public','confidential'),redirectUris:arr(str),hasSecret:bool}),

@@ -16,7 +16,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.8
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.9
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -85,7 +85,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.8
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.9
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"

@@ -142,3 +142,7 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 - GET /oidc/identity-binding/callback：交换真实平台身份，返回固定后台地址及短期确认票据；不建立绑定，不切换登录账号。回调状态一次性使用。
 - POST /api/v1/me/identities/finish：提交 ticket 和 verifier，由服务端验证当前账号、原会话、短期凭证、提供方与渠道版本，并在事务中绑定本人；不接受目标人员 ID 或手工平台身份。
 - DELETE /api/v1/me/identities/{id}：仅解除本人绑定，返回 reauthRequired。复用最后登录方式保护、会话撤销及审计，不允许操作他人身份。
+
+### 会话列表应用名称
+
+个人及管理员会话列表共用 Session DTO：clients 为对象数组，每项包含 clientId 和 name（实时应用名称，无法解析时 null）。内置 authsys-admin 映射保留应用 ID 1。仅解析当前人员会话实际记录的客户端，不读取或返回应用密钥及完整应用目录；应用改名即时反映，应用停用/删除的协议撤销逻辑不变。此字段表示会话内授权记录，不代表业务应用自身会话实时在线。
