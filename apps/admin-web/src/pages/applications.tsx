@@ -1,6 +1,6 @@
 import {CenterApplicationConfig} from './center-application-config'
 import {ApplicationAuthenticationCards} from '../components/application-authentication-cards'
-import {ChannelPolicyFields} from '../components/application-channel-policy'
+import {ChannelPolicyFields,registrationSettings} from '../components/application-channel-policy'
 import {Card,CardHeader,CardTitle,CardContent,CardFooter} from '../components/ui/card'
 import './application-editor.css'
 import {TaskLayout,Inspector,SettingsLayout} from '../components/task-layout'
@@ -84,7 +84,6 @@ function ApplicationBasicFields({app,creating=false}:{app?:App;creating?:boolean
  return <div className="application-basic-fields">
   <Field label="应用名称"><Input name="name" required maxLength={200} defaultValue={app?.name}/></Field>
   <Field label="应用 URL"><Input name="url" type="url" placeholder="https://app.example.com" defaultValue={app?.url??''}/></Field>
-  <Field label="注册策略"><Select name="registrationPolicy" defaultValue={app?.registrationPolicy??'closed'}><SelectItem value="closed">关闭注册</SelectItem><SelectItem value="open">开放注册</SelectItem></Select></Field>
   <Field label="应用准入"><Select name="accessPolicy" defaultValue={app?.accessPolicy??'auto'}><SelectItem value="auto">自动授权（推荐）</SelectItem><SelectItem value="authorized">指定授权</SelectItem><SelectItem value="authenticated">认证后访问</SelectItem></Select></Field>
   {creating?<Field label="客户端类型"><ClientModeSelect name="clientMode"/></Field>:<Field label="应用状态"><Select name="status" defaultValue={app?.status??'active'}><SelectItem value="active">启用</SelectItem><SelectItem value="disabled">停用</SelectItem></Select></Field>}
   <div className="application-basic-option"><Check name="returnIdentities" label="UserInfo 返回身份及其组织节点" defaultChecked={app?.authConfig.returnIdentities??false}/></div>
@@ -94,13 +93,13 @@ function ClientModeSelect({name,mode='confidential'}:{name:string;mode?:'public'
  return <Select name={name} defaultValue={mode}><SelectItem value="confidential">机密客户端（服务端）</SelectItem><SelectItem value="public">公开客户端（浏览器 / 原生应用）</SelectItem></Select>
 }
 function basicPayload(data:FormData){
- return {name:value(data,'name'),url:value(data,'url')||null,registrationPolicy:value(data,'registrationPolicy'),accessPolicy:value(data,'accessPolicy'),returnIdentities:checked(data,'returnIdentities')}
+ return {name:value(data,'name'),url:value(data,'url')||null,accessPolicy:value(data,'accessPolicy'),returnIdentities:checked(data,'returnIdentities')}
 }
 function CreateApplicationForm({capabilities,cancel,onCreated}:{capabilities:AuthenticationCapabilities;cancel:()=>void;onCreated:(app:App)=>void}){
- const [policy,setPolicy]=useState<ChannelPolicy>(()=>capabilities.policyProfiles.business.defaultPolicy),actions=useActions()
+ const [policy,setPolicy]=useState<ChannelPolicy>(()=>({...capabilities.policyProfiles.business.defaultPolicy,registration:[]})),actions=useActions()
  return <Form className="application-editor" onSubmit={data=>actions.run(async()=>{
   if(!policy.login.length)throw Error('至少选择一种登录方式')
-  const app=await api<App>('/admin/applications','POST',{...basicPayload(data),clientMode:value(data,'clientMode'),channelPolicy:policy})
+  const app=await api<App>('/admin/applications','POST',{...basicPayload(data),clientMode:value(data,'clientMode'),...registrationSettings(policy)})
   onCreated(app)
  })}>
   <div className="application-create-grid">
@@ -150,7 +149,7 @@ function RegistrationReadiness({app,descriptors}:{app:AppDetail;descriptors:Chan
   const fields=app.registrationFields,externalFields=app.externalRegistrationFields
   const channels=descriptors.filter(c=>c.registration&&(!c.providerKind||app.externalProviders.some(p=>p.kind===c.providerKind))).map(({id:channel,label})=>{
     const configured=app.channels.policy.registration.includes(channel )
-    const reason=app.status!=='active'?'应用已停用':app.registrationPolicy!=='open'?'基本设置未开放注册':!configured?'渠道未允许注册':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!(channel==='password'?fields:externalFields)?.ready?'注册字段未就绪':'注册策略与字段已就绪'
+    const reason=app.status!=='active'?'应用已停用':app.registrationPolicy!=='open'||!configured?'渠道未允许注册':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!(channel==='password'?fields:externalFields)?.ready?'注册字段未就绪':'注册策略与字段已就绪'
     return {channel,label,reason}
   })
   return <Card><CardHeader><CardTitle><h2>自主注册配置检查</h2></CardTitle></CardHeader><CardContent><p className="note mb-2">下列为已保存配置的检查结果，不代表第三方平台真机认证或应用准入已通过。</p><Table headers={['注册渠道','当前配置状态']}>{channels.map(c=><TableRow key={c.channel}><TableCell>{c.label}</TableCell><TableCell>{c.reason}</TableCell></TableRow>)}</Table>{fields&&!fields.emailConfigured&&<p className="note danger-text mt-2">密码自主注册需要启用唯一邮箱字段；第三方注册仅要求已配置的必填字段。</p>}{fields?.missingWriteFields.length>0&&<p className="note danger-text mt-2">密码注册缺少写权限：{fields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}{externalFields?.missingWriteFields.length>0&&<p className="note danger-text mt-2">第三方注册缺少写权限：{externalFields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}<p className="note mt-2">注册与自动授权独立，若希望新用户注册后直接进入应用，还需配置适当的准入策略。</p></CardContent></Card>

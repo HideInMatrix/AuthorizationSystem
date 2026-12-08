@@ -146,3 +146,5 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 ### 会话列表应用名称
 
 个人及管理员会话列表共用 Session DTO：clients 为对象数组，每项包含 clientId 和 name（实时应用名称，无法解析时 null）。内置 authsys-admin 映射保留应用 ID 1。仅解析当前人员会话实际记录的客户端，不读取或返回应用密钥及完整应用目录；应用改名即时反映，应用停用/删除的协议撤销逻辑不变。此字段表示会话内授权记录，不代表业务应用自身会话实时在线。
+
+管理端新建及认证接入页面统一由 channelPolicy.registration 推导 registrationPolicy，并在同一请求提交两者；非空为 open，空为 closed。基本设置不再独立提交 registrationPolicy。保留服务端应用级注册门槛及既有 API 契约；注册最终仍须满足渠道、提供方及字段权限等条件。

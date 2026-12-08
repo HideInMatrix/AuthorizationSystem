@@ -4,7 +4,7 @@ import {Card,CardHeader,CardTitle,CardContent,CardFooter} from './ui/card'
 import {Button} from './ui/button'
 import {api,useData} from '../lib/api'
 import type {AppDetail,AuthProvider,AuthenticationCapabilities,ChannelPolicy} from '../lib/types'
-import {ChannelPolicyFields} from './application-channel-policy'
+import {ChannelPolicyFields,effectiveChannelPolicy,registrationSettings} from './application-channel-policy'
 import {DataState,Field,Form,InlineAction,Select,SelectItem,Status,useActions} from './layout'
 import './application-authentication-cards.css'
 
@@ -12,11 +12,9 @@ export function ApplicationAuthenticationCards({app,reload}:{app:AppDetail;reloa
  const capabilities=useData<AuthenticationCapabilities>('/admin/authentication-capabilities')
  const catalog=useData<AuthProvider[]>('/admin/auth-providers')
  const actions=useActions()
- const [policy,setPolicy]=useState<ChannelPolicy>(app.channels.policy)
+ const [policy,setPolicy]=useState<ChannelPolicy>(()=>effectiveChannelPolicy(app.channels.policy,app.registrationPolicy))
  const [providerId,setProviderId]=useState('')
- const [registrationPolicy,setRegistrationPolicy]=useState(app.registrationPolicy)
- useEffect(()=>setRegistrationPolicy(app.registrationPolicy),[app.registrationPolicy])
- const savedPolicy=JSON.stringify(app.channels.policy)
+ const savedPolicy=JSON.stringify(effectiveChannelPolicy(app.channels.policy,app.registrationPolicy))
  useEffect(()=>{setPolicy(JSON.parse(savedPolicy) as ChannelPolicy)},[savedPolicy])
  const path='/admin/applications/'+app.id
  const allowed=capabilities.data?.policyProfiles[app.system?'center':'business'].allowedLogin??[]
@@ -24,7 +22,7 @@ export function ApplicationAuthenticationCards({app,reload}:{app:AppDetail;reloa
  const label=(kind:string)=>capabilities.data?.providers.find(p=>p.kind===kind)?.label??kind
  const candidates=(catalog.data??[]).filter(p=>p.enabled&&supported.some(c=>c.providerKind===p.kind)&&!app.externalProviders.some(q=>q.kind===p.kind))
  const selected=candidates.some(p=>p.id===providerId)?providerId:''
- const dirty=JSON.stringify(policy)!==savedPolicy||app.system&&registrationPolicy!==app.registrationPolicy
+ const dirty=JSON.stringify(policy)!==savedPolicy
  return <div className="center-config-grid">
    <Card className="center-config-card">
     <CardHeader><CardTitle><h2><Link2 size={17} aria-hidden="true"/>第三方登录提供方</h2></CardTitle>
@@ -50,10 +48,9 @@ export function ApplicationAuthenticationCards({app,reload}:{app:AppDetail;reloa
     <Form className="center-config-form" onSubmit={()=>actions.run(async()=>{
       if(!policy.login.length)throw Error('至少选择一种登录方式')
       if(!app.system&&!await actions.confirm('保存渠道策略会撤销本应用现有协议凭证及未完成的认证请求，但保留已获得的应用授权。继续？'))return false
-      await api(path,'PATCH',{channelPolicy:policy,...(app.system?{registrationPolicy}:{})});reload()
+      await api(path,'PATCH',registrationSettings(policy));reload()
     },app.system?'登录方式已保存':'渠道配置已保存')}>
      <CardContent>
-      {app.system&&<Field label="注册策略"><Select name="registrationPolicy" value={registrationPolicy} onValueChange={v=>setRegistrationPolicy(v as typeof registrationPolicy)}><SelectItem value="closed">关闭注册</SelectItem><SelectItem value="open">开放注册</SelectItem></Select></Field>}
       <DataState load={capabilities}>{data=><ChannelPolicyFields policy={policy} onChange={setPolicy} available={app.channels.available} providers={app.externalProviders} capabilities={data} system={app.system} busy={actions.busy}/>}</DataState>
      </CardContent>
      <CardFooter className="center-config-footer">{dirty&&<span className="center-config-dirty" role="status">未保存</span>}<Button type="submit" className="center-config-primary" disabled={actions.busy||capabilities.loading||!!capabilities.error}>{actions.busy&&<LoaderCircle size={15} className="animate-spin"/>}保存渠道策略</Button></CardFooter>

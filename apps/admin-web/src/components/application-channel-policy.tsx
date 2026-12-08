@@ -2,6 +2,16 @@ import type {AuthenticationCapabilities,AuthProvider,ChannelPolicy,LoginChannel}
 import {Check} from './layout'
 import './application-channel-policy.css'
 
+// Registration is configured only through the channel editor. Keep the API's
+// application-wide gate synchronized; never reopen a previously closed app
+// merely because a dormant channel flag exists in its stored configuration.
+export function registrationSettings(policy:ChannelPolicy){
+ return {channelPolicy:policy,registrationPolicy:policy.registration.length?'open' as const:'closed' as const}
+}
+export function effectiveChannelPolicy(policy:ChannelPolicy,registrationPolicy:'open'|'closed'){
+ return registrationPolicy==='open'?policy:{...policy,registration:[]}
+}
+
 const operations: (keyof ChannelPolicy)[]=['login','registration','autoGrant']
 const labels:Record<keyof ChannelPolicy,string>={login:'登录',registration:'注册',autoGrant:'自动授权'}
 
