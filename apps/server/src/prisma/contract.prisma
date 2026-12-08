@@ -9,8 +9,9 @@ model Person {
   name String?
   mobile String?
   idCard String? @map("id_card")
+  email String?
   status String
-  extraFields Json(storage: jsonb) @map("extra_fields")
+  version BigInt @default(0)
   createdAppId BigInt? @map("created_app_id")
   createdBy BigInt? @map("created_by")
   updatedAppId BigInt? @map("updated_app_id")
@@ -25,6 +26,7 @@ model Person {
   updatedPersons Person[] @relation("PersonUpdater")
   loginIdentities LoginIdentity[]
   administrator Administrator?
+  fieldValues PersonFieldValue[]
   uniqueValues PersonUniqueValue[]
   organizations PersonOrganization[]
   identities PersonIdentity[]
@@ -48,9 +50,21 @@ model PersonField {
   sort Int
   createdAt DateTime @map("created_at")
   updatedAt DateTime @map("updated_at")
+  fieldValues PersonFieldValue[]
   uniqueValues PersonUniqueValue[]
   grants ApplicationFieldGrant[]
   @@map("person_field")
+}
+
+model PersonFieldValue {
+  personId BigInt @map("person_id")
+  fieldId BigInt @map("field_id")
+  cipher String
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  field PersonField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  @@id([personId, fieldId])
+  @@index([fieldId, personId])
+  @@map("person_field_value")
 }
 
 model PersonUniqueValue {

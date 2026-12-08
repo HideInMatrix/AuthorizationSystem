@@ -1,4 +1,4 @@
-import {PersonVault} from '#src/person/person-vault'
+import {readProfileField} from '#src/person/person-vault'
 import {normalizeLogin,normalizePhone,normalizeMobileLogin} from '#src/account/email'
 import {isInitialPassword,verifyPassword} from '#src/account/password'
 import type {Database} from '#src/prisma/database'
@@ -10,5 +10,5 @@ export async function verifyPersonalPassword(db:Database|Transaction,username:st
   const indexed=login?await db.orm.public.Person.where({username:login}).first():null
   const row=binding&&indexed&&binding.accountId!==indexed.id?null:indexed??(binding?await db.orm.public.Person.where({id:binding.accountId}).first():null)
   const valid=await verifyPassword(password,isInitialPassword(row?.passwordHash??null)?null:row?.passwordHash??null)
-  return valid&&row?.status==='active'&&(!number||normalizeMobileLogin(new PersonVault().open(row).mobile)===number)?row:null
+  return valid&&row?.status==='active'&&(!number||normalizeMobileLogin(readProfileField(row,'mobile'))===number)?row:null
 }

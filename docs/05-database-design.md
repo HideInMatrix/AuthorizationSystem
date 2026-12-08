@@ -1,4 +1,4 @@
-# 数据库设计（v0.2.8）
+# 数据库设计（当前开发版本）
 
 现行物理模型的唯一来源是 [Prisma contract.prisma](../apps/server/src/prisma/contract.prisma)，迁移图和生成契约应与其一致。本文仅描述当前设计，不包含废弃账号表或升级兼容方案。历史设计可在 Git 版本记录中追溯。
 
@@ -12,8 +12,9 @@ PostgreSQL + Prisma 8。单集团、单组织树、统一人员主体。实体 I
 
 | 表 | 字段 | 职责 |
 | --- | --- | --- |
-| `person` | id, username?, password_hash?, creation_method?, registration_method?, name?, mobile?, id_card?, status, extra_fields, created_app_id?, created_by?, updated_app_id?, updated_by?, created_at, updated_at | 统一人员和凭证主体 |
+| `person` | id, username?, password_hash?, creation_method?, registration_method?, name?, mobile?, id_card?, email?, status, version, created_app_id?, created_by?, updated_app_id?, updated_by?, created_at, updated_at | 统一人员和凭证主体 |
 | `person_field` | id, code, name, type, required, unique_enabled, enabled, options?, sort, created_at, updated_at | 动态资料规则 |
+| `person_field_value` | person_id, field_id, cipher | 非空自定义字段值，独立 AES-GCM 密文 |
 | `person_unique_value` | field_id, value_key, person_id | HMAC 唯一登记 |
 | `organization` | id, parent_id?, name, created_at, updated_at | 单根组织树 |
 | `person_organization` | person_id, organization_id, created_at | 直接组织归属 |
@@ -42,7 +43,7 @@ PostgreSQL + Prisma 8。单集团、单组织树、统一人员主体。实体 I
 
 - `creation_method`：registration（自主注册）、application（应用建档）、administrator（管理员创建）、system（系统初始化）。所有业务创建路径写入该值。当前迁移不回填旧记录；新数据不允许混用创建方式和渠道。
 - `registration_method` 仅自主注册时写入注册表声明的实际认证渠道。注册应用、注册时间仅自主注册时返回；重复匹配、后续登录、凭证开通及授权均不修改创建和注册来源。创建应用与操作者独立记录。
-- 人员资料用 person-v1 AES-256-GCM 信封加密，绑定人员 ID；name、mobile、id_card 物理列保持 NULL，extra_fields 只存加密信封。拒绝明文和非法信封。正常密钥轮换保留。
+- 固定资料 name、mobile、id_card、email 独立存于 person 可空密文列；动态扩展资料存于 person_field_value，联合主键 (person_id,field_id)，反向索引 (field_id,person_id)，两侧外键级联删除，仅存非空值。统一 person-field-v1 AES-256-GCM 信封；AAD 绑定人员 ID、固定字段编码或扩展字段 ID、密钥 ID。禁止跨人员/字段替换，拒绝明文和旧信封。username 是认证查找索引而非资料字段，保持原有独立凭证语义。
 - person_field 控制资料类型、必填、唯一及启用状态；新增字段默认不对应用开放。person_unique_value 以 HMAC 登记真实规范化值。新增或启用必填规则时拒绝已有缺失；启用唯一规则时事务内检查冲突，禁止无声覆盖或合并。
 - login_identity 的 (provider, namespace, subject) 全局唯一，account_id 指向 person.id。平台验证才能写入身份，微信 UnionID 仅在同一确认的 unionScope 内关联；手机号登录别名须独立平台验证。禁止以联系方式自动认领人员。
 
@@ -64,9 +65,9 @@ OIDC 持久化记录使用哈希查找键和 oidc-v1 加密载荷；Redis 负责
 
 ## 7. 并发及部署
 
-业务写入、来源、权限和审计在相应服务事务内完成。组织拓扑及人员资料/字段规则使用事务级 advisory lock，数据库唯一约束提供并发兜底。雪花发号通过数据库 worker 游标串行化，禁止重复 ID。具体锁编号与约束由源代码和契约维护，不重复维护旧实现表格。
+业务写入、来源、权限和审计在相应服务事务内完成。统一字段事务按组织拓扑、访问权限、字段规则的顺序获取所需 advisory lock（81012,1 → 81012,3 → 81012,2），不得在持有共享锁时升级为排他锁。字段配置及授权变更、现有人员唯一值与登录标识变更、注册保留必要的排他锁；普通创建/匹配采用访问与字段规则共享锁，按有符号 bigint 顺序获取候选唯一值（包含手机号等价拼写）的事务级咨询锁；不同候选值可并行，同值及交叉候选值串行化。空唯一登记表的首个写入通过 (81012,5) 串行化并在等待后复核 HMAC 密钥；仅修改非唯一、非认证字段的资料请求使用共享锁与目标人员 FOR NO KEY UPDATE 行锁，不重写无关唯一索引。字段定义、授权和人员投影在同一受保护的事务读取；业务详情和列表复用同一事务已取得的应用及字段授权快照；管理端列表先筛出有权限的人员 ID，再批量读取资料与来源，不逐人查询。应用人员创建/更新及唯一匹配在事务内复核权限。数据库唯一约束继续兜底，雪花发号按进程中实际等待请求成批（最多 256 个）锁定数据库 worker 游标，单事务持久化该毫秒内的连续范围，提交后才返回；不预取未来或无请求的 ID，不跨毫秒预占，保留多进程同 worker、重启、回拨及耗尽保护。
 
-现行迁移图仅保留 20261207T0427_initial_current_schema，从空契约一次性创建全部当前表、索引和约束，并仅保留当前契约快照。不存在旧版本迁移链、旧配置导入或历史渠道回填。首次安装使用专用空库；旧契约数据库不支持原地升级，部署前应备份并单独规划切换。详见 [交付说明](07-local-delivery.md)。
+现行迁移图仅保留 20261208T0549_initial_split_person_fields，从空契约一次性创建全部当前表、索引和约束，并仅保留当前契约快照。不存在旧版本迁移链、旧配置导入或历史渠道回填。首次安装使用专用空库；旧契约数据库不支持原地升级，部署前应备份并单独规划切换。详见 [交付说明](07-local-delivery.md)。
 
 ### 认证中心自身的应用记录
 
@@ -74,4 +75,24 @@ OIDC 持久化记录使用哈希查找键和 oidc-v1 加密载荷；Redis 负责
 
 ### 人员字段生命周期
 
-person_field 为人员资料的统一定义；四个内置字段 name、mobile、idCard、email 通过固定编码识别，不允许删除，保留现有内置字段约束。自定义字段可永久删除，需超级管理员输入字段编码确认。删除事务按主键分批读取加密人员档案、移除该编码的数据并重新加密，清除 person_unique_value 与 application_field_grant 中的引用，最后删除定义并写审计。停用与删除不同：停用保留数据，删除不保留字段值；重建相同编码不会恢复旧值或授权。不改变数据库结构。手机号统一使用 mobile，phone/e164 是认证绑定类型，禁止新增同名重复资料字段。
+person_field 为人员资料的统一定义；四个内置字段 name、mobile、idCard、email 通过固定编码识别，不允许删除，保留现有内置字段约束。自定义字段可永久删除，需超级管理员输入字段编码确认。删除事务使用字段 ID 索引批量删除 person_field_value，清除 person_unique_value 与 application_field_grant 中的引用，最后删除定义并写审计。affectedPersons 为删除值记录数；无需读取、解密、重写 person 或其他字段。停用与删除不同：停用保留数据，删除不保留字段值；重建相同编码不会恢复旧值或授权。手机号统一使用 mobile，phone/e164 是认证绑定类型，禁止新增同名重复资料字段。
+
+### 动态字段版本及并发更新
+
+person_field.id 是不可复用的字段身份，扩展资料值、字段授权与唯一索引以 ID 关联；固定资料直接使用 person 固定密文列。公共 PersonService 在事务内统一解析定义、验证、校验授权和唯一性，外部 API 保留原字段编码及 extraFields 对象。读侧稳定字段定义及授权后以单条 SQL 先分页人员、再关联汇总该页扩展值，基础资料和扩展值使用同一 MVCC 语句快照，不产生逐人往返查询。更新持有目标人员行锁，仅改提交的基础列或扩展记录（空值删除），事务内递增 person.version，revision 为人员 ID、版本及状态的不透明摘要。密钥轮换不改变业务资料版本。字段定义或授权变化由独立字段版本拒绝旧表单，删除字段无需批量递增人员版本。不存在旧信封读取、转换、回填或兼容逻辑，需全新数据库初始化。
+
+仅修改字段名称、排序或放宽校验约束不扫描人员；关闭唯一性直接清理索引。固定字段收紧校验按人员主键分批解密相关列；扩展字段收紧规则按 (field_id,person_id) 读取该字段有值记录，开启必填时另外检查是否存在缺值人员。唯一索引按批写入、冲突整事务回滚。永久删除字段使用索引批量清理，不解密资料；仍持有字段配置事务锁保证一致性，超大删除仍可能阻塞。人员删除时扩展值随外键级联清理。创建/匹配已采用候选唯一值粒度锁，发号已合并等待请求；唯一值查询及插入合并为集合 SQL。普通非唯一修改不扫描唯一登记表，仍在规则共享锁和人员行锁内校验并提交；全局唯一登记密钥一致性检查保留在涉及唯一登记的写入及维护路径。注册与凭证变更保留排他保护。千人级短时 k6 压测见 08-hardening-acceptance.md，生产规模、多实例和长时稳定性仍未验证。
+
+## 读取与修改路径性能优化
+
+业务 API 的操作授权使用应用主键查询与 EXISTS 检查合并，字段快照一次关联定义及授权；创建和更新复用事务内部已取得的规则。授权版本仍覆盖所有字段定义（包括停用字段）及授权集合，不引入跨请求授权缓存。只读投影仅解密允许读取的字段；写入、规则校验、启动验证及密钥轮换仍读取需要的完整资料。单人资料读取使用 p.id 等值索引谓词并关联扩展值；列表保留分页及批量读取，基础资料和扩展资料在同一 SQL 语句快照下读取。字段、授权及人员事务锁和乐观版本校验不变。
+
+连接池使用每进程 DATABASE_POOL_MAX（默认 10，允许 1–100），按部署实例数与数据库连接预算调整；未改变数据库契约。基于本机索引执行计划、pg_stat_activity 采样、事件循环及重复 k6 测试的性能结果参见 08-hardening-acceptance.md。
+
+共享字段事务的拓扑、访问及规则锁仍按 (81012,1) → (81012,3) → (81012,2) 顺序取得；使用依赖前一行的 MATERIALIZED CTE 合并为一次 PostgreSQL 调用。无拓扑校验的内部创建/普通修改使用访问、规则两锁的同类合并；独占路径不变。并发测试以真实 pg_locks 验证前置锁阻塞时后续锁尚未取得。所有锁均维持原事务生命周期，不引入缓存、锁升级或权限放宽。成功审计继续在业务事务内写入，失败/拒绝审计规则不变。
+
+### 高频认证与权限查询
+
+每次 API Bearer 认证按令牌哈希一次读取 AccessToken/ClientCredentials 两个候选模型的最小持久化列；仅在当前认证调用的 AsyncLocalStorage 作用域内一次性消费候选，结束清空，不使用跨请求缓存。oidc-provider 原有模型 find、有效期、sender constraint、会话绑定、撤销标记及 Grant 校验不变。currentSession 复用本次已验证 AccessToken 的 sessionUid，不重复读取令牌。
+
+业务应用预检通过 operationDecision 一次读取活动状态、删除标记、API 授权；用户凭证同时在同一 SQL 快照中判断人员活动状态、个人 deny/allow、组织继承和自动准入。普通 admission 使用同一实现，避免两套准入规则。操作预检仅返回必要的 ID、状态与布尔决策，不构造应用配置 DTO；人员业务读写仍在原事务锁内重新检查实时 operationDecision 和字段快照，预检拒绝审计及业务事务失败审计保持不变。修改锁选择提示只读字段 ID、编码、启停、唯一性和定义更新时间；有锁定规则时字段授权仅查询 field_id、can_read、can_write。未变更持久化契约或引入新依赖。

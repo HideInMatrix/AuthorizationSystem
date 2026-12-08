@@ -40,13 +40,14 @@ const memberFields={personId:id,registeredAppId:nullable(id),registrationMethod:
 const schemas:Record<string,Schema>={
   Error:obj({code:{type:'integer',minimum:400,maximum:599},msg:str,data:{type:'null'}}),
   Ok:obj({ok:{type:'boolean',const:true}}),
-  PersonInput:optional(personFields),
-  PersonProjection:obj({personId:id,...personFields},['personId']),
-  Person:obj({personId:id,...personFields,status,createdAt:date,updatedAt:date}),
+  PersonInput:{...optional({...personFields,expectedRevision:str,expectedFields:str}),dependentRequired:{extraFields:['expectedFields']}},
+  PersonPatch:{...optional({...personFields,expectedRevision:str,expectedFields:str}),dependentRequired:{extraFields:['expectedFields','expectedRevision']}},
+  PersonProjection:obj({personId:id,revision:str,fieldRevision:str,...personFields},['personId','revision','fieldRevision']),
+  Person:obj({personId:id,revision:str,...personFields,status,createdAt:date,updatedAt:date}),
   PersonMatch:obj({personId:id,result:en('created','matched')}),
   Organization:obj({id,parentId:nullable(id),name,createdAt:date,updatedAt:date}),
   Field:obj({id,code,builtIn:bool,...fieldMutable,createdAt:date,updatedAt:date},['id','code','builtIn',...Object.keys(fieldMutable)]),
-  AppField:obj({id,code,builtIn:bool,...fieldMutable,createdAt:date,updatedAt:date,canRead:bool,canWrite:bool},['id','code','builtIn',...Object.keys(fieldMutable),'canRead','canWrite']),
+  AppField:obj({id,code,builtIn:bool,...fieldMutable,createdAt:date,updatedAt:date,canRead:bool,canWrite:bool,fieldRevision:str},['id','code','builtIn',...Object.keys(fieldMutable),'canRead','canWrite','fieldRevision']),
   IdentityType:obj({id,code,name,enabled:bool,createdAt:date,updatedAt:date}),
   RelationType:obj({id,code,forwardName:name,reverseName:name,enabled:bool,createdAt:date,updatedAt:date}),
   Identity:obj({identityTypeId:id,code,name,enabled:bool,organizationId:id,organizationName:name}),
@@ -68,6 +69,7 @@ const schemas:Record<string,Schema>={
   Audit:obj({id,appId:nullable(id),actorAccountId:nullable(id),action:str,resourceType:str,resourceId:nullable(id),occurredAt:date,result:str,detail:{type:'object',additionalProperties:true}}),
 }
 schemas.AdminPerson=obj({...schemas.Person.properties as Record<string,Schema>,...sourceFields})
+schemas.AdminPersonDetail=obj({...schemas.AdminPerson.properties as Record<string,Schema>,fieldDefinitions:arr(ref('Field'))})
 schemas.AdminAccount=obj({...schemas.Account.properties as Record<string,Schema>,...sourceFields})
 schemas.ApplicationListItem=obj({...schemas.Application.properties as Record<string,Schema>,protocols:arr(str),configurationReady:bool,clientMode:nullable(en('public','confidential'))})
 schemas.ApplicationDetail=obj({...schemas.Application.properties as Record<string,Schema>,oidc:nullable(ref('OidcConfig')),externalProviders:arr(ref('ExternalProvider')),workbenchDirect:{type:'boolean',description:'允许业务应用直接发起企业微信工作台 OIDC 认证'},channels:obj({policy:channelPolicy,available:arr(loginChannel)}),registrationFields:obj({ready:bool,missingWriteFields:arr(obj({code,name})),loginFields:arr(obj({code:en('email','mobile'),name}))}),grants:ref('Grants')})
@@ -95,7 +97,7 @@ function app(method:Method,path:string,operation:string,summary:string,result:Sc
 app('post','/persons','person.create','创建或匹配人员',match,input)
 app('get','/persons','person.list','人员列表',list(project),undefined,paging)
 app('get','/persons/{id}','person.read','人员详情',project)
-app('patch','/persons/{id}','person.update','修改人员',project,input)
+app('patch','/persons/{id}','person.update','修改人员',project,ref('PersonPatch'))
 app('get','/person-fields','person.field.read','字段配置',arr(ref('AppField')))
 app('get','/organizations','organization.list','组织列表',arr(org))
 app('get','/organizations/{id}','organization.read','组织详情',org)
@@ -118,9 +120,9 @@ admin('post','/organizations','createOrg','创建下级组织',org,obj({parentId
 admin('patch','/organizations/{id}','updateOrg','修改组织',org,optional({name,parentId:nullable(id)}))
 admin('delete','/organizations/{id}','removeOrg','删除组织',ok)
 admin('get','/persons','persons','人员列表',totalList(ref('AdminPerson')),undefined,[...registrationQuery,{name:'createdAppId',in:'query',schema:id},{name:'personId',in:'query',schema:id},{name:'organizationId',in:'query',schema:id}])
-admin('post','/persons','createPerson','创建或匹配人员',match,input)
-admin('get','/persons/{id}','person','人员详情',ref('AdminPerson'))
-admin('patch','/persons/{id}','updatePerson','修改人员',person,input)
+admin('post','/persons','createPerson','创建或匹配人员',match,obj({...personFields,expectedFields:str},['expectedFields']))
+admin('get','/persons/{id}','person','人员详情',ref('AdminPersonDetail'))
+admin('patch','/persons/{id}','updatePerson','修改人员',person,obj({...personFields,expectedFields:str,expectedRevision:str},['expectedFields','expectedRevision']))
 admin('delete','/persons/{id}','deletePerson','永久删除已停用人员及其登录、授权和关系',ok,obj({confirmId:id}))
 admin('put','/persons/{id}/status','personStatus','人员状态',ok,obj({status}))
 admin('get','/persons/{id}/organizations','memberships','人员归属',arr(id))
@@ -128,8 +130,8 @@ admin('put','/persons/{id}/organizations/{org}','bind','绑定归属',ok)
 admin('delete','/persons/{id}/organizations/{org}','unbind','解除归属',ok)
 admin('get','/person-fields','fields','人员字段',arr(ref('Field')))
 admin('post','/person-fields','createField','新建字段',ref('Field'),obj({code,...fieldMutable},['code','name','type']))
-admin('patch','/person-fields/{id}','updateField','修改字段',ref('Field'),optional(fieldPatch))
-admin('delete','/person-fields/{id}','deleteField','永久删除自定义人员字段及关联数据',obj({ok:bool,affectedPersons:integer}),obj({confirmCode:code}))
+admin('patch','/person-fields/{id}','updateField','修改字段',ref('Field'),obj({...fieldPatch,expectedUpdatedAt:date},['expectedUpdatedAt']))
+admin('delete','/person-fields/{id}','deleteField','永久删除自定义人员字段及关联数据',obj({ok:bool,affectedPersons:integer}),obj({confirmCode:code,expectedUpdatedAt:date}))
 admin('get','/identity-types','identityTypes','身份类型',arr(ref('IdentityType')))
 admin('post','/identity-types','createIdentityType','新建身份类型',ref('IdentityType'),obj({code,name,enabled:bool},['code','name']))
 admin('patch','/identity-types/{id}','updateIdentityType','修改身份类型',ref('IdentityType'),optional({name,enabled:bool}))
@@ -175,7 +177,7 @@ admin('put','/applications/{id}/organization-grants','updateOrgGrants','批量�
 admin('put','/applications/{id}/organization-grants/{org}','orgGrant','组织准入',ok,obj({allowed:bool}))
 admin('put','/applications/{id}/person-grants/{person}','personGrant','个人准入',ok,obj({decision:en('allow','deny','default')}))
 admin('put','/applications/{id}/api-grants','apiGrants','覆盖接口授权',ok,obj({operations:arr(en(...OPERATIONS))}))
-admin('put','/applications/{id}/field-grants','fieldGrants','覆盖字段授权',ok,obj({fields:arr(grantField)}))
+admin('put','/applications/{id}/field-grants','fieldGrants','覆盖字段授权',ok,obj({fields:arr(grantField),expectedFields:str,expectedGrants:str}))
 admin('get','/administrators','admins','管理员列表',arr(ref('Administrator')))
 admin('put','/administrators/{id}','setAdmin','配置管理员',ok,obj({kind:adminProps.kind,enabled:bool,capabilities:adminProps.capabilities,organizationIds:adminProps.organizationIds}))
 admin('get','/audit-logs','logs','审计日志',totalList(ref('Audit')),undefined,[...paging,...['resource','result','action','from','to'].map(name=>({name,in:'query',schema:str}))])

@@ -1,6 +1,7 @@
+import {assertRevision} from '#src/person/field-transaction'
 import {OidcStorage} from '#src/oidc/storage'
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
-import {HttpAuthorization,pageNumber,relationFilter,only} from '#src/http/http-authorization'
+import {HttpAuthorization,pageNumber,relationFilter,only,personMutation} from '#src/http/http-authorization'
 import {AccessService} from '#src/access/access.service'
 import {PersonService} from '#src/person/person.service'
 import {OrganizationService} from '#src/organization/organization.service'
@@ -22,33 +23,52 @@ export class ApplicationController{
   @Post('persons')
   async create(@Headers('authorization') h:string,@Body() body:unknown){
     const c=await this.auth.application(h,'person.create')
-    await this.auth.matchingFields(c.appId,body)
-    return this.persons.createOrMatch(c.source,body)
+    const input=personMutation(body)
+    return this.persons.createOrMatch(c.source,input.body,async (tx,rules)=>{
+      const app=await this.access.requireOperation(c.appId,'person.create',c.principal.kind==='user'?c.principal.accountId:undefined,tx)
+      const fields=await this.access.fieldSnapshot(c.appId,tx,app,rules)
+      this.auth.assertMatchingFields(input.body,fields)
+      if(Object.hasOwn(input.body,'extraFields')||input.expectedFields!==undefined)assertRevision(input.expectedFields??null,fields.revision)
+    })
   }
   @Get('persons')
   async list(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
     const c=await this.auth.application(h,'person.list')
-    const rows=await this.persons.list(pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100))
-    return {items:await Promise.all(rows.map(row=>this.access.projectPerson(c.appId,row)))}
+    return this.persons.snapshot(async tx=>{
+      const app=await this.access.requireOperation(c.appId,'person.list',c.principal.kind==='user'?c.principal.accountId:undefined,tx)
+      const fields=await this.access.fieldSnapshot(c.appId,tx,app)
+      const rows=await this.persons.list(pageNumber(q.page,1,1000000),pageNumber(q.pageSize,20,100),tx,fields.rules,fields.readable)
+      return {items:rows.map(row=>({...this.access.projectFields(row,fields.readable),revision:row.revision,fieldRevision:fields.revision}))}
+    })
   }
   @Get('persons/:id')
   async get(@Headers('authorization') h:string,@Param('id') id:string){
     const c=await this.auth.application(h,'person.read')
-    return this.access.projectPerson(c.appId,await this.persons.get(parseId(id)))
+    return this.persons.snapshot(async tx=>{const app=await this.access.requireOperation(c.appId,'person.read',c.principal.kind==='user'?c.principal.accountId:undefined,tx);const fields=await this.access.fieldSnapshot(c.appId,tx,app),row=await this.persons.get(parseId(id),tx,fields.rules,fields.readable);return {...this.access.projectFields(row,fields.readable),revision:row.revision,fieldRevision:fields.revision}})
   }
   @Patch('persons/:id')
   async update(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){
     const c=await this.auth.application(h,'person.update')
-    await this.access.requireWriteFields(c.appId,body)
-    const personId=parseId(id)
-    const row=await this.persons.update(c.source,personId,body,tx=>this.storage.revokeInTransaction(tx,personId))
-    return this.access.projectPerson(c.appId,row)
+    const personId=parseId(id),input=personMutation(body)
+    const dynamic=Object.hasOwn(input.body,'extraFields')
+    // The guard and projection run in the same write transaction, with the
+    // same field/grant snapshot. Dynamic patches require both revisions.
+    let fields:Awaited<ReturnType<AccessService['fieldSnapshot']>>|undefined
+    return this.persons.update(c.source,personId,input.body,tx=>this.storage.revokeInTransaction(tx,personId),async (tx,rules)=>{
+      const app=await this.access.requireOperation(c.appId,'person.update',c.principal.kind==='user'?c.principal.accountId:undefined,tx)
+      fields=await this.access.fieldSnapshot(c.appId,tx,app,rules)
+      this.access.assertWriteFields(input.body,fields.allowed)
+      if(dynamic||input.expectedFields!==undefined)assertRevision(input.expectedFields??null,fields.revision)
+    },dynamic?input.expectedRevision??null:input.expectedRevision,undefined,async (row,tx)=>{
+      // No policy mutation can interleave with this transaction.
+      const snapshot=fields??await this.access.fieldSnapshot(c.appId,tx)
+      return {...this.access.projectFields(row,snapshot.readable),revision:row.revision,fieldRevision:snapshot.revision}
+    })
   }
   @Get('person-fields')
   async fields(@Headers('authorization') h:string){
     const c=await this.auth.application(h,'person.field.read')
-    const read=await this.access.fieldCodes(c.appId,'read'),write=await this.access.fieldCodes(c.appId,'write')
-    return (await this.persons.listFields()).filter(f=>f.enabled&&(read.has(f.code)||write.has(f.code))).map(f=>({...f,canRead:read.has(f.code),canWrite:write.has(f.code)}))
+    return this.persons.snapshot(async tx=>{const app=await this.access.requireOperation(c.appId,'person.field.read',c.principal.kind==='user'?c.principal.accountId:undefined,tx);const fields=await this.access.fieldSnapshot(c.appId,tx,app);return fields.rules.map(f=>({...f,id:String(f.id),createdAt:f.createdAt.toISOString(),updatedAt:f.updatedAt.toISOString(),builtIn:['name','mobile','idCard','email'].includes(f.code)})).filter(f=>f.enabled&&(fields.readable.has(f.code)||fields.allowed.has(f.code))).map(f=>({...f,canRead:fields.readable.has(f.code),canWrite:fields.allowed.has(f.code),fieldRevision:fields.revision}))})
   }
   @Get('organizations')
   async organizations(@Headers('authorization') h:string){await this.auth.application(h,'organization.list');return this.org.list()}

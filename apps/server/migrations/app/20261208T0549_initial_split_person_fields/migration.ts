@@ -1,11 +1,12 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/cbea432c54c61f8d1a859c40bfd1cb49e243110cc602a66fe9ad2861f99fce8d/contract';
-import endContract from '../../snapshots/cbea432c54c61f8d1a859c40bfd1cb49e243110cc602a66fe9ad2861f99fce8d/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374/contract';
+import endContract from '../../snapshots/9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
   checkExpression,
   col,
+  lit,
   primaryKey,
   sql,
 } from '@prisma/orm-postgres/migration';
@@ -330,7 +331,7 @@ export default class M extends Migration<never, End> {
           }),
           col('created_by', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
           col('creation_method', 'text', { codecRef: { codecId: 'pg/text@1' } }),
-          col('extra_fields', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('email', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
           col('id_card', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('mobile', 'text', { codecRef: { codecId: 'pg/text@1' } }),
@@ -345,6 +346,11 @@ export default class M extends Migration<never, End> {
           }),
           col('updated_by', 'int8', { codecRef: { codecId: 'pg/int8@1' } }),
           col('username', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('version', 'int8', {
+            notNull: true,
+            default: lit('0'),
+            codecRef: { codecId: 'pg/int8@1' },
+          }),
         ],
         constraints: [
           primaryKey(['id']),
@@ -374,6 +380,16 @@ export default class M extends Migration<never, End> {
           }),
         ],
         constraints: [primaryKey(['id'])],
+      }),
+      this.createTable({
+        schema: 'public',
+        table: 'person_field_value',
+        columns: [
+          col('cipher', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('field_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+          col('person_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
+        ],
+        constraints: [primaryKey(['person_id', 'field_id'])],
       }),
       this.createTable({
         schema: 'public',
@@ -744,6 +760,24 @@ export default class M extends Migration<never, End> {
       }),
       this.createIndex({
         schema: 'public',
+        table: 'person_field_value',
+        index: 'person_field_value_field_id_idx_a58bbd5b',
+        columns: ['field_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'person_field_value',
+        index: 'person_field_value_field_id_person_id_idx_76743bb9',
+        columns: ['field_id', 'person_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'person_field_value',
+        index: 'person_field_value_person_id_idx_a46b3a83',
+        columns: ['person_id'],
+      }),
+      this.createIndex({
+        schema: 'public',
         table: 'person_identity',
         index: 'person_identity_identity_type_id_idx_9e62c53c',
         columns: ['identity_type_id'],
@@ -1034,6 +1068,26 @@ export default class M extends Migration<never, End> {
           columns: ['updated_by'],
           references: { schema: 'public', table: 'person', columns: ['id'] },
           onDelete: 'setNull',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'person_field_value',
+        foreignKey: {
+          name: 'person_field_value_person_id_fkey',
+          columns: ['person_id'],
+          references: { schema: 'public', table: 'person', columns: ['id'] },
+          onDelete: 'cascade',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'person_field_value',
+        foreignKey: {
+          name: 'person_field_value_field_id_fkey',
+          columns: ['field_id'],
+          references: { schema: 'public', table: 'person_field', columns: ['id'] },
+          onDelete: 'cascade',
         },
       }),
       this.addForeignKey({

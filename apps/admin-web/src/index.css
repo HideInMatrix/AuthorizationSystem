@@ -52,10 +52,10 @@ a {color:inherit}
 .menu-profile strong,.menu-profile small {display:block;overflow-wrap:anywhere;max-width:230px}
 .menu-profile small {color:var(--muted-foreground);font-size:12px;margin-top:4px}
 .main-content {padding:24px 28px;max-width:1500px;margin:0 auto;min-height:100%;min-width:0}
-.page-title {display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:24px}
-.page-title h1 {font-size:26px;font-weight:600;line-height:34px;letter-spacing:-.65px;margin:0}
-.page-title p {font-size:14px;color:var(--muted-foreground);margin:4px 0 0;line-height:20px}
-.heading-copy,.page-title>div:first-child {min-width:0;overflow-wrap:anywhere}
+.detail-heading {display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:24px}
+.detail-heading h1 {font-size:26px;font-weight:600;line-height:34px;letter-spacing:-.65px;margin:0}
+.detail-heading p {font-size:14px;color:var(--muted-foreground);margin:4px 0 0;line-height:20px}
+.heading-copy,.detail-heading>div:first-child {min-width:0;overflow-wrap:anywhere}
 .action-group {display:flex;align-items:center;justify-content:flex-end;gap:16px;flex-wrap:wrap;margin-left:auto;min-width:0}
 .action-group>.toolbar {justify-content:flex-end;gap:16px}
 .action-group:empty {display:none}
@@ -97,6 +97,8 @@ a {color:inherit}
 .kv dt {color:var(--muted-foreground)}
 .kv dd {margin:0;overflow-wrap:anywhere}
 .app-list {margin-bottom:24px;min-width:0}
+.app-list-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.app-list-toolbar>[data-slot=tabs-list] {flex:1;margin-bottom:0}
 .list-filters {display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
 .search-field {position:relative;flex:0 1 360px;min-width:180px}
 .list-filters > [data-slot=select-field] {width:auto;min-width:132px}
@@ -110,7 +112,7 @@ a {color:inherit}
 .dialog-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .search-results {margin-top:12px;max-height:300px;overflow:auto;display:grid;gap:4px}
 @media(max-width:900px){.app-shell,.app-shell[data-sidebar-open=false]{grid-template-columns:minmax(0,1fr)}.sidebar{position:fixed;inset:0 auto 0 0;width:min(var(--sidebar-width),calc(100vw - 44px));background:var(--sidebar);border-right:1px solid var(--border);box-shadow:8px 0 32px #18181b14}.workspace,.app-shell[data-sidebar-open=false] .workspace{margin:0;border:0;border-radius:0}.main-content{padding:20px}.topbar{padding:0 16px}.environment span:not(.health-dot){display:none}}
-@media(max-width:560px){.main-content{padding:16px}.topbar{padding:0 12px;gap:4px}.top-actions{gap:0}.header-separator,.environment,.crumb-group,.header-help{display:none}.page-title{flex-wrap:wrap}.page-title h1{font-size:24px;line-height:32px}.form-grid,.detail-grid{grid-template-columns:1fr}.page-title p{font-size:12px}.list-filters .search-field{min-width:0;flex:1 1 100%}.list-filters > [data-slot=select-field]{min-width:0;flex:1}.app-list{overflow:hidden}.list-footer{gap:8px}}
+@media(max-width:560px){.main-content{padding:16px}.topbar{padding:0 12px;gap:4px}.top-actions{gap:0}.header-separator,.environment,.crumb-group,.header-help{display:none}.detail-heading{flex-wrap:wrap}.detail-heading h1{font-size:24px;line-height:32px}.form-grid,.detail-grid{grid-template-columns:1fr}.detail-heading p{font-size:12px}.list-filters .search-field{min-width:0;flex:1 1 100%}.list-filters > [data-slot=select-field]{min-width:0;flex:1}.app-list{overflow:hidden}.list-footer{gap:8px}}
 
 .action-row>.filter-select {width:auto;max-width:100%;min-width:132px}
 
@@ -144,7 +146,8 @@ a {color:inherit}
 .main-content {container-type:inline-size;container-name:task-workspace}
 .task-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 .task-list {min-width:0}
-.task-toolbar {display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.task-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.task-toolbar-actions {margin-left:auto;flex:0 0 auto}
 .task-toolbar>[data-slot=input],.task-toolbar>span {flex:1;min-width:180px}
 .task-toolbar>[data-slot=select-field]{min-width:132px}
 .task-toolbar .person-lookup {display:flex;flex:1;min-width:240px;flex-direction:row;align-items:center;gap:8px}

@@ -1,3 +1,4 @@
+import {nextRevisionDate} from '#src/person/field-transaction'
 import {CENTER_APP_ID,centerProviderBinding} from '#src/access/center-application'
 import type {AuditService,Transaction} from '#src/common/audit.service'
 import type {SnowflakeService} from '#src/common/snowflake.service'
@@ -12,10 +13,10 @@ import {AccountError,external,account,dto,initialRegistrationHash,type ExternalI
 import {normalizePhone,normalizeEmail} from '#src/account/email'
 import {hashPassword,isInitialPassword,verifyInitialPassword} from '#src/account/password'
 import {digest,ProtocolSecrets} from '#src/oidc/secrets'
-import {PersonVault} from '#src/person/person-vault'
+import {readProfileField} from '#src/person/person-vault'
 import type {PersonService} from '#src/person/person.service'
 export type FederatedProof={identity:VerifiedIdentity;channel:RegistrationChannel;stamp:string;phone?:string;centerProviderId?:bigint}
-export type IdentityOptions={registration?:unknown;bindUsername?:string;bindPassword?:string;newPassword?:string;lookupOnly?:boolean;expectedSub?:string;knownPersonId?:bigint}
+export type IdentityOptions={registration?:unknown;formRevision?:string;bindUsername?:string;bindPassword?:string;newPassword?:string;lookupOnly?:boolean;expectedSub?:string;knownPersonId?:bigint}
 /** Correlation keys can resolve a person; a phone match alone never can. */
 async function resolveIdentityKeys(tx:Transaction,keys:readonly IdentityKey[]){
   let id:bigint|undefined
@@ -105,12 +106,12 @@ export class IdentityResolver{
         const known=await account(tx,options.knownPersonId)
         if(known.status!=='active')throw new AccountError('PERSON_UNAVAILABLE')
         if(known.passwordHash||await tx.orm.public.LoginIdentity.where({accountId:known.id}).first())throw new AccountError('ACCOUNT_EXISTS')
-        const username=normalizeEmail(new PersonVault().open(known).extraFields.email)
+        const username=normalizeEmail(readProfileField(known,'email'))
         if(username){
           const existing=await tx.orm.public.Person.where({username}).first()
           if(existing&&existing.id!==known.id)throw new AccountError('USERNAME_EXISTS')
         }
-        await tx.orm.public.Person.where({id:known.id}).update({username,passwordHash:await initialRegistrationHash(tx),...source.updatedFields(new Date())})
+        await tx.orm.public.Person.where({id:known.id}).update({username,passwordHash:await initialRegistrationHash(tx),...source.updatedFields(nextRevisionDate(known.updatedAt))})
         id=known.id;registered=true
       }
       if(id===undefined){
@@ -119,7 +120,7 @@ export class IdentityResolver{
         if(options.registration===undefined)throw new AccountError('REGISTRATION_REQUIRED')
         if(phoneBinding)throw new AccountError('PHONE_BINDING_REQUIRED')
         if(phone&&await tx.orm.public.Person.where({username:phone}).first())throw new AccountError('PHONE_BINDING_REQUIRED')
-        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,verifiedMobile:phone,passwordHash:passwordHash??await initialRegistrationHash(tx)})
+        await persons.createForRegistration(tx,source,personId,options.registration,{registrationMethod:channel,verifiedMobile:phone,formRevision:options.formRevision,passwordHash:passwordHash??await initialRegistrationHash(tx)})
         id=personId;registered=true
       }
       const row=await account(tx,id)
@@ -142,7 +143,7 @@ export class IdentityResolver{
         if(await persons.syncVerifiedMobile(tx,source,id,phone!))changed=true
         await put(phoneAlias,phoneId)
       }
-      const username=(phone&&normalizePhone(row.username)?phone:row.username)??phone??(passwordHash?normalizeEmail(new PersonVault().open(row).extraFields.email):null)
+      const username=(phone&&normalizePhone(row.username)?phone:row.username)??phone??(passwordHash?normalizeEmail(readProfileField(row,'email')):null)
       if(username&&username!==row.username){
         const other=await tx.orm.public.Person.where({username}).first()
         if(other&&other.id!==id)throw new AccountError('USERNAME_EXISTS')
@@ -151,7 +152,7 @@ export class IdentityResolver{
         if(!username||(row.passwordHash&&!isInitialPassword(row.passwordHash)))throw new AccountError('FORBIDDEN')
         if(isInitialPassword(row.passwordHash)&&await verifyInitialPassword(options.newPassword!,row.passwordHash))throw new AccountError('INITIAL_PASSWORD_REUSE')
       }
-      if(username!==row.username||passwordHash&&!registered)await tx.orm.public.Person.where({id}).update({username,...(passwordHash&&!registered?{passwordHash}:{}),...source.updatedFields(now)})
+      if(username!==row.username||passwordHash&&!registered)await tx.orm.public.Person.where({id}).update({username,...(passwordHash&&!registered?{passwordHash}:{}),...source.updatedFields(nextRevisionDate((await account(tx,id)).updatedAt))})
       return {account:dto(await account(tx,id)),registered,changed:changed||username!==row.username||passwordHash!==undefined}
     },result=>BigInt(result.account.personId),result=>result.registered||result.changed)
   }

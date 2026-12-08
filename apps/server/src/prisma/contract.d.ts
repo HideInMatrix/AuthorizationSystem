@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'cbea432c54c61f8d1a859c40bfd1cb49e243110cc602a66fe9ad2861f99fce8d'>;
+  StorageHashBase<'9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -495,7 +495,7 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['Person']['createdAt'];
     createdBy: FieldOutputTypes['public']['Person']['createdBy'];
     creationMethod: FieldOutputTypes['public']['Person']['creationMethod'];
-    extraFields: FieldOutputTypes['public']['Person']['extraFields'];
+    email: FieldOutputTypes['public']['Person']['email'];
     id: FieldOutputTypes['public']['Person']['id'];
     idCard: FieldOutputTypes['public']['Person']['idCard'];
     mobile: FieldOutputTypes['public']['Person']['mobile'];
@@ -507,11 +507,13 @@ export namespace Models {
     updatedAt: FieldOutputTypes['public']['Person']['updatedAt'];
     updatedBy: FieldOutputTypes['public']['Person']['updatedBy'];
     username: FieldOutputTypes['public']['Person']['username'];
+    version: FieldOutputTypes['public']['Person']['version'];
     administrator: public_Administrator | null;
     autoGrants: public_ApplicationAutoGrant[];
     createdApp: public_Application | null;
     createdPersons: public_Person[];
     creator: public_Person | null;
+    fieldValues: public_PersonFieldValue[];
     grants: public_ApplicationPersonGrant[];
     identities: public_PersonIdentity[];
     incoming: public_PersonRelation[];
@@ -528,6 +530,7 @@ export namespace Models {
       | 'createdApp'
       | 'createdPersons'
       | 'creator'
+      | 'fieldValues'
       | 'grants'
       | 'identities'
       | 'incoming'
@@ -551,9 +554,18 @@ export namespace Models {
     type: FieldOutputTypes['public']['PersonField']['type'];
     uniqueEnabled: FieldOutputTypes['public']['PersonField']['uniqueEnabled'];
     updatedAt: FieldOutputTypes['public']['PersonField']['updatedAt'];
+    fieldValues: public_PersonFieldValue[];
     grants: public_ApplicationFieldGrant[];
     uniqueValues: public_PersonUniqueValue[];
-    readonly [RelationKeys]?: 'grants' | 'uniqueValues';
+    readonly [RelationKeys]?: 'fieldValues' | 'grants' | 'uniqueValues';
+  };
+  export type public_PersonFieldValue = {
+    cipher: FieldOutputTypes['public']['PersonFieldValue']['cipher'];
+    fieldId: FieldOutputTypes['public']['PersonFieldValue']['fieldId'];
+    personId: FieldOutputTypes['public']['PersonFieldValue']['personId'];
+    field: public_PersonField;
+    person: public_Person;
+    readonly [RelationKeys]?: 'field' | 'person';
   };
   export type public_PersonIdentity = {
     createdAt: FieldOutputTypes['public']['PersonIdentity']['createdAt'];
@@ -637,6 +649,7 @@ export declare const models: {
     Organization: Models.public_Organization;
     Person: Models.public_Person;
     PersonField: Models.public_PersonField;
+    PersonFieldValue: Models.public_PersonFieldValue;
     PersonIdentity: Models.public_PersonIdentity;
     PersonOrganization: Models.public_PersonOrganization;
     PersonRelation: Models.public_PersonRelation;
@@ -1829,10 +1842,10 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
-                readonly extra_fields: {
-                  readonly dataType: 'pg/jsonb';
-                  readonly codecId: 'pg/jsonb@1';
-                  readonly nullable: false;
+                readonly email: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly id: {
@@ -1900,6 +1913,16 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly version: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/int8@1', '0'>;
+                  };
                   readonly many: false;
                 };
               };
@@ -2057,6 +2080,76 @@ type ContractBase = Omit<
               uniques: readonly [{ readonly columns: readonly ['code'] }];
               indexes: readonly [];
               foreignKeys: readonly [];
+            };
+            readonly person_field_value: {
+              columns: {
+                readonly cipher: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly field_id: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly person_id: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['person_id', 'field_id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'person_field_value_field_id_idx_a58bbd5b';
+                  readonly prefix: 'person_field_value_field_id_idx';
+                  readonly columns: readonly ['field_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'person_field_value_field_id_person_id_idx_76743bb9';
+                  readonly prefix: 'person_field_value_field_id_person_id_idx';
+                  readonly columns: readonly ['field_id', 'person_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'person_field_value_person_id_idx_a46b3a83';
+                  readonly prefix: 'person_field_value_person_id_idx';
+                  readonly columns: readonly ['person_id'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'person_field_value';
+                    readonly columns: readonly ['person_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'person';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'person_field_value';
+                    readonly columns: readonly ['field_id'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'person_field';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
             };
             readonly person_identity: {
               columns: {
@@ -2583,6 +2676,10 @@ type ContractBase = Omit<
     readonly person_field: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'PersonField';
+    };
+    readonly person_field_value: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'PersonFieldValue';
     };
     readonly person_identity: {
       readonly namespace: 'public' & NamespaceId;
@@ -3792,9 +3889,9 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly extraFields: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              readonly email: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly id: {
                 readonly nullable: false;
@@ -3843,6 +3940,10 @@ type ContractBase = Omit<
               readonly username: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly version: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
               };
             };
             readonly relations: {
@@ -3902,6 +4003,17 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['createdBy'];
                   readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly fieldValues: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'PersonFieldValue';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['personId'];
                 };
               };
               readonly grants: {
@@ -4025,7 +4137,7 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly createdBy: { readonly column: 'created_by' };
                 readonly creationMethod: { readonly column: 'creation_method' };
-                readonly extraFields: { readonly column: 'extra_fields' };
+                readonly email: { readonly column: 'email' };
                 readonly id: { readonly column: 'id' };
                 readonly idCard: { readonly column: 'id_card' };
                 readonly mobile: { readonly column: 'mobile' };
@@ -4037,6 +4149,7 @@ type ContractBase = Omit<
                 readonly updatedAt: { readonly column: 'updated_at' };
                 readonly updatedBy: { readonly column: 'updated_by' };
                 readonly username: { readonly column: 'username' };
+                readonly version: { readonly column: 'version' };
               };
             };
           };
@@ -4096,6 +4209,17 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly fieldValues: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'PersonFieldValue';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['fieldId'];
+                };
+              };
               readonly grants: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4134,6 +4258,57 @@ type ContractBase = Omit<
                 readonly type: { readonly column: 'type' };
                 readonly uniqueEnabled: { readonly column: 'unique_enabled' };
                 readonly updatedAt: { readonly column: 'updated_at' };
+              };
+            };
+          };
+          readonly PersonFieldValue: {
+            readonly fields: {
+              readonly cipher: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly fieldId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
+              };
+              readonly personId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
+              };
+            };
+            readonly relations: {
+              readonly field: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'PersonField';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['fieldId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly person: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Person';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['personId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'person_field_value';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly cipher: { readonly column: 'cipher' };
+                readonly fieldId: { readonly column: 'field_id' };
+                readonly personId: { readonly column: 'person_id' };
               };
             };
           };

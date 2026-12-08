@@ -8,7 +8,7 @@ import {TableRow,TableCell} from '../components/ui/table'
 import {Button} from '../components/ui/button'
 import {api,useData} from '../lib/api'
 import type {Organization,Me,Person} from '../lib/types'
-import {PageTitle,InlineAction,ActionGroup,DataState,Input,Select,SelectItem,Field,Form,FormButtons,CreateButton,Refresh,useActions,value,can,fmt,Status,Table,Pagination} from '../components/layout'
+import {InlineAction,ActionGroup,DataState,Input,Select,SelectItem,Field,Form,FormButtons,CreateButton,Refresh,useActions,value,can,fmt,Status,Table,Pagination} from '../components/layout'
 
 const EMPTY:Organization[]=[]
 
@@ -24,11 +24,10 @@ export function OrganizationPage({me}:{me:Me}){
  function revealParent(id:string){setCollapsed(old=>{const next=new Set(old),seen=new Set<string>();let current:string|null=id;while(current&&!seen.has(current)){seen.add(current);next.delete(current);current=model.byId.get(current)?.parentId??null}return next})}
  function refresh(){load.reload();setMemberVersion(v=>v+1)}
  return <div className="organization-page">
-  <PageTitle title="组织管理" description="浏览组织层级，查看节点资料和直属成员。" action={<Refresh onClick={refresh}/>}/>
   <div className="organization-split" data-mobile-detail={mobileDetail}>
    <section className="organization-tree-pane" aria-label="组织导航">
     <div className="organization-pane-header">
-     <div className="file-tree-toolbar"><h2>组织树</h2><span className="note">{rows.length} 个节点</span></div>
+     <div className="file-tree-toolbar"><h2>组织树</h2><ActionGroup><span className="note">{rows.length} 个节点</span><Refresh onClick={refresh}/></ActionGroup></div>
      <div className="toolbar"><InlineAction onClick={()=>setCollapsed(new Set())}>全部展开</InlineAction><InlineAction onClick={()=>setCollapsed(new Set(Array.from(model.children.keys()).filter((id):id is string=>id!==null)))}>全部折叠</InlineAction>{load.loading&&load.data&&<span role="status" className="note">刷新中…</span>}</div>
     </div>
     <div className="organization-tree-scroll" ref={scrollRef}>

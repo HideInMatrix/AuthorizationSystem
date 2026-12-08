@@ -23,7 +23,7 @@ import {registerExtensionGrants} from '#src/oidc/grants/registry'
 import {issueExternalSession} from '#src/oidc/grants/session'
 import {authenticationRegistry} from '#src/authentication/registry'
 import {identityKey,type VerifiedIdentity as FederatedIdentity} from '#src/authentication/contracts'
-import {isBase,registrationFieldPlan} from '#src/person/person-fields'
+import {isBase,registrationFieldPlan,PersonError} from '#src/person/person-fields'
 
 function env(name:string){const value=process.env[name];if(!value)throw new Error(name+' is required');return value}
 const escape=(value:unknown)=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
@@ -115,10 +115,10 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           }
           return {accountId:sub,claims:async(use)=>{
             if(use!=='userinfo'||!clientId)return {sub}
-            if(clientId===ADMIN_CLIENT)return {sub,name:person.name}
+            if(clientId===ADMIN_CLIENT)return {sub,name:(await this.persons.get(parseId(sub))).name}
             if(!await this.allowed(parseId(sub),clientId))throw new Error('Access denied')
             const appId=parseId(clientId)
-            const {personId: _personId,...projected}=await this.access.projectPerson(appId,person)
+            const {personId: _personId,...projected}=await this.persons.snapshot(async tx=>{if(!await this.access.admission(parseId(sub),appId,tx))throw new Error('Access denied');return this.access.projectFields(await this.persons.get(parseId(sub),tx),await this.access.fieldCodes(appId,'read',tx))})
             const app=await this.access.getApp(appId)
             const identities=(app.authConfig as {returnIdentities?:boolean}).returnIdentities?await this.affiliation.loginIdentities(parseId(person.personId)):undefined
             return {sub,...projected,...(identities===undefined?{}:{identities})}
@@ -294,13 +294,11 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['federated']}},{mergeWithLastSubmission:false})
   }
   private async registrationForm(appId:bigint,password=false){
-    const app=await this.access.getApp(appId)
+    const {app,allowed,rules,revision}=await this.persons.snapshot(tx=>this.access.fieldSnapshot(appId,tx))
     if(app.registrationPolicy!=='open')return null
-    const allowed=await this.access.fieldCodes(appId,'write')
-    const rules=(await this.persons.listFields()).filter(f=>f.enabled)
     const plan=registrationFieldPlan(rules,allowed)
     if(!plan.ready||password&&!plan.loginFields.length)return null
-    return plan.fields.map(f=>{
+    return '<input type="hidden" name="registration_revision" value="'+revision+'">'+plan.fields.map(f=>{
       const label=escape(f.name),name='field_'+escape(f.code),required=f.required?' required':''
       const options=Array.isArray(f.options)?f.options as {code:string;name:string}[]:[]
       if(f.type==='single_select'||f.type==='boolean'){
@@ -311,8 +309,8 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     }).join('')+(password?'<p class="help">请至少填写一项可用登录标识：'+escape(plan.loginFields.map(f=>f.name).join(' / '))+'。同时填写时优先使用邮箱。手机号仅作为账号名，不代表已验证号码归属。</p>':'')
   }
   private async registrationValues(appId:bigint,data:URLSearchParams){
-    const allowed=await this.access.fieldCodes(appId,'write')
-    const rules=(await this.persons.listFields()).filter(f=>f.enabled)
+    const {allowed,rules,revision}=await this.persons.snapshot(tx=>this.access.fieldSnapshot(appId,tx))
+    if(data.get('registration_revision')!==revision)throw Object.assign(new Error('CONCURRENT_MODIFICATION'),{code:'CONCURRENT_MODIFICATION'})
     const input:Record<string,unknown>={},extras:Record<string,unknown>=Object.create(null)
     for(const [name,value] of data.entries()){
       if(!name.startsWith('field_'))continue
@@ -322,7 +320,11 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       if(isBase(code))input[code]=parsed;else extras[code]=parsed
     }
     if(Object.keys(extras).length)input.extraFields=extras
-    return input
+    return {input,revision}
+  }
+  private async registrationOptions(appId:bigint,data:URLSearchParams){
+    const {input,revision}=await this.registrationValues(appId,data)
+    return {registration:input,formRevision:revision}
   }
   private workbenchRedirect(res:ServerResponse,target:string){
     res.writeHead(303,{Location:target,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
@@ -557,9 +559,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
               }else{
                 if(data.has('username')||data.has('password')||!await this.access.canUseChannel(CENTER_APP_ID,proof.channel,'registration')||await this.registrationForm(CENTER_APP_ID)===null)throw new Error('Registration unavailable')
                 if(!await this.limit('registration-ip:'+this.requestIp(req),10,600)||!await this.limit('registration-app:'+clientId,100,600))return response(res,429,'<p>注册请求过于频繁，请稍后重试。</p>')
-                result=await this.accounts.resolveFederated(OperationSource.fromVerifiedPrincipal({kind:'application',appId:CENTER_APP_ID}),this.persons,federated,{registration:await this.registrationValues(CENTER_APP_ID,data)})
+                result=await this.accounts.resolveFederated(OperationSource.fromVerifiedPrincipal({kind:'application',appId:CENTER_APP_ID}),this.persons,federated,{...await this.registrationOptions(CENTER_APP_ID,data)})
               }
-            }catch{await this.render(req,res,uid,mode==='bind'?'无法绑定，请检查账号密码；第三方身份不能重复绑定其他账号。':'无法注册，请检查填写资料及注册配置；已有人员请登录已有账号。',mode==='bind'?'bind':'register');return}
+            }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':mode==='bind'?'无法绑定，请检查账号密码；第三方身份不能重复绑定其他账号。':'无法注册，请检查填写资料及注册配置；已有人员请登录已有账号。',mode==='bind'?'bind':'register');return}
             await this.redis.del(this.portalPendingKey(uid))
             await this.provider.interactionFinished(req,res,{login:{accountId:result.account.personId,amr:mode==='bind'?['pwd','federated']:['federated']}},{mergeWithLastSubmission:false});return
           }
@@ -622,9 +624,9 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(!await this.limit('registration-ip:'+this.requestIp(req),10,600)||!await this.limit('registration-app:'+clientId,100,600))return response(res,429,'<p>注册请求过于频繁，请稍后重试。</p>')
           let account
           try{
-            const input=await this.registrationValues(appId,data)
-            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('password')??'')
-          }catch{await this.render(req,res,uid,'无法注册。请检查登录标识、密码和资料；已有人员档案请联系管理员核验。','password_register');return}
+            const {input,revision}=await this.registrationValues(appId,data)
+            account=await this.accounts.registerPassword(OperationSource.fromVerifiedPrincipal({kind:'application',appId}),this.persons,input,data.get('password')??'',revision)
+          }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':'无法注册。请检查登录标识、密码和资料；已有人员档案请联系管理员核验。','password_register');return}
           if(!await this.admitLogin(account.personId,clientId,'password',undefined,true))return response(res,403,'<h1>统一认证中心</h1><p>注册成功，账号已激活；当前应用需要管理员授权。</p>')
           await this.provider.interactionFinished(req,res,{login:{accountId:account.personId,amr:['pwd']}},{mergeWithLastSubmission:false});return
         }
@@ -635,12 +637,12 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
           if(await this.registrationForm(appId)===null){await this.render(req,res,uid,'注册字段尚未配置完整（必填字段需有写权限），请联系管理员。','register');return}
           let account
           try{
-            const input=await this.registrationValues(appId,data)
+            const {input,revision}=await this.registrationValues(appId,data)
             if(workbench)await this.requireWorkbenchBinding(details,pending)
             await this.external.requireBinding(appId,pending.kind,pending.stamp)
             const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-            account=(await this.accounts.resolveFederated(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:workbench?'wecom_workbench':pending.kind},{registration:input})).account
-          }catch{await this.render(req,res,uid,'无法注册。请检查邮箱及填写资料；已有档案请联系管理员核验，或登录已有账号。','register');return}
+            account=(await this.accounts.resolveFederated(source,this.persons,{identity:pending.identity,stamp:pending.stamp,channel:workbench?'wecom_workbench':pending.kind},{registration:input,formRevision:revision})).account
+          }catch(error){await this.render(req,res,uid,(error as {code?:string})?.code==='CONCURRENT_MODIFICATION'?'注册字段配置已变更，请按最新表单重新填写。':'无法注册。请检查邮箱及填写资料；已有档案请联系管理员核验，或登录已有账号。','register');return}
           await this.redis.del(this.pendingKey(uid))
           if(!await this.admitLogin(account.personId,clientId,workbench?'wecom_workbench':pending.kind,pending.identity,true)){
             if(workbench||bindingOnly)return response(res,403,'<h1>统一认证中心</h1><p>注册成功，统一账号已激活并绑定第三方身份。</p><p>当前应用需要管理员授权。请获得访问权限后重新打开应用，无需再次注册。</p>')
@@ -677,31 +679,52 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       response(res,400,'<p>不支持的操作。</p>')
     }catch{if(!res.headersSent)response(res,400,'<p>认证请求无法完成，请重新开始。</p>');else if(!res.writableEnded)res.end()}
   }
-  async principal(header:unknown):Promise<BearerPrincipal>{
+  private async authenticateBearer(header:unknown,operation?:string):Promise<{principal:BearerPrincipal;sessionId?:string;permitted?:boolean}>{
     if(typeof header!=='string'||!/^Bearer [A-Za-z0-9_-]{20,512}$/i.test(header))throw new Error('UNAUTHENTICATED')
     const value=header.slice(7)
-    const token=await this.provider.AccessToken.find(value)
-    if(token&&token.isValid&&token.clientId&&!token.jkt&&!token['x5t#S256']){
-      const grant=await this.provider.Grant.find(token.grantId)
-      if(!grant?.isValid||grant.accountId!==token.accountId||grant.clientId!==token.clientId)throw new Error('UNAUTHENTICATED')
-      const accountId=parseId(token.accountId)
-      if(!await this.allowed(accountId,token.clientId))throw new Error('FORBIDDEN')
-      return token.clientId===ADMIN_CLIENT?{kind:await this.access.administrator(accountId)?'administrator':'personal',accountId}:{kind:'user',accountId,appId:parseId(token.clientId)}
-    }
-    const application=await this.provider.ClientCredentials.find(value)
-    if(application?.isValid&&application.clientId&&!application.jkt&&!application['x5t#S256']){
-      const appId=parseId(application.clientId)
-      if((await this.access.getApp(appId)).status!=='active')throw new Error('FORBIDDEN')
-      return {kind:'application',appId}
-    }
-    throw new Error('UNAUTHENTICATED')
+    return this.storage.withBearerCandidates(value,async()=>{
+      const token=await this.provider.AccessToken.find(value)
+      if(token&&token.isValid&&token.clientId&&!token.jkt&&!token['x5t#S256']){
+        const grant=await this.provider.Grant.find(token.grantId)
+        if(!grant?.isValid||grant.accountId!==token.accountId||grant.clientId!==token.clientId)throw new Error('UNAUTHENTICATED')
+        const accountId=parseId(token.accountId)
+        if(operation!==undefined&&token.clientId!==ADMIN_CLIENT){
+          const appId=parseId(token.clientId)
+          const decision=await this.access.operationDecision(appId,operation,accountId).catch(error=>{
+            if(error instanceof AccessError&&error.code==='NOT_FOUND')throw new AccessError('FORBIDDEN')
+            throw error
+          })
+          if(!decision.admitted)throw new Error('FORBIDDEN')
+          return {principal:{kind:'user',accountId,appId},sessionId:token.sessionUid,permitted:decision.permitted}
+        }
+        if(!await this.allowed(accountId,token.clientId))throw new Error('FORBIDDEN')
+        const principal:BearerPrincipal=token.clientId===ADMIN_CLIENT?{kind:await this.access.administrator(accountId)?'administrator':'personal',accountId}:{kind:'user',accountId,appId:parseId(token.clientId)}
+        return {principal,sessionId:token.sessionUid}
+      }
+      const application=await this.provider.ClientCredentials.find(value)
+      if(application?.isValid&&application.clientId&&!application.jkt&&!application['x5t#S256']){
+        const appId=parseId(application.clientId)
+        // Business preflight checks the current app state and operation in one
+        // query; plain principal callers still validate the active application.
+        const decision=operation===undefined?undefined:await this.access.operationDecision(appId,operation)
+        if((decision?.app??await this.access.getApp(appId)).status!=='active')throw new Error('FORBIDDEN')
+        return {principal:{kind:'application',appId},permitted:decision?.permitted}
+      }
+      throw new Error('UNAUTHENTICATED')
+    })
+  }
+  async principal(header:unknown):Promise<BearerPrincipal>{
+    return (await this.authenticateBearer(header)).principal
+  }
+  async principalForOperation(header:unknown,operation:string){
+    const {principal,permitted}=await this.authenticateBearer(header,operation)
+    return {principal,permitted:permitted===true}
   }
   async currentSession(header:unknown){
-    const principal=await this.principal(header)
+    const {principal,sessionId}=await this.authenticateBearer(header)
     if(principal.kind==='application')throw new Error('FORBIDDEN')
-    const token=await this.provider.AccessToken.find((header as string).slice(7))
-    if(!token?.sessionUid)throw new Error('NOT_FOUND')
-    return {principal,sessionId:token.sessionUid}
+    if(!sessionId)throw new Error('NOT_FOUND')
+    return {principal,sessionId}
   }
   source(principal:BearerPrincipal){return OperationSource.fromVerifiedPrincipal(principal)}
 }

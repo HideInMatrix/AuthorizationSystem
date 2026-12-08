@@ -4,7 +4,7 @@ import {AccessService} from '#src/access/access.service'
 import {AccessError} from '#src/common/errors'
 import { PersonService } from '#src/person/person.service'
 import { parseId } from '#src/common/id'
-import { AuditService } from '#src/common/audit.service'
+import { AuditService,type Transaction } from '#src/common/audit.service'
 import {VOUtils} from '#src/utils/vo-utils'
 import {resultError,resultHttpError,RESULT_ERRORS} from '#src/vo/result-errors'
 import type { ServerResponse } from 'node:http'
@@ -51,19 +51,24 @@ export class HttpAuthorization{
     return {principal:p,admin,source:this.runtime.source(p)}
   }
   async application(header:unknown,operation:string){
-    const p=await this.principal(header)
+    const {principal:p,permitted}=await this.runtime.principalForOperation(header,operation)
     if(p.kind==='administrator'||p.kind==='personal')throw new AccessError('FORBIDDEN')
-    try{await this.access.requireOperation(p.appId,operation,p.kind==='user'?p.accountId:undefined)}catch(error){if(error instanceof AccessError&&error.code==='FORBIDDEN')await this.audit.denied(this.runtime.source(p),{action:operation,resourceType:'application',resourceId:p.appId});throw error}
+    if(!permitted){
+      await this.audit.denied(this.runtime.source(p),{action:operation,resourceType:'application',resourceId:p.appId})
+      throw new AccessError('FORBIDDEN')
+    }
     return {appId:p.appId,principal:p,source:this.runtime.source(p)}
   }
-  async matchingFields(appId:bigint,input:unknown){
-    await this.access.requireWriteFields(appId,input)
+  async matchingFields(appId:bigint,input:unknown,tx?:Transaction):Promise<void>{
+    if(!tx)return this.persons.snapshot(snapshot=>this.matchingFields(appId,input,snapshot))
+    this.assertMatchingFields(input,await this.access.fieldSnapshot(appId,tx))
+  }
+  assertMatchingFields(input:unknown,fields:Awaited<ReturnType<AccessService['fieldSnapshot']>>){
+    this.access.assertWriteFields(input,fields.allowed)
     const value=bodyObject(input)
     const submitted=new Set([...Object.keys(value).filter(k=>k!=='extraFields'),...Object.keys(value.extraFields===undefined?{}:bodyObject(value.extraFields))])
-    const readable=await this.access.fieldCodes(appId,'read')
-    const rules=await this.persons.listFields()
     // A write-only unique field must not become a presence/identity oracle.
-    if(rules.some(f=>f.enabled&&f.uniqueEnabled&&submitted.has(f.code)&&!readable.has(f.code)))throw new AccessError('FORBIDDEN')
+    if(fields.rules.some(f=>f.enabled&&f.uniqueEnabled&&submitted.has(f.code)&&!fields.readable.has(f.code)))throw new AccessError('FORBIDDEN')
   }
 }
 @Catch()
@@ -87,3 +92,5 @@ export class SafeHttpErrors implements ExceptionFilter{
     res.end(JSON.stringify(VOUtils.error(result.code,result.msg)))
   }
 }
+
+export function personMutation(input:unknown){const {expectedRevision,expectedFields,...body}=bodyObject(input);return {body,expectedRevision,expectedFields}}

@@ -22,8 +22,8 @@ export function ActionGroup({children,className=''}:{children:ReactNode;classNam
 export function SectionHeading({title,action}:{title:string;action?:ReactNode}){
   return <div className="section-heading"><h3 className="subheading">{title}</h3>{action&&<ActionGroup>{action}</ActionGroup>}</div>
 }
-export function PageTitle({title,description,action}:{title:string;description:string;action?:ReactNode}){
-  return <div className="page-title"><div><h1>{title}</h1><p>{description}</p></div>{action&&<ActionGroup>{action}</ActionGroup>}</div>
+export function DetailHeading({title,description,action}:{title:string;description:string;action?:ReactNode}){
+  return <div className="detail-heading"><div><h1>{title}</h1><p>{description}</p></div>{action&&<ActionGroup>{action}</ActionGroup>}</div>
 }
 export function Panel({title,description,action,children,className=''}:{title?:string;description?:string;action?:ReactNode;children:ReactNode;className?:string}){
   return <Card className={'mb-6 '+className}>{title&&<CardHeader><div className="heading-copy"><h2 className="text-base leading-6 font-semibold">{title}</h2>{description&&<p className="mt-1 text-xs leading-[18px] text-muted-foreground">{description}</p>}</div>{action&&<ActionGroup>{action}</ActionGroup>}</CardHeader>}<CardContent>{children}</CardContent></Card>

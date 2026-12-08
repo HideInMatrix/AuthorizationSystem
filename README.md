@@ -2,7 +2,7 @@
 
 **面向组织、企业和集团私有化部署的统一人员、身份认证与应用授权中心。**
 
-[![Version](https://img.shields.io/badge/version-v0.2.12-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.12)
+[![Version](https://img.shields.io/badge/version-v0.2.13-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.13)
 [![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED)](https://github.com/HideInMatrix/AuthorizationSystem/pkgs/container/authorizationsystem)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -126,7 +126,7 @@ sequenceDiagram
 | 功能 | 已实现能力 |
 | --- | --- |
 | 统一人员档案 | 人员即账号主体，唯一 BIGINT 雪花 ID；建档与注册来源独立记录 |
-| 动态资料字段 | 文本、数字、日期等字段配置，必填、唯一、启用、排序、受保护内置字段、自定义字段永久删除及应用字段权限 |
+| 动态资料字段 | 文本、数字、日期等字段配置，必填、唯一、启用、排序、受保护内置字段、自定义字段永久删除、应用字段权限、事务内权限复核及并发版本保护 |
 | 人员重复检测 | 按配置的唯一字段匹配已有档案，事务内校验冲突，不自动覆盖或合并 |
 | 组织管理 | 单根多级组织树，节点新增、移动、维护和直属人员归属；人员可归属多个组织 |
 | 动态身份 | 自定义身份类型，人员身份与具体组织节点关联 |
@@ -202,7 +202,7 @@ pnpm dev
 ### Docker 部署
 
 ```bash
-docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.12
+docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.13
 ```
 
 生产部署需要独立 PostgreSQL 数据库、Redis、持久密钥、HTTPS 域名和可信反向代理。镜像默认面向 linux/amd64，前后端同源部署；具体 1Panel / Docker Compose 编排见 [生产部署说明](deploy/README.md)。
@@ -229,3 +229,5 @@ docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.12
 开发校验：`pnpm typecheck`、`pnpm build`。本地完整测试使用独立临时数据库，测试套件位于本地 `tests/`，按仓库现有规则不纳入 Git；具备该套件的开发环境可执行 `pnpm test:all`，不会修改实际开发数据库。
 
 项目使用 [MIT License](LICENSE)。历史版本变更可通过 [Git Tags](https://github.com/HideInMatrix/AuthorizationSystem/tags) 和提交记录追溯。
+
+人员资料采用 person-field-v1 独立字段加密格式；四个内置字段使用固定密文列，自定义字段使用 person_field_value 独立记录，统一定义、授权、校验与 API 字段编码。当前契约需全新初始化数据库，不提供历史人员资料迁移或兼容。

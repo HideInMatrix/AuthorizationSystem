@@ -1,6 +1,6 @@
 import {publicOrigins} from '#src/oidc/proxy'
 import {Controller,Get,Post,Patch,Put,Delete,Headers,Body,Param,Query} from '@nestjs/common'
-import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject} from '#src/http/http-authorization'
+import {HttpAuthorization,pageNumber,relationFilter,only,ids,bodyObject,personMutation} from '#src/http/http-authorization'
 import {AccessService,OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.service'
 import {AccessError} from '#src/common/errors'
 import {AccountService} from '#src/account/account.service'
@@ -67,14 +67,17 @@ export class AdminController{
   async removeOrg(@Headers('authorization') h:string,@Param('id') id:string){const c=await this.auth.admin(h);await this.org.remove(c.source,parseId(id));return {ok:true}}
   @Get('persons')
   async listPersons(@Headers('authorization') h:string,@Query() q:Record<string,unknown>){
-    const {admin,principal}=await this.auth.adminIdentity(h),page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100)
+    const {principal}=await this.auth.adminIdentity(h),page=pageNumber(q.page,1,1000000),size=pageNumber(q.pageSize,20,100)
+    return this.persons.snapshot(async tx=>{
+    const admin=await this.access.administrator(principal.accountId,tx)
+    if(!admin)throw new AccessError('FORBIDDEN')
     if(admin.kind!=='super'&&(!Array.isArray(admin.capabilities)||!admin.capabilities.includes('person.read')))throw new AccessError('FORBIDDEN')
     const accountId=principal.accountId,superAdmin=admin.kind==='super',includeAccount=superAdmin||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read'))
     const personId=q.personId===undefined?'':String(parseId(q.personId))
     const organizationId=q.organizationId===undefined?undefined:parseId(q.organizationId)
     if(organizationId!==undefined){
-      await this.auth.admin(h,'organization.read',{organizationId})
-      await this.auth.admin(h,'person.read',{organizationId})
+      await this.access.requireAdministrator(principal.accountId,'organization.read',{organizationId},tx)
+      await this.access.requireAdministrator(principal.accountId,'person.read',{organizationId},tx)
     }
     const directOrg=organizationId===undefined?'':String(organizationId)
     const registeredApp=q.registeredAppId===undefined?'':String(parseId(q.registeredAppId))
@@ -84,7 +87,7 @@ export class AdminController{
     if(status&&!['active','disabled'].includes(status))throw new AccessError('INVALID_REQUEST')
     const from=registrationDate(q.registeredFrom),to=registrationDate(q.registeredTo)
     if(!includeAccount&&(registeredApp||method||from||to))throw new AccessError('FORBIDDEN')
-    const rows=await this.db.client.query(this.db.client.raw.sql`
+    const rows=await tx.query(tx.raw.sql`
       WITH RECURSIVE scope(id) AS (SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
         UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id)
        , filtered AS (
@@ -103,14 +106,17 @@ export class AdminController{
       SELECT COALESCE(page_rows.id::text,'') AS id, totals.total::text AS total
       FROM (SELECT count(*) AS total FROM filtered) totals LEFT JOIN page_rows ON true ORDER BY page_rows.id
     `.returnsRow({id:'pg/text@1',total:'pg/text@1'}).build())
-    return {total:Number(rows[0]?.total??0),items:await Promise.all(rows.filter(r=>r.id).map(async r=>({...await this.persons.get(parseId(r.id)),...await this.access.personSources(parseId(r.id),includeAccount)})))}
+    const selected=rows.filter(r=>r.id).map(r=>parseId(r.id))
+    const profiles=await this.persons.listByIds(selected,tx),sources=await this.access.personSourcesByIds(selected,includeAccount,tx)
+    return {total:Number(rows[0]?.total??0),items:profiles.map(row=>({...row,...sources.get(row.personId)}))}
+    })
   }
   @Post('persons')
-  async createPerson(@Headers('authorization') h:string,@Body() body:unknown){const c=await this.auth.admin(h);return this.persons.createOrMatch(c.source,body)}
+  async createPerson(@Headers('authorization') h:string,@Body() body:unknown){const c=await this.auth.admin(h);const input=personMutation(body);if(typeof input.expectedFields!=='string')throw new AccessError('INVALID_REQUEST');return this.persons.createOrMatch(c.source,input.body,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx),input.expectedFields)}
   @Get('persons/:id')
-  async person(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id);await this.auth.admin(h,'person.read',{personId});const {admin}=await this.auth.adminIdentity(h);return {...await this.persons.get(personId),...await this.access.personSources(personId,admin.kind==='super'||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read')))}}
+  async person(@Headers('authorization') h:string,@Param('id') id:string){const personId=parseId(id),c=await this.auth.admin(h,'person.read',{personId});return this.persons.snapshot(async tx=>{const admin=await this.access.requireAdministrator(c.principal.accountId,'person.read',{personId},tx);return {...await this.persons.get(personId,tx),...await this.access.personSources(personId,admin.kind==='super'||(Array.isArray(admin.capabilities)&&admin.capabilities.includes('account.read')),tx),fieldDefinitions:await this.persons.listFields(tx)}})}
   @Patch('persons/:id')
-  async updatePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){const personId=parseId(id),c=await this.auth.admin(h,'person.write',{personId});return this.persons.update(c.source,personId,body,tx=>this.storage.revokeInTransaction(tx,personId))}
+  async updatePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:unknown){const personId=parseId(id),c=await this.auth.admin(h,'person.write',{personId});const input=personMutation(body);if(typeof input.expectedFields!=='string'||typeof input.expectedRevision!=='string')throw new AccessError('INVALID_REQUEST');return this.persons.update(c.source,personId,input.body,tx=>this.storage.revokeInTransaction(tx,personId),tx=>this.access.requireAdministrator(c.principal.accountId,'person.write',{personId},tx),input.expectedRevision,input.expectedFields)}
   @Delete('persons/:id')
   async deletePerson(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
     const c=await this.auth.admin(h),personId=parseId(id),body=only(input,['confirmId'])
@@ -150,16 +156,16 @@ export class AdminController{
   async createField(@Headers('authorization') h:string,@Body() input:Parameters<PersonService['createField']>[1]){
     const c=await this.auth.admin(h)
     only(input,['code','name','type','required','uniqueEnabled','enabled','options','sort'])
-    return this.persons.createField(c.source,input)
+    return this.persons.createField(c.source,input,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx))
   }
   @Patch('person-fields/:id')
-  async updateField(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<PersonService['updateField']>[2]){
-    const c=await this.auth.admin(h);return this.persons.updateField(c.source,parseId(id),input)
+  async updateField(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<PersonService['updateField']>[2]&{expectedUpdatedAt?:string}){
+    const c=await this.auth.admin(h),{expectedUpdatedAt,...patch}=bodyObject(input);if(typeof expectedUpdatedAt!=='string')throw new AccessError('INVALID_REQUEST');return this.persons.updateField(c.source,parseId(id),patch as Parameters<PersonService['updateField']>[2],expectedUpdatedAt,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx))
   }
   @Delete('person-fields/:id')
   async deleteField(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['confirmCode'])
-    return this.persons.deleteField(c.source,parseId(id),body.confirmCode)
+    const c=await this.auth.admin(h),body=only(input,['confirmCode','expectedUpdatedAt'])
+    return this.persons.deleteField(c.source,parseId(id),body.confirmCode,body.expectedUpdatedAt??null,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx))
   }
   @Get('identity-types')
   async identityTypes(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.affiliation.listIdentityTypes(true)}
@@ -323,7 +329,7 @@ export class AdminController{
   async app(@Headers('authorization') h:string,@Param('id') id:string){
     await this.auth.admin(h)
     const appId=parseId(id)
-    return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),registrationFields:registrationFieldStatus(await this.persons.listFields(),await this.access.fieldCodes(appId,'write')),grants:await this.access.grants(appId)}
+    const fieldState=await this.persons.snapshot(async tx=>({registrationFields:registrationFieldStatus(await this.persons.listFields(tx),await this.access.fieldCodes(appId,'write',tx)),grants:await this.access.grants(appId,tx)}));return {...await this.access.getApp(appId),oidc:await this.registry.get(appId),externalProviders:await this.external.list(appId),workbenchDirect:await this.registry.workbenchAuthorization(appId),channels:await this.access.channelPolicy(appId),...fieldState}
   }
   @Patch('applications/:id')
   async updateApp(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Parameters<AccessService['updateApp']>[2]){
@@ -394,9 +400,9 @@ export class AdminController{
   }
   @Put('applications/:id/field-grants')
   async fieldGrants(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
-    const c=await this.auth.admin(h),body=only(input,['fields'])
-    if(!Array.isArray(body.fields))throw new AccessError('INVALID_REQUEST')
-    await this.access.setFieldGrants(c.source,parseId(id),body.fields.map(x=>{const g=only(x,['fieldId','canRead','canWrite']);return {fieldId:parseId(g.fieldId),canRead:g.canRead as boolean,canWrite:g.canWrite as boolean}}));return {ok:true}
+    const c=await this.auth.admin(h),body=only(input,['fields','expectedGrants','expectedFields'])
+    if(!Array.isArray(body.fields)||typeof body.expectedFields!=='string'||typeof body.expectedGrants!=='string')throw new AccessError('INVALID_REQUEST')
+    await this.access.setFieldGrants(c.source,parseId(id),body.fields.map(x=>{const g=only(x,['fieldId','canRead','canWrite']);return {fieldId:parseId(g.fieldId),canRead:g.canRead as boolean,canWrite:g.canWrite as boolean}}),body.expectedGrants,body.expectedFields,tx=>this.access.requireAdministrator(c.principal.accountId,undefined,undefined,tx));return {ok:true}
   }
   @Get('administrators')
   async admins(@Headers('authorization') h:string){await this.auth.admin(h);return this.access.listAdministrators()}

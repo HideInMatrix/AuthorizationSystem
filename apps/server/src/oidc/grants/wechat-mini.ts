@@ -35,22 +35,24 @@ export async function miniLogin(services:GrantServices,ctx:TokenEndpointGrantCon
         if(await services.redis.set(services.prefix+'mini-phone-used:'+digest(identity.namespace+':'+phoneCode),'1',{NX:true,EX:600})!=='OK')throw new errors.InvalidGrant('Phone code already used')
         phone=await services.external.verifyPhone(appId,'wechat_mini',phoneCode,stamp)
       }
-      let input:Record<string,unknown>|undefined
+      let input:Record<string,unknown>|undefined,formRevision:string|undefined
       if(registration!==undefined){
         if(typeof registration!=='string'||Buffer.byteLength(registration)>8192)throw new errors.InvalidRequest('Registration payload too large')
         try{input=JSON.parse(registration)}catch{throw new errors.InvalidRequest('Invalid registration JSON')}
         if(!input||typeof input!=='object'||Array.isArray(input))throw new errors.InvalidRequest('Invalid registration JSON')
-        // An authorized number may populate the profile only with write permission.
-        if(phone&&(await services.access.fieldCodes(appId,'write')).has('mobile'))input.mobile=phone
-        await services.access.requireWriteFields(appId,input)
+        const {expectedFields,...profile}=input
+        if(expectedFields!==undefined&&(typeof expectedFields!=='string'||!/^([a-f0-9]{64})$/.test(expectedFields)))throw new errors.InvalidRequest('Invalid field revision')
+        formRevision=expectedFields as string|undefined;input=profile
+        // The common registration transaction applies verified mobile and checks current field permissions.
       }
       const source=OperationSource.fromVerifiedPrincipal({kind:'application',appId})
-      const result=await services.accounts.resolveFederated(source,services.persons,{identity:verified,stamp,channel:'wechat_mini',phone},{registration:input,bindUsername:bindUsername as string|undefined,bindPassword:bindPassword as string|undefined,newPassword:newPassword as string|undefined,expectedSub:expectedSub as string|undefined})
+      const result=await services.accounts.resolveFederated(source,services.persons,{identity:verified,stamp,channel:'wechat_mini',phone},{registration:input,formRevision,bindUsername:bindUsername as string|undefined,bindPassword:bindPassword as string|undefined,newPassword:newPassword as string|undefined,expectedSub:expectedSub as string|undefined})
       account=result.account
       if(!await services.admitLogin(account.personId,client.clientId,'wechat_mini',identity,result.registered))throw new errors.AccessDenied('Application access denied')
     }catch(error){
       if(error instanceof errors.InvalidGrant||error instanceof errors.InvalidRequest||error instanceof errors.AccessDenied)throw error
       const reason=(error as {code?:string})?.code
+      if(reason==='CONCURRENT_MODIFICATION')throw Object.assign(new errors.InvalidGrant(),{error_description:'registration_fields_changed'})
       if(reason==='REGISTRATION_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'registration_required'})
       if(reason==='PHONE_BINDING_REQUIRED')throw Object.assign(new errors.InvalidGrant(),{error_description:'account_binding_required'})
       if(reason==='IDENTITY_CONFLICT'||reason==='PHONE_CHANGE_REQUIRES_ADMIN')throw Object.assign(new errors.InvalidGrant(),{error_description:'identity_conflict'})

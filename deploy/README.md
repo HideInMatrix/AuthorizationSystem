@@ -1,5 +1,7 @@
 # 生产部署
 
+> v0.2.13 含不兼容的人员存储契约变更（基础密文列与独立扩展字段值表）。从 v0.2.12 或更早的旧契约部署切换时，必须先备份并使用新的专用空数据库初始化；不支持旧库原地迁移。已按新契约初始化的数据库无需重新初始化。
+
 ## 共通要求
 
 - 使用独立 PostgreSQL 数据库及数据库用户、Redis 实例或未占用的逻辑库。不得使用 CRM 等其他业务库。
@@ -16,7 +18,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.12
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.13
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -42,6 +44,7 @@ networks:
 
 ```dotenv
 DATABASE_URL=postgresql://authsys:数据库密码@实际PostgreSQL容器名:5432/authsys
+DATABASE_POOL_MAX=10
 REDIS_URL=redis://:Redis密码@实际Redis容器名:6379/独立逻辑库编号
 SNOWFLAKE_WORKER_ID=0
 OIDC_ISSUER=https://实际域名/oidc
@@ -85,7 +88,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.12
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.13
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -108,3 +111,5 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 ## 当前认证配置
 
 密码注册使用规范邮箱，第三方注册按必填字段及写权限配置，不强制邮箱。认证提供方集中管理，应用显式开启登录、注册、自动授权渠道。企业微信工作台使用业务应用自己的 HTTPS 入口；微信小程序使用独立授权协议。具体操作见 [多渠道设计](../docs/13-multi-channel-login.md)。旧配置、传统用户名及旧密文不兼容；当前密钥轮换与标准业务接入协议保留。
+
+连接池参数 DATABASE_POOL_MAX 默认为 10（1–100）。多实例部署需以实例数乘以每实例上限，另为维护、管理及其他服务预留数据库连接。不要仅为提高并发数而盲目扩大连接池；本地两组对照测试未证实 20 连接能稳定降低写入尾延迟，详见安全验收文档。

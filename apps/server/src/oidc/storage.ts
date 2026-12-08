@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks'
 import { Injectable } from '@nestjs/common'
 import type { Adapter,AdapterPayload } from 'oidc-provider'
 import { errors } from 'oidc-provider'
@@ -11,9 +12,28 @@ import {CENTER_APP_ID,CENTER_CLIENT_ID} from '#src/access/center-application'
 import { lockStorage,recordClient } from '#src/oidc/application-records'
 import { OidcRegistry } from '#src/oidc/registry.service'
 const SESSION_TTL=86400
+type StoredCredential={model:string;keyHash:string;cipher:string;expiresAt:Date;consumed:boolean}
+type BearerCandidates={keyHash:string;rows:Map<string,StoredCredential|undefined>}
+
 @Injectable()
 export class OidcStorage {
   private readonly secrets=new ProtocolSecrets()
+  private readonly bearerCandidates=new AsyncLocalStorage<BearerCandidates>()
+  /** One fresh DB snapshot for the two possible bearer models. The adapter
+   * consumes each candidate at most once in this authentication invocation.
+   * Provider model verification and live session/grant checks remain intact. */
+  async withBearerCandidates<T>(value:string,verify:()=>Promise<T>):Promise<T>{
+    const keyHash=digest(value)
+    const db=this.db.client
+    const rows=await db.query(db.raw.sql`
+      SELECT model,cipher,expires_at::text AS expires,consumed
+      FROM public.oidc_record WHERE key_hash=${keyHash} AND model IN ('AccessToken','ClientCredentials')
+    `.returnsRow({model:'pg/text@1',cipher:'pg/text@1',expires:'pg/text@1',consumed:'pg/bool@1'}).build())
+    const candidates:BearerCandidates={keyHash,rows:new Map([['AccessToken',undefined],['ClientCredentials',undefined]])}
+    for(const row of rows)candidates.rows.set(row.model,{model:row.model,keyHash,cipher:row.cipher,expiresAt:new Date(row.expires),consumed:row.consumed})
+    try{return await this.bearerCandidates.run(candidates,verify)}
+    finally{candidates.rows.clear()}
+  }
   constructor(private readonly db:DatabaseService,private readonly registry:OidcRegistry,private readonly audit:AuditService){}
   adapter(model:string):Adapter{
     const table=this.db.client.orm.public.OidcRecord
@@ -26,7 +46,12 @@ export class OidcStorage {
     return {
       find:async id=>{
         if(model==='Client')return await this.registry.find(id) as AdapterPayload|undefined
-        const row=await table.where({model,keyHash:digest(id)}).first()
+        const keyHash=digest(id),candidates=this.bearerCandidates.getStore()
+        let row:StoredCredential|null|undefined
+        if(candidates?.keyHash===keyHash&&candidates.rows.has(model)){
+          row=candidates.rows.get(model)
+          candidates.rows.delete(model)
+        }else row=await table.where({model,keyHash}).first()
         if(!row)return undefined
         const value=decode(row)
         if(!value)return undefined

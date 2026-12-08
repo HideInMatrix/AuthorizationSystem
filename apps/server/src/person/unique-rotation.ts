@@ -1,5 +1,5 @@
 import type {DatabaseService} from '#src/prisma/database.module'
-import {PersonVault} from '#src/person/person-vault'
+import {PersonVault,readStoredProfiles,decodeProfile} from '#src/person/person-vault'
 import {normalize,UniqueKeys,type FieldRule} from '#src/person/person-fields'
 
 /** Offline maintenance performed before listening; old registrations must match
@@ -16,8 +16,12 @@ export async function rotateUniqueIndex(db:DatabaseService,vault:PersonVault,cur
     const next:{fieldId:bigint;personId:bigint;valueKey:string}[]=[]
     const seen=new Set<string>()
     let changes=0
-    for(const row of await tx.orm.public.Person.all()){
-      const p=vault.open(row),values={...p.extraFields,name:p.name,mobile:p.mobile,idCard:p.idCard} as Record<string,unknown>
+    const allRules=await tx.orm.public.PersonField.all()
+    for(let page=1;;page++){
+      const batch=await readStoredProfiles(tx,page,200)
+      if(!batch.length)break
+      for(const {row,extras} of batch){
+      const values=decodeProfile(row,extras,allRules,vault)
       for(const rule of rules){
         const value=normalize(rule,values[rule.code]??null)
         const index=rule.id+':'+row.id
@@ -33,6 +37,7 @@ export async function rotateUniqueIndex(db:DatabaseService,vault:PersonVault,cur
         if(old!==valueKey)changes++
         next.push({fieldId:rule.id,personId:row.id,valueKey})
       }
+    }
     }
     if(existing.size)throw new Error('UNIQUE_REGISTRY_INCONSISTENT')
     if(changes){

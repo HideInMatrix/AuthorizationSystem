@@ -1,3 +1,6 @@
+import type {FieldRule} from '#src/person/person-fields'
+import {assertRevision,fieldRevision,grantRevision,formRevision,readFieldSnapshot} from '#src/person/field-transaction'
+import {PersonVault,projectProfile,decodeProfile,readStoredProfiles} from '#src/person/person-vault'
 import {CENTER_APP_ID,createCenterApplication} from '#src/access/center-application'
 import { randomBytes } from 'node:crypto'
 import { ProtocolSecrets } from '#src/oidc/secrets'
@@ -75,7 +78,7 @@ export class AccessService {
     })
   }
   async listApps(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).filter(r=>!isDeletedApplication(r)).map(appDto)}
-  async getApp(id:bigint){serializeId(id);const r=await this.db.client.orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return appDto(r)}
+  async getApp(id:bigint,tx?:Transaction){serializeId(id);const r=await (tx??this.db.client).orm.public.Application.where({id}).first();if(!r||isDeletedApplication(r))throw new AccessError('NOT_FOUND');return appDto(r)}
   async updateApp(source:OperationSource,id:bigint,patch:Partial<Policy>&{name?:string;url?:string|null;status?:'active'|'disabled';returnIdentities?:boolean;channelPolicy?:ChannelPolicy}){
     await this.audit.mutate(source,{action:'application.update',resourceType:'application',resourceId:id},async tx=>{
       await lockAccess(tx);const row=await requireApp(tx,id,true)
@@ -162,25 +165,11 @@ export class AccessService {
       else await tx.execute(tx.raw.sql`INSERT INTO public.application_person_grant(app_id,person_id,decision,created_at,updated_at) VALUES (${appId},${personId},${decision},now(),now()) ON CONFLICT(app_id,person_id) DO UPDATE SET decision=excluded.decision,updated_at=now()`.affectedCount().build())
     })
   }
-  async admission(accountId:bigint,appId:bigint){
-    serializeId(accountId);serializeId(appId)
-    const rows=await this.db.client.query(this.db.client.raw.sql`
-      WITH RECURSIVE member_nodes(id) AS (
-        SELECT m.organization_id FROM public.person_organization m WHERE m.person_id=${accountId}
-        UNION SELECT o.parent_id FROM public.organization o JOIN member_nodes n ON o.id=n.id WHERE o.parent_id IS NOT NULL
-      )
-      SELECT CASE WHEN p.status<>'active' OR app.status<>'active' THEN 'disabled'
-        WHEN g.decision='deny' THEN 'denied'
-        WHEN g.decision='allow' THEN 'allowed'
-        WHEN app.access_policy='authenticated' THEN 'allowed'
-        WHEN app.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN member_nodes n ON n.id=x.organization_id WHERE x.app_id=app.id) THEN 'allowed'
-        WHEN app.access_policy='auto' AND EXISTS(SELECT 1 FROM public.application_auto_grant ag WHERE ag.app_id=app.id AND ag.person_id=p.id) THEN 'allowed'
-        ELSE 'denied' END AS decision
-      FROM public.person p CROSS JOIN public.application app
-      LEFT JOIN public.application_person_grant g ON g.app_id=app.id AND g.person_id=p.id
-      WHERE p.id=${accountId} AND app.id=${appId}
-    `.returnsRow({decision:'pg/text@1'}).build())
-    return rows[0]?.decision==='allowed'
+  async admission(accountId:bigint,appId:bigint,tx?:Transaction){
+    // A pure admission check uses the same decision implementation as the
+    // combined operation authorization; an absent app is not admitted.
+    try{return (await this.operationDecision(appId,'',accountId,tx)).admitted}
+    catch(error){if(error instanceof AccessError&&error.code==='NOT_FOUND')return false;throw error}
   }
   async channelPolicy(appId:bigint){
     serializeId(appId);const app=await this.db.client.orm.public.Application.where({id:appId}).first()
@@ -295,34 +284,85 @@ export class AccessService {
       for(const operationCode of codes)await tx.orm.public.ApplicationApiGrant.create({appId,operationCode,createdAt:new Date()})
     })
   }
-  async setFieldGrants(source:OperationSource,appId:bigint,grants:{fieldId:bigint;canRead:boolean;canWrite:boolean}[]){
+  async setFieldGrants(source:OperationSource,appId:bigint,grants:{fieldId:bigint;canRead:boolean;canWrite:boolean}[],expectedGrants?:unknown,expectedFields?:unknown,guard?:(tx:Transaction)=>Promise<unknown>){
     if(!Array.isArray(grants)||new Set(grants.map(x=>serializeId(x.fieldId))).size!==grants.length||grants.some(x=>typeof x.canRead!=='boolean'||typeof x.canWrite!=='boolean'))throw new AccessError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'application.field.grants',resourceType:'application',resourceId:appId},async tx=>{
       await lockAccess(tx);await requireApp(tx,appId,true)
-      for(const grant of grants)if(!await tx.orm.public.PersonField.where({id:grant.fieldId}).first())throw new AccessError('NOT_FOUND')
+      await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock_shared(81012,2)`.returnsRow({locked:'pg/int4@1'}).build())
+      await guard?.(tx)
+      const currentFields=await tx.orm.public.PersonField.all()
+      assertRevision(expectedFields,fieldRevision(currentFields))
+      assertRevision(expectedGrants,grantRevision(await tx.orm.public.ApplicationFieldGrant.where({appId}).all()))
+      const existingIds=new Set(currentFields.map(f=>f.id))
+      for(const grant of grants)if(!existingIds.has(grant.fieldId))throw new AccessError('NOT_FOUND')
       await tx.execute(tx.raw.sql`DELETE FROM public.application_field_grant WHERE app_id=${appId}`.affectedCount().build())
       const now=new Date()
       for(const grant of grants)if(grant.canRead||grant.canWrite)await tx.orm.public.ApplicationFieldGrant.create({appId,fieldId:grant.fieldId,canRead:grant.canRead,canWrite:grant.canWrite,createdAt:now,updatedAt:now})
     })
   }
-  async grants(appId:bigint){
-    await this.getApp(appId)
-    return {operations:(await this.db.client.orm.public.ApplicationApiGrant.where({appId}).all()).map(r=>r.operationCode),
-      fields:(await this.db.client.orm.public.ApplicationFieldGrant.where({appId}).all()).map(r=>({fieldId:String(r.fieldId),canRead:r.canRead,canWrite:r.canWrite})),
-      organizations:(await this.db.client.orm.public.ApplicationOrgGrant.where({appId}).all()).map(r=>String(r.organizationId)),
-      persons:(await this.db.client.orm.public.ApplicationPersonGrant.where({appId}).all()).map(r=>({personId:String(r.personId),decision:r.decision}))}
+  async grants(appId:bigint,tx?:Transaction){
+    const db=tx??this.db.client
+    await this.getApp(appId,tx)
+    return {operations:(await db.orm.public.ApplicationApiGrant.where({appId}).all()).map(r=>r.operationCode),
+      fields:(await db.orm.public.ApplicationFieldGrant.where({appId}).all()).map(r=>({fieldId:String(r.fieldId),canRead:r.canRead,canWrite:r.canWrite})),
+      organizations:(await db.orm.public.ApplicationOrgGrant.where({appId}).all()).map(r=>String(r.organizationId)),
+      persons:(await db.orm.public.ApplicationPersonGrant.where({appId}).all()).map(r=>({personId:String(r.personId),decision:r.decision}))}
   }
-  async requireOperation(appId:bigint,operation:string,accountId?:bigint){
-    const app=await this.getApp(appId)
-    if(app.status!=='active'||!await this.db.client.orm.public.ApplicationApiGrant.where({appId,operationCode:operation}).first()||(accountId!==undefined&&!await this.admission(accountId,appId)))throw new AccessError('FORBIDDEN')
+  /** A live operation decision, with no configuration DTO or secret loading.
+   * Admission is checked even for the already-authenticated user principal
+   * inside the business transaction. */
+  async operationDecision(appId:bigint,operation:string,accountId?:bigint,tx?:Transaction){
+    serializeId(appId)
+    const db=tx??this.db.client
+    if(accountId!==undefined)serializeId(accountId)
+    // User admission and API grant are evaluated from the same live
+    // statement snapshot. This is the common admission policy: explicit
+    // deny/allow precede the application policy.
+    const rows=accountId===undefined
+      ?await db.query(db.raw.sql`
+        SELECT a.status, a.auth_config ? 'deletedAt' AS deleted,
+          EXISTS(SELECT 1 FROM public.application_api_grant g WHERE g.app_id=a.id AND g.operation_code=${operation}) AS permitted,
+          a.status='active' AS admitted
+        FROM public.application a WHERE a.id=${appId}
+      `.returnsRow({status:'pg/text@1',deleted:'pg/bool@1',permitted:'pg/bool@1',admitted:'pg/bool@1'}).build())
+      :await db.query(db.raw.sql`
+        WITH RECURSIVE member_nodes(id) AS (
+          SELECT m.organization_id FROM public.person_organization m WHERE m.person_id=${accountId}
+          UNION SELECT o.parent_id FROM public.organization o JOIN member_nodes n ON o.id=n.id WHERE o.parent_id IS NOT NULL
+        )
+        SELECT a.status,a.auth_config ? 'deletedAt' AS deleted,
+          EXISTS(SELECT 1 FROM public.application_api_grant x WHERE x.app_id=a.id AND x.operation_code=${operation}) AS permitted,
+          CASE WHEN p.id IS NULL OR p.status<>'active' OR a.status<>'active' THEN false
+            WHEN g.decision='deny' THEN false
+            WHEN g.decision='allow' THEN true
+            WHEN a.access_policy='authenticated' THEN true
+            WHEN a.access_policy IN ('authorized','auto') AND EXISTS(SELECT 1 FROM public.application_org_grant x JOIN member_nodes n ON n.id=x.organization_id WHERE x.app_id=a.id) THEN true
+            WHEN a.access_policy='auto' AND EXISTS(SELECT 1 FROM public.application_auto_grant ag WHERE ag.app_id=a.id AND ag.person_id=p.id) THEN true
+            ELSE false END AS admitted
+        FROM public.application a LEFT JOIN public.person p ON p.id=${accountId}
+        LEFT JOIN public.application_person_grant g ON g.app_id=a.id AND g.person_id=p.id
+        WHERE a.id=${appId}
+      `.returnsRow({status:'pg/text@1',deleted:'pg/bool@1',permitted:'pg/bool@1',admitted:'pg/bool@1'}).build())
+    const row=rows[0]
+    if(!row||row.deleted)throw new AccessError('NOT_FOUND')
+    const app={id:serializeId(appId),status:row.status}
+    return {app,admitted:row.admitted,permitted:row.admitted&&row.permitted}
   }
-  async fieldCodes(appId:bigint,mode:'read'|'write'){
-    const rows=await this.db.client.query(this.db.client.raw.sql`SELECT f.code FROM public.application_field_grant g JOIN public.person_field f ON f.id=g.field_id JOIN public.application a ON a.id=g.app_id WHERE g.app_id=${appId} AND a.status='active' AND f.enabled AND CASE WHEN ${mode}='read' THEN g.can_read ELSE g.can_write END`.returnsRow({code:'pg/text@1'}).build())
+  async requireOperation(appId:bigint,operation:string,accountId?:bigint,tx?:Transaction){
+    const {app,permitted}=await this.operationDecision(appId,operation,accountId,tx)
+    if(!permitted)throw new AccessError('FORBIDDEN')
+    return app
+  }
+  async fieldCodes(appId:bigint,mode:'read'|'write',tx?:Transaction){
+    const db=tx??this.db.client
+    const rows=await db.query(db.raw.sql`SELECT f.code FROM public.application_field_grant g JOIN public.person_field f ON f.id=g.field_id JOIN public.application a ON a.id=g.app_id WHERE g.app_id=${appId} AND a.status='active' AND f.enabled AND CASE WHEN ${mode}='read' THEN g.can_read ELSE g.can_write END`.returnsRow({code:'pg/text@1'}).build())
     return new Set(rows.map(r=>r.code))
   }
-  async requireWriteFields(appId:bigint,input:unknown){
+  async requireWriteFields(appId:bigint,input:unknown,tx?:Transaction){
+    this.assertWriteFields(input,await this.fieldCodes(appId,'write',tx))
+  }
+  assertWriteFields(input:unknown,codes:ReadonlySet<string>){
     if(!input||typeof input!=='object'||Array.isArray(input))throw new AccessError('INVALID_REQUEST')
-    const codes=await this.fieldCodes(appId,'write')
     for(const [key,value] of Object.entries(input)){
       if(key==='extraFields'){
         if(!value||typeof value!=='object'||Array.isArray(value))throw new AccessError('INVALID_REQUEST')
@@ -330,8 +370,52 @@ export class AccessService {
       }else if(!codes.has(key))throw new AccessError('FORBIDDEN')
     }
   }
-  async projectPerson(appId:bigint,row:{personId:string;name:unknown;mobile:unknown;idCard:unknown;email:unknown;extraFields:unknown}){
-    const codes=await this.fieldCodes(appId,'read'),out:Record<string,unknown>={personId:row.personId}
+  async fieldSnapshot(appId:bigint,tx:Transaction):Promise<{app:ReturnType<typeof appDto>;rules:readonly (FieldRule&{createdAt:Date;updatedAt:Date})[];allowed:Set<string>;readable:Set<string>;revision:string}>
+  async fieldSnapshot(appId:bigint,tx:Transaction,lockedApp:{id:string;status:string},lockedRules?:readonly (FieldRule&{createdAt:Date;updatedAt:Date})[]):Promise<{app:{id:string;status:string};rules:readonly (FieldRule&{createdAt:Date;updatedAt:Date})[];allowed:Set<string>;readable:Set<string>;revision:string}>
+  async fieldSnapshot(appId:bigint,tx:Transaction,lockedApp?:{id:string;status:string},lockedRules?:readonly (FieldRule&{createdAt:Date;updatedAt:Date})[]){
+    type Rule=FieldRule&{createdAt:Date;updatedAt:Date}
+    type Grant={fieldId:bigint;canRead:boolean;canWrite:boolean}
+    let rules:readonly Rule[],grants:Grant[]
+    if(lockedRules){
+      rules=lockedRules
+      grants=await tx.query(tx.raw.sql`SELECT field_id::text AS field_id,can_read,can_write FROM public.application_field_grant WHERE app_id=${appId}`.returnsRow({field_id:'pg/text@1',can_read:'pg/bool@1',can_write:'pg/bool@1'}).build()).then(rows=>rows.map(r=>({fieldId:BigInt(r.field_id),canRead:r.can_read,canWrite:r.can_write})))
+    }else{
+      // Every definition, including disabled ones, participates in revisions.
+      const rows=await tx.query(tx.raw.sql`
+        SELECT jsonb_build_object('id',f.id::text,'code',f.code,'name',f.name,'type',f.type,
+          'required',f.required,'uniqueEnabled',f.unique_enabled,'enabled',f.enabled,'options',f.options,'sort',f.sort,
+          'createdAt',f.created_at,'updatedAt',f.updated_at)::text AS rule,
+          g.field_id IS NOT NULL AS granted,COALESCE(g.can_read,false) AS readable,COALESCE(g.can_write,false) AS writable
+        FROM public.person_field f LEFT JOIN public.application_field_grant g ON g.field_id=f.id AND g.app_id=${appId}
+        ORDER BY f.id
+      `.returnsRow({rule:'pg/text@1',granted:'pg/bool@1',readable:'pg/bool@1',writable:'pg/bool@1'}).build())
+      const parsed=rows.map(r=>{
+        const data=JSON.parse(r.rule) as Omit<Rule,'id'|'createdAt'|'updatedAt'>&{id:string;createdAt:string;updatedAt:string}
+        const rule:Rule={...data,id:BigInt(data.id),createdAt:new Date(data.createdAt),updatedAt:new Date(data.updatedAt)}
+        return {...r,rule}
+      })
+      rules=parsed.map(r=>r.rule)
+      grants=parsed.filter(r=>r.granted).map(r=>({fieldId:r.rule.id,canRead:r.readable,canWrite:r.writable}))
+    }
+    const app=lockedApp??await this.getApp(appId,tx)
+    if(app.id!==String(appId))throw new AccessError('FORBIDDEN')
+    const writable=new Set(grants.filter(g=>g.canWrite).map(g=>g.fieldId))
+    const readableIds=new Set(grants.filter(g=>g.canRead).map(g=>g.fieldId))
+    const allowed=new Set(rules.filter(f=>app.status==='active'&&f.enabled&&writable.has(f.id)).map(f=>f.code))
+    const readable=new Set(rules.filter(f=>app.status==='active'&&f.enabled&&readableIds.has(f.id)).map(f=>f.code))
+    return {app,rules,allowed,readable,revision:formRevision(fieldRevision(rules),grantRevision(grants))}
+  }
+  /** Projection is tied to a fresh locked profile, never an old caller DTO. */
+  async projectPerson(appId:bigint,row:{personId:string}){
+    return readFieldSnapshot(this.db.client,async tx=>{
+      const person=(await readStoredProfiles(tx,1,1,[BigInt(row.personId)]))[0]
+      if(!person)throw new AccessError('NOT_FOUND')
+      const fields=await this.fieldSnapshot(appId,tx)
+      return this.projectFields({personId:row.personId,...projectProfile(decodeProfile(person.row,person.extras,fields.rules,new PersonVault(),fields.readable))},fields.readable)
+    })
+  }
+  projectFields(row:{personId:string;name:unknown;mobile:unknown;idCard:unknown;email:unknown;extraFields:unknown},codes:ReadonlySet<string>){
+    const out:Record<string,unknown>={personId:row.personId}
     for(const key of ['name','mobile','idCard','email'] as const)if(codes.has(key))out[key]=row[key]
     const extras=Object.fromEntries(Object.entries(row.extraFields as Record<string,unknown>).filter(([key])=>codes.has(key)))
     if(Object.keys(extras).length)out.extraFields=extras
@@ -356,20 +440,22 @@ export class AccessService {
       if(input.kind==='normal')for(const organizationId of organizations)await tx.orm.public.AdministratorOrg.create({accountId,organizationId,createdAt:now})
     })
   }
-  async administrator(accountId:bigint){
+  async administrator(accountId:bigint,tx?:Transaction){
+    const db=tx??this.db.client
     serializeId(accountId)
-    const a=await this.db.client.orm.public.Person.where({id:accountId}).first()
-    const row=await this.db.client.orm.public.Administrator.where({accountId}).first()
+    const a=await db.orm.public.Person.where({id:accountId}).first()
+    const row=await db.orm.public.Administrator.where({accountId}).first()
     if(!a||a.status!=='active'||!row?.enabled)return null
-    return {personId:String(accountId),kind:row.kind,capabilities:row.capabilities,organizationIds:(await this.db.client.orm.public.AdministratorOrg.where({accountId}).all()).map(r=>String(r.organizationId))}
+    return {personId:String(accountId),kind:row.kind,capabilities:row.capabilities,organizationIds:(await db.orm.public.AdministratorOrg.where({accountId}).all()).map(r=>String(r.organizationId))}
   }
-  async requireAdministrator(accountId:bigint,capability?:string,target?:{organizationId?:bigint;personId?:bigint}){
-    const admin=await this.administrator(accountId)
+  async requireAdministrator(accountId:bigint,capability?:string,target?:{organizationId?:bigint;personId?:bigint},tx?:Transaction){
+    const db=tx??this.db.client
+    const admin=await this.administrator(accountId,tx)
     if(!admin)throw new AccessError('FORBIDDEN')
     if(admin.kind==='super')return admin
     if(!capability||!Array.isArray(admin.capabilities)||!admin.capabilities.includes(capability)||!target||(!target.organizationId&&!target.personId))throw new AccessError('FORBIDDEN')
     const org=target.organizationId??0n,person=target.personId??0n
-    const rows=await this.db.client.query(this.db.client.raw.sql`
+    const rows=await db.query(db.raw.sql`
       WITH RECURSIVE scope(id) AS (
         SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
         UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id
@@ -381,16 +467,36 @@ export class AccessService {
   }
   async listAdministrators(){const rows=await this.db.client.orm.public.Administrator.all(),scopes=await this.db.client.orm.public.AdministratorOrg.all();return rows.map(r=>({personId:String(r.accountId),kind:r.kind,enabled:r.enabled,capabilities:r.capabilities,organizationIds:scopes.filter(s=>s.accountId===r.accountId).map(s=>String(s.organizationId))}))}
   async sourceApplications(){return (await this.db.client.orm.public.Application.orderBy(r=>r.id.asc()).all()).map(r=>({id:String(r.id),name:r.name,deleted:isDeletedApplication(r)}))}
-  async personSources(personId:bigint,includeAccount=true){
-    const p=await this.db.client.orm.public.Person.where({id:personId}).first()
+  async personSources(personId:bigint,includeAccount=true,tx?:Transaction){
+    const db=tx??this.db.client
+    const p=await db.orm.public.Person.where({id:personId}).first()
     if(!p)throw new AccessError('NOT_FOUND')
     const a=includeAccount&&p.creationMethod==='registration'?p:undefined
     const lookup=async(id:bigint|null|undefined)=>{
       if(!id)return null
-      const app=await this.db.client.orm.public.Application.where({id}).first()
+      const app=await db.orm.public.Application.where({id}).first()
       return {id:String(id),name:app?.name??String(id),deleted:!!app&&isDeletedApplication(app)}
     }
     return {creationMethod:p.creationMethod,createdSource:await lookup(p.createdAppId),registeredSource:await lookup(a?.createdAppId),registrationMethod:a?.registrationMethod??null,registeredAt:a?.createdAt.toISOString()??null}
+  }
+  /** Batch immutable creation/registration provenance for an authorized page. */
+  async personSourcesByIds(ids:readonly bigint[],includeAccount:boolean,tx:Transaction){
+    if(!ids.length)return new Map<string,Awaited<ReturnType<AccessService['personSources']>>>()
+    if(ids.length>100)throw new AccessError('INVALID_REQUEST')
+    const rows=await tx.query(tx.raw.sql`
+      SELECT jsonb_build_object('personId',p.id::text,'creationMethod',p.creation_method,
+        'createdSource',CASE WHEN p.created_app_id IS NULL THEN NULL ELSE jsonb_build_object('id',p.created_app_id::text,'name',COALESCE(a.name,p.created_app_id::text),'deleted',COALESCE(a.auth_config?'deletedAt',false)) END,
+        'registrationMethod',CASE WHEN ${includeAccount} AND p.creation_method='registration' THEN p.registration_method END,
+        'registeredAt',CASE WHEN ${includeAccount} AND p.creation_method='registration' THEN p.created_at END)::text AS data
+      FROM public.person p LEFT JOIN public.application a ON a.id=p.created_app_id
+      WHERE p.id IN (SELECT value::bigint FROM jsonb_array_elements_text(${JSON.stringify(ids.map(String))}::jsonb))
+    `.returnsRow({data:'pg/text@1'}).build())
+    type Source=Awaited<ReturnType<AccessService['personSources']>>
+    return new Map(rows.map(({data})=>{
+      const {personId,...row}=JSON.parse(data) as Omit<Source,'registeredSource'>&{personId:string}
+      const registeredAt=row.registeredAt?new Date(row.registeredAt).toISOString():null
+      return [personId,{...row,registeredAt,registeredSource:registeredAt?row.createdSource:null}] as const
+    }))
   }
   async auditLogsPage(page=1,size=20,filters:{resource?:string;result?:string;from?:string;to?:string;action?:string}={}){
     const {resource='',result='',from='',to='',action=''}=filters

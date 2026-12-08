@@ -23,14 +23,17 @@ export class SelfController{
   async personFields(@Headers('authorization') h:string){
     const p=await this.auth.principal(h)
     if(p.kind!=='administrator'&&p.kind!=='personal')throw new AccessError('FORBIDDEN')
-    const person=await this.auth.persons.get(p.accountId)
-    const readable=await this.auth.access.fieldCodes(CENTER_APP_ID,'read')
+    return this.auth.persons.snapshot(async tx=>{
+    const person=await this.auth.persons.get(p.accountId,tx)
+    if(person.status!=='active')throw new AccessError('FORBIDDEN')
+    const readable=await this.auth.access.fieldCodes(CENTER_APP_ID,'read',tx)
     // Name is already visible in the authenticated workspace; all other
     // profile values require explicit center application read permission.
-    return (await this.auth.persons.listFields())
+    return (await this.auth.persons.listFields(tx))
       .filter(f=>f.enabled&&(f.code==='name'||readable.has(f.code)))
       .sort((a,b)=>a.sort-b.sort)
       .map(f=>({id:f.id,code:f.code,name:f.name,type:f.type,options:f.options,value:(isBase(f.code)?person[f.code]:person.extraFields[f.code])??null}))
+    })
   }
   @Get('identities')
   async identities(@Headers('authorization') h:string){return this.auth.runtime.selfIdentities(h)}

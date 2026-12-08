@@ -1,3 +1,4 @@
+import {fieldRevision} from '../lib/field-revision'
 import {TableRow,TableCell} from '../components/ui/table'
 import './persons.css'
 import {lazy,useState} from 'react'
@@ -10,7 +11,7 @@ const PersonLoginManagement=lazy(()=>import('../components/person-login-manageme
 import {Tabs,TabsList,TabsTrigger,TabsContent} from '../components/ui/tabs'
 import {api,useData} from '../lib/api'
 import type {PersonApplication,Person,Field as FieldDef,Me,Organization,IdentityType,RelationType,Identity,Relation,Account} from '../lib/types'
-import {PageTitle,InlineAction,ActionGroup,DataState,Table,Status,Id,Input,Select,SelectItem,Field,Form,FormButtons,CreateButton,Refresh,useActions,value,can,Pagination,fmt} from '../components/layout'
+import {InlineAction,ActionGroup,DataState,Table,Status,Id,Input,Select,SelectItem,Field,Form,FormButtons,CreateButton,Refresh,useActions,value,can,Pagination,fmt} from '../components/layout'
 
 function fieldValue(field:FieldDef,person:Person|undefined){
   if(!person)return null
@@ -24,11 +25,13 @@ function DynamicInput({field,person}:{field:FieldDef;person?:Person}){
   if(field.type==='date')return <Field label={label}><DatePicker name={name} defaultValue={String(v??'')} required={field.required}/></Field>
   return <Field label={label} help={field.type==='number'?'使用精确十进制文本':field.type==='datetime'?'例如 2026-12-01T09:00:00+08:00':undefined}><Input name={name} defaultValue={String(v??'')} type={field.code==='email'?'email':field.code==='mobile'?'tel':'text'} required={field.required} maxLength={1000}/></Field>
 }
-function personBody(data:FormData,fields:FieldDef[]){
+function personBody(data:FormData,fields:FieldDef[],original?:Person){
   const body:Record<string,unknown>={},extraFields:Record<string,unknown>={}
   for(const f of fields.filter(f=>f.enabled)){
     const str=value(data,f.code)
     const v=f.type==='multi_select'?data.getAll(f.code).map(String):str===''?null:f.type==='boolean'?str==='true':str
+    if(original&&JSON.stringify(v??null)===JSON.stringify(fieldValue(f,original)??null))continue
+    if(original&&Array.isArray(v)&&!v.length&&fieldValue(f,original)==null)continue
     if(f.builtIn)body[f.code]=v;else extraFields[f.code]=v
   }
   if(Object.keys(extraFields).length)body.extraFields=extraFields
@@ -42,21 +45,23 @@ export function PersonPage({me}:{me:Me}){
   const close=()=>{setSelected(null);setCreating(false)}
   const select=(id:string)=>{setCreating(false);setSelected(id)}
   const filtered=(data:Person[])=>data.filter(p=>!keyword.trim()||[p.name,p.mobile,p.email,p.personId].some(v=>v?.toLocaleLowerCase().includes(keyword.trim().toLocaleLowerCase())))
-  return <><PageTitle title="人员管理" description="查找人员并管理资料、组织身份及应用访问。" action={<div className="toolbar"><Refresh onClick={()=>{list.reload();fields.reload()}}/>{me.kind==='super'&&<CreateButton label="创建人员" onClick={()=>{setSelected(null);setCreating(true)}}/>}</div>}/>
+  return <>
   <TaskLayout list={<>
     <div className="task-toolbar"><Input leadingIcon="search" aria-label="搜索当前页人员" placeholder="搜索当前页姓名、手机号或邮箱" value={keyword} onChange={e=>setKeyword(e.target.value)} />
     {me.kind==='super'&&<Select aria-label="人员状态筛选" value={filters.status} onValueChange={v=>{filters.setStatus(v);setPage(1)}}><SelectItem value="">全部状态</SelectItem><SelectItem value="active">启用</SelectItem><SelectItem value="disabled">停用</SelectItem></Select>}
+    <ActionGroup className="task-toolbar-actions"><Refresh onClick={()=>{list.reload();fields.reload()}}/>{me.kind==='super'&&<CreateButton label="创建人员" onClick={()=>{setSelected(null);setCreating(true)}}/>}</ActionGroup>
     </div>
     <div className="task-toolbar"><Form className="person-lookup" onSubmit={()=>{setPersonId(idDraft.trim());setPage(1);setKeyword('');close()}}><Input aria-label="全库人员 ID" placeholder="输入完整人员 ID" value={idDraft} pattern="[1-9][0-9]{0,18}" inputMode="numeric" onChange={e=>setIdDraft(e.target.value)}/><Button variant="outline" type="submit">定位</Button>{personId&&<InlineAction onClick={()=>{setIdDraft('');setPersonId('');setPage(1)}}>清除定位</InlineAction>}</Form>
     {me.kind==='super'&&<FilterDisclosure open={advanced} onOpenChange={setAdvanced} count={filters.count} clear={()=>{filters.clear();setPage(1)}}><SourceFilters filters={filters} resetPage={()=>setPage(1)} person showStatus={false}/></FilterDisclosure>}</div>
     <div className="task-table"><DataState load={list}>{data=>filtered(data.items).length?<Table className="person-table" headers={['姓名 / 人员 ID','联系方式','首次注册应用','注册渠道','状态','操作']}>{filtered(data.items).map(p=><TableRow key={p.personId} data-state={selected===p.personId?'selected':undefined}><TableCell><Button variant="inline" size="compact" className="font-medium" onClick={()=>select(p.personId)}>{p.name||'未填写姓名'}</Button><span className="row-secondary"><Id value={p.personId}/></span></TableCell><TableCell>{p.mobile||'—'}<span className="row-secondary">{p.email||'—'}</span></TableCell><TableCell>{sourceName(p.registeredSource)}</TableCell><TableCell>{methodLabel(p.registrationMethod)}</TableCell><TableCell><Status value={p.status}/></TableCell><TableCell><InlineAction onClick={()=>select(p.personId)}>详情</InlineAction></TableCell></TableRow>)}</Table>:<div className="empty">{keyword?'当前页没有匹配人员':'暂无人员记录'}</div>}</DataState></div>
     {keyword&&<p className="note mt-2">当前页匹配 {filtered(list.data?.items??[]).length} 人；分页总数按服务端筛选统计。</p>}
     <Pagination page={page} setPage={setPage} total={list.data?.total} loading={list.loading} unit="位人员"/>
-  </>} detail={creating?<Inspector title="创建或匹配人员" description="重复匹配不会覆盖原档案。" close={close}><DataState load={fields}>{rules=><Form onSubmit={data=>actions.run(async()=>{const r=await api<{personId:string;result:string}>('/admin/persons','POST',personBody(data,rules));setCreating(false);setSelected(r.personId);list.reload()},'人员已创建或匹配')}><div className="form-grid">{rules.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f}/>)}</div><FormButtons busy={actions.busy} cancel={close} label="创建 / 匹配"/></Form>}</DataState></Inspector>:selected?<PersonDetails key={selected} id={selected} me={me} fields={fields.data??[]} close={close} onChange={list.reload}/>:undefined}/>
+  </>} detail={creating?<Inspector title="创建或匹配人员" description="重复匹配不会覆盖原档案。" close={close}><DataState load={fields}>{rules=><Form onSubmit={data=>actions.run(async()=>{const r=await api<{personId:string;result:string}>('/admin/persons','POST',{...personBody(data,rules),expectedFields:fieldRevision(rules)});setCreating(false);setSelected(r.personId);list.reload()},'人员已创建或匹配')}><div className="form-grid">{rules.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f}/>)}</div><FormButtons busy={actions.busy} cancel={close} label="创建 / 匹配"/></Form>}</DataState></Inspector>:selected?<PersonDetails key={selected} id={selected} me={me} close={close} onChange={list.reload}/>:undefined}/>
   </>
 }
-function PersonDetails({id,me,fields,close,onChange}:{id:string;me:Me;fields:FieldDef[];close:()=>void;onChange:()=>void}){
-  const detail=useData<Person>('/admin/persons/'+id),[tab,setTab]=useState('profile'),actions=useActions()
+function PersonDetails({id,me,close,onChange}:{id:string;me:Me;close:()=>void;onChange:()=>void}){
+  const detail=useData<Person&{fieldDefinitions:FieldDef[]}>('/admin/persons/'+id),[tab,setTab]=useState('profile'),actions=useActions()
+  const fields=detail.data?.fieldDefinitions??[]
   const editable=can(me,'person.write')
   async function remove(){
     const confirmed=await actions.confirm('永久删除该停用人员及其登录凭证、组织关系、应用授权和会话。历史审计保留；此操作不可撤销。请输入人员 ID：'+id,{expected:id})
@@ -65,8 +70,8 @@ function PersonDetails({id,me,fields,close,onChange}:{id:string;me:Me;fields:Fie
   }
   const tabs=[['profile','基本资料'],['affiliation','归属'],['identity','身份'],['relations','人员关系'],...(me.kind==='super'?[['applications','应用授权']]:[]),...(can(me,'account.read')?[['account','登录管理']]:[])]
   return <Inspector title={detail.data?.name||'人员详情'} description={id} close={close}><Tabs value={tab} onValueChange={setTab}><TabsList>{tabs.map(([key,label])=><TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}</TabsList><TabsContent value={tab}>
-  <DataState load={detail}>{p=>tab==='profile'?<><div className="action-row mb-4"><div className="toolbar"><Status value={p.status}/><span className="note">创建于 {fmt(p.createdAt)}</span></div>{me.kind==='super'&&<ActionGroup ><InlineAction danger={p.status==='active'} disabled={actions.busy} onClick={async()=>{if(await actions.confirm('确认变更人员状态？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/status','PUT',{status:p.status==='active'?'disabled':'active'});detail.reload();onChange()})}}>{p.status==='active'?'停用人员':'启用人员'}</InlineAction>{id!==me.personId&&p.status==='disabled'&&<InlineAction danger disabled={actions.busy} onClick={remove}>删除人员</InlineAction>}</ActionGroup>}</div>
-  {editable?<Form key={p.updatedAt+fields.map(f=>f.id).join(',')} onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id,'PATCH',personBody(data,fields));detail.reload();onChange()})}><div className="form-grid">{fields.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f} person={p}/>)}</div><FormButtons busy={actions.busy}/></Form>:<dl className="kv">{fields.filter(f=>f.enabled).map(f=><div key={f.id} className="contents"><dt>{f.name}</dt><dd>{String(fieldValue(f,p)??'—')}</dd></div>)}</dl>}
+  <DataState load={detail}>{p=>tab==='profile'?<><div className="action-row mb-4"><div className="toolbar"><Status value={p.status}/><Refresh onClick={()=>{detail.reload()}}/><span className="note">创建于 {fmt(p.createdAt)}</span></div>{me.kind==='super'&&<ActionGroup ><InlineAction danger={p.status==='active'} disabled={actions.busy} onClick={async()=>{if(await actions.confirm('确认变更人员状态？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/status','PUT',{status:p.status==='active'?'disabled':'active'});detail.reload();onChange()})}}>{p.status==='active'?'停用人员':'启用人员'}</InlineAction>{id!==me.personId&&p.status==='disabled'&&<InlineAction danger disabled={actions.busy} onClick={remove}>删除人员</InlineAction>}</ActionGroup>}</div>
+  {editable?<Form key={p.revision+fieldRevision(fields)} onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id,'PATCH',{...personBody(data,fields,p),expectedRevision:p.revision,expectedFields:fieldRevision(fields)});detail.reload();onChange()})}><div className="form-grid">{fields.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f} person={p}/>)}</div><FormButtons busy={actions.busy}/></Form>:<dl className="kv">{fields.filter(f=>f.enabled).map(f=><div key={f.id} className="contents"><dt>{f.name}</dt><dd>{String(fieldValue(f,p)??'—')}</dd></div>)}</dl>}
   <details className="secondary-details mt-4"><summary>注册与创建来源</summary><SourceDetails data={p}/></details>{fields.some(f=>!f.enabled&&fieldValue(f,p)!==undefined&&fieldValue(f,p)!==null)&&<div className="note mt-3">停用字段的历史资料仍保留，不参与编辑。</div>}
 </>:tab==='affiliation'?<Affiliations id={id} me={me}/>:tab==='identity'?<Identities id={id} me={me}/>:tab==='relations'?<Relations id={id} me={me}/>:tab==='applications'?<PersonApplications id={id}/>:<PersonAccount id={id} me={me} email={p.email} onDelete={id!==me.personId?remove:undefined} onChange={()=>{detail.reload();onChange()}}/>}</DataState></TabsContent></Tabs></Inspector>
 }

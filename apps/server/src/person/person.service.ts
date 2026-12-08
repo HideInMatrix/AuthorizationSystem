@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto'
+import {assertRevision,fieldRevision,formRevision,grantRevision as grantRevisionForRegistration,nextRevisionDate,readFieldSnapshot,profileRevision,lockSharedFields} from '#src/person/field-transaction'
 import {normalizeEmail,normalizePhone,normalizeMobileLogin} from '#src/account/email'
 import {isInitialPassword} from '#src/account/password'
 import {authenticationRegistry} from '#src/authentication/registry'
@@ -11,41 +13,38 @@ import { BASE_FIELDS, BASE_FIELD_NAMES, isBase, normalize, validateRule, registr
 
 import {rotateUniqueIndex} from '#src/person/unique-rotation'
 import {lockAccess} from '#src/access/lock'
-import { PersonVault,encryptProfiles } from '#src/person/person-vault'
+import {CENTER_APP_ID} from '#src/access/center-application'
+import { PersonVault,encryptProfiles,decodeProfile,projectProfile,readStoredProfiles,writeExtras,type StoredPerson } from '#src/person/person-vault'
 
 type Values = Record<string,FieldValue>
-type PersonRow = {id:bigint; name:string|null; mobile:string|null; idCard:string|null; status:string; extraFields:unknown; createdAt:Date; updatedAt:Date}
+type PersonRow = StoredPerson
 type FieldInput = {code:string;name:string;type:FieldType;required?:boolean;uniqueEnabled?:boolean;enabled?:boolean;options?:FieldOption[]|null;sort?:number}
 type FieldPatch = Partial<Omit<FieldInput,'code'|'type'>>
+type LockedRule=FieldRule&{createdAt:Date;updatedAt:Date}
+type MutationGuard=(tx:Transaction,rules:readonly LockedRule[])=>Promise<unknown>
 
-// Deliberately serialize field-rule changes and personnel mutations in phase one.
-// This avoids unique-value races without retrying unrelated SQL failures.
-async function lockRules(tx: Transaction) {
+// Rule mutations and unique/login writes are exclusive. Ordinary profile
+// patches share the rule/access locks and serialize only on their person row.
+async function lockRules(tx: Transaction,shared=false) {
+  if(shared){await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock_shared(81012,2)`.returnsRow({locked:'pg/int4@1'}).build());return}
   await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012, 2)`.returnsRow({locked:'pg/int4@1'}).build())
 }
 function object(value:unknown): Record<string,unknown> {
   if (!value || typeof value!=='object' || Array.isArray(value) || ![Object.prototype,null].includes(Object.getPrototypeOf(value))) throw new PersonError('INVALID_REQUEST')
   return value as Record<string,unknown>
 }
-function readValues(row:PersonRow,vault:PersonVault): Values {
-  const p=vault.open(row)
-  return Object.assign(Object.create(null),p.extraFields,{name:p.name,mobile:p.mobile,idCard:p.idCard}) as Values
+async function readValues(tx:Transaction,row:PersonRow,vault:PersonVault,rules:readonly FieldRule[]):Promise<Values> {
+  return decodeProfile(row,await tx.orm.public.PersonFieldValue.where({personId:row.id}).all(),rules,vault)
 }
 function alternateMobile(value:FieldValue){
   const phone=normalizeMobileLogin(value)
   if(!phone||!/^\+861[3-9][0-9]{9}$/.test(phone))return null
   return value===phone?phone.slice(3):phone
 }
-function split(values:Values) {
-  const extras:Values=Object.create(null)
-  for (const [key,value] of Object.entries(values)) if ((!isBase(key)||key==='email') && value!==null) extras[key]=value
-  return {name:values.name as string|null??null,mobile:values.mobile as string|null??null,idCard:values.idCard as string|null??null,extraFields:extras}
+function dto(row:PersonRow,values:Values) {
+  return {personId:serializeId(row.id),revision:profileRevision(row),...projectProfile(values),status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}
 }
-function dto(row:PersonRow,vault:PersonVault) {
-  const profile=vault.open(row),{email,...extraFields}=profile.extraFields
-  return {personId:serializeId(row.id),...profile,email:typeof email==='string'?email:null,extraFields,status:row.status,createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}
-}
-function ruleDto(rule:FieldRule) { return {...rule,id:serializeId(rule.id),builtIn:isBase(rule.code)} }
+function ruleDto(rule:FieldRule & {createdAt:Date;updatedAt:Date}) { return {...rule,id:serializeId(rule.id),createdAt:rule.createdAt.toISOString(),updatedAt:rule.updatedAt.toISOString(),builtIn:isBase(rule.code)} }
 
 @Injectable()
 export class PersonService implements OnModuleInit {
@@ -56,13 +55,10 @@ export class PersonService implements OnModuleInit {
   async onModuleInit(){
     await encryptProfiles(this.database,this.vault)
     await rotateUniqueIndex(this.database,this.vault,this.keys)
-    const fields=await this.database.client.orm.public.PersonField.all()
-    // Add only the missing field definition on an initialized installation.
-    // Never guess existing people’s email addresses or change existing usernames.
-    if(!fields.some(f=>f.code==='email')&&BASE_FIELDS.filter(code=>code!=='email').every(code=>fields.some(f=>f.code===code)))await this.initializeFields(OperationSource.system())
+
   }
 
-  private async rules(tx:Transaction):Promise<FieldRule[]> {
+  private async rules(tx:Transaction) {
     const rows=await tx.orm.public.PersonField.orderBy(f=>f.id.asc()).all()
     if (!BASE_FIELDS.every(code=>rows.some(r=>r.code===code))) throw new PersonError('FIELD_RULES_NOT_INITIALIZED')
     return rows
@@ -72,8 +68,8 @@ export class PersonService implements OnModuleInit {
     const rows=await tx.query(tx.raw.sql`SELECT 1 AS invalid FROM public.person_unique_value WHERE value_key NOT LIKE ${prefix} LIMIT 1`.returnsRow({invalid:'pg/int4@1'}).build())
     if (rows.length) throw new PersonError('UNIQUE_KEY_MISMATCH')
   }
-  private async prepare(tx:Transaction) {
-    await lockRules(tx)
+  private async prepare(tx:Transaction,shared=false) {
+    await lockRules(tx,shared)
     await this.checkKey(tx)
     return this.rules(tx)
   }
@@ -91,80 +87,95 @@ export class PersonService implements OnModuleInit {
       return (await this.rules(tx)).map(ruleDto)
     })
   }
-  async listFields() { return (await this.database.client.orm.public.PersonField.orderBy(f=>f.id.asc()).all()).map(ruleDto) }
+  async snapshot<T>(read:(tx:Transaction)=>Promise<T>){return readFieldSnapshot(this.database.client,read)}
+  async listFields(tx?:Transaction) { return (await (tx??this.database.client).orm.public.PersonField.orderBy(f=>f.id.asc()).all()).map(ruleDto) }
 
-  async createField(source:OperationSource,input:FieldInput) {
+  async createField(source:OperationSource,input:FieldInput,guard?:MutationGuard) {
     const id=await this.ids.next()
     const rule:FieldRule={id,code:input.code,name:input.name,type:input.type,required:input.required??false,uniqueEnabled:input.uniqueEnabled??false,enabled:input.enabled??true,options:input.options??null,sort:input.sort??0}
     validateRule(rule)
     if(isBase(rule.code)||rule.code==='phone') throw new PersonError('INVALID_FIELD_CODE')
     return this.audit.mutate(source,{action:'person.field.create',resourceType:'person_field',resourceId:id},async tx=>{
-      await this.prepare(tx)
+      await lockAccess(tx)
+      const rules=await this.prepare(tx)
+      await guard?.(tx,rules)
       if(await tx.orm.public.PersonField.where({code:rule.code}).first()) throw new PersonError('FIELD_CODE_EXISTS')
       if(rule.required && await tx.orm.public.Person.select('id').first()) throw new PersonError('FIELD_RULE_CONFLICT',rule.code)
       const now=new Date()
       await tx.orm.public.PersonField.create({...rule, options:rule.options as FieldOption[]|null,createdAt:now,updatedAt:now})
-      return ruleDto(rule)
+      return ruleDto((await tx.orm.public.PersonField.where({id}).first())!)
     })
   }
-  async updateField(source:OperationSource,id:bigint,patch:FieldPatch) {
+  async updateField(source:OperationSource,id:bigint,patch:FieldPatch,expectedUpdatedAt?:unknown,guard?:MutationGuard) {
     serializeId(id)
     return this.audit.mutate(source,{action:'person.field.update',resourceType:'person_field',resourceId:id},async tx=>{
+      await lockAccess(tx)
       const rules=await this.prepare(tx)
+      await guard?.(tx,rules)
       const old=rules.find(r=>r.id===id)
       if(!old) throw new PersonError('NOT_FOUND')
+      assertRevision(expectedUpdatedAt,old.updatedAt.toISOString())
       for(const key of Object.keys(object(patch))) if(!['name','required','uniqueEnabled','enabled','options','sort'].includes(key)) throw new PersonError('INVALID_FIELD_RULE')
       const next={...old,...patch}
       validateRule(next)
-      // Check existing values before making a restrictive configuration change.
-      const rows=await tx.orm.public.Person.all()
-      const keys=new Set<string>()
-      const registrations:{fieldId:bigint;personId:bigint;valueKey:string}[]=[]
-      for(const row of rows) {
-        const value=readValues(row,this.vault)[next.code]??null
-        let normalized:FieldValue
-        try { normalized=next.enabled?normalize(next,value):value } catch { throw new PersonError('FIELD_RULE_CONFLICT',next.code) }
-        if(next.required&&normalized===null) throw new PersonError('FIELD_RULE_CONFLICT',next.code)
-        if(next.uniqueEnabled&&normalized!==null) {
-          const valueKey=this.keys.value(next,normalized),comparisonKey=next.code==='mobile'?(normalizeMobileLogin(normalized)??valueKey):valueKey
-          if(keys.has(comparisonKey)) throw new PersonError('FIELD_RULE_CONFLICT',next.code)
-          keys.add(comparisonKey);registrations.push({fieldId:id,personId:row.id,valueKey})
+      // Display-only edits and relaxed constraints never scan profiles.
+      // Validate re-enabled/strengthened rules; rebuild only newly enabled
+      // unique indexes in bounded SQL batches, with rollback on any conflict.
+      const rebuildUnique=!old.uniqueEnabled&&next.uniqueEnabled
+      const checkExisting=next.enabled&&(!old.enabled||!old.required&&next.required||rebuildUnique||JSON.stringify(old.options)!==JSON.stringify(next.options))
+      if(old.uniqueEnabled&&!next.uniqueEnabled||rebuildUnique)await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE field_id = ${id}`.affectedCount().build())
+      if(checkExisting){
+        if(!isBase(next.code)&&next.required){
+          const missing=await tx.query(tx.raw.sql`SELECT 1 AS missing FROM public.person p WHERE NOT EXISTS(SELECT 1 FROM public.person_field_value v WHERE v.person_id=p.id AND v.field_id=${id}) LIMIT 1`.returnsRow({missing:'pg/int4@1'}).build())
+          if(missing.length)throw new PersonError('FIELD_RULE_CONFLICT',next.code)
+        }
+        let cursor=0n
+        const keys=new Set<string>()
+        while(true){
+          // Base rules read the relevant fixed column; extension rules visit
+          // only existing values for this field via (field_id,person_id).
+          const code=next.code
+          const rows=isBase(code)
+            ?(await tx.orm.public.Person.where(r=>r.id.gt(cursor)).orderBy(r=>r.id.asc()).limit(200).all()).map(row=>({personId:row.id,value:this.vault.openBase(row,code)}))
+            :(await tx.query(tx.raw.sql`SELECT person_id::text AS person_id,cipher FROM public.person_field_value WHERE field_id=${id} AND person_id>${cursor} ORDER BY person_id LIMIT 200`.returnsRow({person_id:'pg/text@1',cipher:'pg/text@1'}).build())).map(row=>({personId:BigInt(row.person_id),value:this.vault.openExtra({personId:BigInt(row.person_id),fieldId:id,cipher:row.cipher})}))
+          if(!rows.length)break
+          const registrations:{person_id:string;value_key:string}[]=[]
+          for(const row of rows){
+            let normalized:FieldValue
+            try{normalized=normalize(next,row.value)}catch{throw new PersonError('FIELD_RULE_CONFLICT',next.code)}
+            if(next.required&&normalized===null)throw new PersonError('FIELD_RULE_CONFLICT',next.code)
+            if(rebuildUnique&&normalized!==null){
+              const valueKey=this.keys.value(next,normalized),comparisonKey=next.code==='mobile'?(normalizeMobileLogin(normalized)??valueKey):valueKey
+              if(keys.has(comparisonKey))throw new PersonError('FIELD_RULE_CONFLICT',next.code)
+              keys.add(comparisonKey)
+              registrations.push({person_id:String(row.personId),value_key:valueKey})
+            }
+          }
+          if(registrations.length)await tx.execute(tx.raw.sql`INSERT INTO public.person_unique_value(field_id,person_id,value_key) SELECT ${id},r.person_id::bigint,r.value_key FROM jsonb_to_recordset(${JSON.stringify(registrations)}::jsonb) AS r(person_id text,value_key text)`.affectedCount().build())
+          cursor=rows[rows.length-1].personId
         }
       }
-      await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE field_id = ${id}`.affectedCount().build())
-      for(const registration of registrations) await tx.orm.public.PersonUniqueValue.create(registration)
-      await tx.orm.public.PersonField.where({id}).update({name:next.name,required:next.required,uniqueEnabled:next.uniqueEnabled,enabled:next.enabled,options:next.options as FieldOption[]|null,sort:next.sort,updatedAt:new Date()})
-      return ruleDto(next)
+      await tx.orm.public.PersonField.where({id}).update({name:next.name,required:next.required,uniqueEnabled:next.uniqueEnabled,enabled:next.enabled,options:next.options as FieldOption[]|null,sort:next.sort,updatedAt:nextRevisionDate(old.updatedAt)})
+      return ruleDto((await tx.orm.public.PersonField.where({id}).first())!)
     })
   }
-  async deleteField(source:OperationSource,id:bigint,confirmCode:unknown){
+  async deleteField(source:OperationSource,id:bigint,confirmCode:unknown,expectedUpdatedAt?:unknown,guard?:MutationGuard){
     serializeId(id)
     return this.audit.mutate(source,{action:'person.field.delete',resourceType:'person_field',resourceId:id},async tx=>{
       await lockAccess(tx)
       const rules=await this.prepare(tx),field=rules.find(r=>r.id===id)
+      await guard?.(tx,rules)
       if(!field)throw new PersonError('NOT_FOUND')
       if(isBase(field.code))throw new PersonError('BUILTIN_FIELD_PROTECTED')
+      assertRevision(expectedUpdatedAt,field.updatedAt.toISOString())
       if(confirmCode!==field.code)throw new PersonError('FIELD_DELETE_CONFIRMATION')
-      // Encrypted profiles cannot be patched with a JSON SQL operator.
-      // Traverse bounded pages in the same transaction; remove even disabled
-      // fields' values so recreating a code never resurrects deleted data.
-      let cursor=0n,affectedPersons=0
-      while(true){
-        const rows=await tx.orm.public.Person.where(r=>r.id.gt(cursor)).orderBy(r=>r.id.asc()).limit(200).all()
-        if(!rows.length)break
-        for(const row of rows){
-          const profile=this.vault.open(row)
-          if(!Object.hasOwn(profile.extraFields,field.code))continue
-          delete profile.extraFields[field.code]
-          await tx.orm.public.Person.where({id:row.id}).update({...this.vault.seal(row.id,profile),...source.updatedFields(new Date())})
-          affectedPersons++
-        }
-        cursor=rows[rows.length-1].id
-      }
+      // Delete only indexed extension records; no profile decrypt/rewrite.
+      // Definition revision invalidates old forms without touching person rows.
+      const affectedPersons=await tx.execute(tx.raw.sql`DELETE FROM public.person_field_value WHERE field_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.application_field_grant WHERE field_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE field_id=${id}`.affectedCount().build())
       await tx.orm.public.PersonField.where({id}).delete()
-      return {ok:true,affectedPersons}
+      return {ok:true,affectedPersons:affectedPersons.affectedRows}
     })
   }
   /** The proof comes from a trusted platform adapter, never from profile input.
@@ -186,7 +197,7 @@ export class PersonService implements OnModuleInit {
     if(!rule.enabled||typeof value!=='string')throw new PersonError('FIELD_VALIDATION_FAILED',code)
     const row=await tx.orm.public.Person.where({id}).first()
     if(!row)throw new PersonError('NOT_FOUND')
-    const profile=this.vault.open(row),old=code==='mobile'?profile.mobile:profile.extraFields.email
+    const old=this.vault.openBase(row,code)
     if(old===value)return false
     if(code==='email'&&old!=null)throw new PersonError('FIELD_VALIDATION_FAILED',code)
     if(requireGrant&&(!source.appId||!(await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId,fieldId:rule.id}).first())?.canWrite))throw new PersonError('FIELD_NOT_AVAILABLE',code)
@@ -196,9 +207,7 @@ export class PersonService implements OnModuleInit {
       await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE field_id=${rule.id} AND person_id=${id}`.affectedCount().build())
       await tx.orm.public.PersonUniqueValue.create({fieldId:rule.id,personId:id,valueKey})
     }
-    if(code==='mobile')profile.mobile=value
-    else profile.extraFields.email=value
-    await tx.orm.public.Person.where({id}).update({...this.vault.seal(id,profile),...source.updatedFields(new Date())})
+    await tx.orm.public.Person.where({id}).update({...this.vault.sealBase(id,{[code]:value}),version:row.version+1n,...source.updatedFields(nextRevisionDate(row.updatedAt))})
     return true
   }
   private inputValues(input:unknown,rules:FieldRule[]):Values {
@@ -230,25 +239,58 @@ export class PersonService implements OnModuleInit {
       return value===null?[]:[{fieldId:r.id,valueKey:this.keys.value(r,value),code:r.code,alternateKey:alternate?this.keys.value(r,alternate):null}]
     })
   }
+  private lookupKeys(entries:ReturnType<PersonService['entries']>){
+    return entries.flatMap(e=>[e.valueKey,...(e.alternateKey?[e.alternateKey]:[])].map(value_key=>({field_id:String(e.fieldId),value_key})))
+  }
   private async matches(tx:Transaction,entries:ReturnType<PersonService['entries']>) {
-    const matches=new Set<bigint>()
-    for(const {fieldId,valueKey,alternateKey} of entries) {
-      for(const key of [valueKey,...(alternateKey?[alternateKey]:[])]){const row=await tx.orm.public.PersonUniqueValue.where({fieldId,valueKey:key}).first();if(row)matches.add(row.personId)}
+    const keys=this.lookupKeys(entries)
+    if(!keys.length)return new Set<bigint>()
+    const rows=await tx.query(tx.raw.sql`
+      SELECT DISTINCT v.person_id::text AS person_id
+      FROM jsonb_to_recordset(${JSON.stringify(keys)}::jsonb) AS k(field_id text,value_key text)
+      JOIN public.person_unique_value v ON v.field_id=k.field_id::bigint AND v.value_key=k.value_key
+    `.returnsRow({person_id:'pg/text@1'}).build())
+    return new Set(rows.map(r=>BigInt(r.person_id)))
+  }
+  private async insertUnique(tx:Transaction,id:bigint,entries:ReturnType<PersonService['entries']>){
+    if(!entries.length)return
+    const keys=entries.map(e=>({field_id:String(e.fieldId),value_key:e.valueKey}))
+    await tx.execute(tx.raw.sql`INSERT INTO public.person_unique_value(field_id,person_id,value_key)
+      SELECT k.field_id::bigint,${id},k.value_key FROM jsonb_to_recordset(${JSON.stringify(keys)}::jsonb) AS k(field_id text,value_key text)`.affectedCount().build())
+  }
+  /** Only create/match shares configuration locks. Unique/login mutations
+   * and registration still take the exclusive access lock. All competing
+   * create requests lock identical keys (including alternate mobile spellings)
+   * in signed bigint order; collisions merely serialize unrelated requests. */
+  private async lockCreateKeys(tx:Transaction,entries:ReturnType<PersonService['entries']>){
+    if(!entries.length){await this.checkKey(tx);return}
+    // Empty registry: serialize its first writer even if two instances have
+    // accidentally configured different HMAC keys. Recheck after waiting.
+    if(!await tx.orm.public.PersonUniqueValue.select('fieldId').first()){
+      await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,5)`.returnsRow({locked:'pg/int4@1'}).build())
     }
-    return matches
+    // Always check after the emptiness probe, including a concurrent first commit.
+    await this.checkKey(tx)
+    const keys=[...new Set(this.lookupKeys(entries).map(k=>createHash('sha256').update('authsys:create:'+k.field_id+':'+k.value_key).digest().readBigInt64BE()))].sort((a,b)=>a<b?-1:a>b?1:0)
+    // Sequential acquisition makes the order explicit, including hash collisions.
+    for(const key of keys)await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(${key}::bigint)`.returnsRow({locked:'pg/int4@1'}).build())
   }
   /** Registration can create a new person in its caller's transaction, never
    * claim a person solely from a match on contact details. */
-  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null;verifiedMobile?:string|null}){
+  async createForRegistration(tx:Transaction,source:OperationSource,id:bigint,input:unknown,credentials:{registrationMethod:string;passwordHash:string|null;verifiedMobile?:string|null;formRevision?:unknown}){
     if(!authenticationRegistry.channel(credentials.registrationMethod)?.registration)throw new PersonError('FIELD_NOT_AVAILABLE')
-    const rules=await this.prepare(tx),values=this.inputValues(input,rules),entries=this.entries(values,rules)
+    const rules=await this.prepare(tx)
     if(!source.appId)throw new PersonError('FIELD_NOT_AVAILABLE')
     const grants=await tx.orm.public.ApplicationFieldGrant.where({appId:source.appId}).all()
+    assertRevision(Object.hasOwn(object(input),'extraFields')?credentials.formRevision??null:credentials.formRevision,formRevision(fieldRevision(rules),grantRevisionForRegistration(grants)))
     const granted=new Set(grants.filter(g=>g.canWrite).map(g=>g.fieldId))
     const writable=new Set(rules.filter(r=>granted.has(r.id)).map(r=>r.code))
     const plan=registrationFieldPlan(rules,writable)
+    const verified=credentials.verifiedMobile
+    const submitted=verified&&writable.has('mobile')?{...object(input),mobile:verified}:input
+    const values=this.inputValues(submitted,rules),entries=this.entries(values,rules)
     if(plan.missingWriteFields.length)throw new PersonError('FIELD_NOT_AVAILABLE',plan.missingWriteFields[0].code)
-    for(const [code,value] of Object.entries(values))if(value!==null&&!writable.has(code))throw new PersonError('FIELD_NOT_AVAILABLE',code)
+    for(const code of Object.keys(values))if(!writable.has(code))throw new PersonError('FIELD_NOT_AVAILABLE',code)
     this.required(values,plan.fields)
     if((await this.matches(tx,entries)).size)throw new PersonError('REGISTRATION_EXISTING_PERSON')
     const phone=credentials.verifiedMobile??null
@@ -265,45 +307,79 @@ export class PersonService implements OnModuleInit {
     if(mobileRule&&mobileLogin&&/^\+861[3-9][0-9]{9}$/.test(mobileLogin)){
       for(const spelling of [mobileLogin,mobileLogin.slice(3)])if(await tx.orm.public.PersonUniqueValue.where({fieldId:mobileRule.id,valueKey:this.keys.value(mobileRule,spelling)}).first())throw new PersonError('REGISTRATION_EXISTING_PERSON')
     }
-    await tx.orm.public.Person.create({id,status:'active',username,creationMethod:'registration',registrationMethod:credentials.registrationMethod,passwordHash:credentials.passwordHash,...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
-    for(const {fieldId,valueKey} of entries)await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
+    await tx.orm.public.Person.create({id,status:'active',username,creationMethod:'registration',registrationMethod:credentials.registrationMethod,passwordHash:credentials.passwordHash,...this.vault.sealBase(id,values),...source.createdFields(new Date())})
+    await writeExtras(tx,this.vault,id,values,rules)
+    await this.insertUnique(tx,id,entries)
     return username
   }
-  async createOrMatch(source:OperationSource,input:unknown) {
+  async createOrMatch(source:OperationSource,input:unknown,guard?:MutationGuard,expectedFields?:unknown) {
     const id=await this.ids.next()
     return this.audit.mutate(source,{action:'person.create_or_match',resourceType:'person'},async tx=>{
-      await lockAccess(tx)
-      const rules=await this.prepare(tx)
+      await lockSharedFields(tx,!!guard)
+      const rules=await this.rules(tx)
+      await guard?.(tx,rules)
+      assertRevision(expectedFields,fieldRevision(rules))
       const values=this.inputValues(input,rules)
       const entries=this.entries(values,rules)
+      await this.lockCreateKeys(tx,entries)
       const matches=await this.matches(tx,entries)
       if(matches.size>1) throw new PersonError('PERSON_MATCH_CONFLICT')
       if(matches.size===1) return {personId:serializeId([...matches][0]),result:'matched' as const}
       this.required(values,rules)
       const username=typeof values.email==='string'?values.email:null
       if(username&&await tx.orm.public.Person.where({username}).first())throw new PersonError('PERSON_UNIQUE_CONFLICT')
-      await tx.orm.public.Person.create({id,status:'active',username,passwordHash:null,creationMethod:source.appId?'application':source.accountId?'administrator':'system',...this.vault.seal(id,split(values)),...source.createdFields(new Date())})
-      for(const {fieldId,valueKey} of entries) await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
+      await tx.orm.public.Person.create({id,status:'active',username,passwordHash:null,creationMethod:source.appId?'application':source.accountId?'administrator':'system',...this.vault.sealBase(id,values),...source.createdFields(new Date())})
+      await writeExtras(tx,this.vault,id,values,rules)
+      await this.insertUnique(tx,id,entries)
       return {personId:serializeId(id),result:'created' as const}
     },result=>BigInt(result.personId))
   }
-  async update(source:OperationSource,id:bigint,input:unknown,revoke?:(tx:Transaction)=>Promise<unknown>) {
+  async update(source:OperationSource,id:bigint,input:unknown,revoke?:(tx:Transaction)=>Promise<unknown>,guard?:MutationGuard,expectedRevision?:unknown,expectedFields?:unknown):Promise<ReturnType<typeof dto>>
+  async update<T>(source:OperationSource,id:bigint,input:unknown,revoke:((tx:Transaction)=>Promise<unknown>)|undefined,guard:MutationGuard|undefined,expectedRevision:unknown,expectedFields:unknown,project:(row:ReturnType<typeof dto>,tx:Transaction)=>Promise<T>):Promise<T>
+  async update(source:OperationSource,id:bigint,input:unknown,revoke?:(tx:Transaction)=>Promise<unknown>,guard?:MutationGuard,expectedRevision?:unknown,expectedFields?:unknown,project?:(row:ReturnType<typeof dto>,tx:Transaction)=>Promise<unknown>) {
     serializeId(id)
+    // The preflight is only a lock-selection hint, never authorization.
+    // If rules change before the shared locks are acquired, reject and reload;
+    // never upgrade a held shared advisory lock to exclusive.
+    const db=this.database.client
+    const hint=await db.query(db.raw.sql`SELECT id::text AS id,code,enabled,unique_enabled,updated_at::text AS updated FROM public.person_field`.returnsRow({id:'pg/text@1',code:'pg/text@1',enabled:'pg/bool@1',unique_enabled:'pg/bool@1',updated:'pg/text@1'}).build())
+      .then(rows=>rows.map(r=>({id:r.id,code:r.code,enabled:r.enabled,uniqueEnabled:r.unique_enabled,updatedAt:new Date(r.updated)})))
+    const hintRevision=fieldRevision(hint)
+    const raw=object(input),submitted=[...Object.keys(raw).filter(k=>k!=='extraFields'),...Object.keys(raw.extraFields===undefined?{}:object(raw.extraFields))]
+    const parallel=submitted.every(code=>code!=='email'&&code!=='mobile'&&hint.some(f=>f.code===code&&f.enabled&&!f.uniqueEnabled))
     return this.audit.mutate(source,{action:'person.update',resourceType:'person',resourceId:id},async tx=>{
-      await lockAccess(tx)
-      const rules=await this.prepare(tx)
+      if(parallel)await lockSharedFields(tx,!!guard)
+      else {
+        if(guard)await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock_shared(81012,1)`.returnsRow({locked:'pg/int4@1'}).build())
+        await lockAccess(tx)
+      }
+      const rules=parallel?await this.rules(tx):await this.prepare(tx)
+      if(parallel)assertRevision(hintRevision,fieldRevision(rules))
+      await guard?.(tx,rules)
+      assertRevision(expectedFields,fieldRevision(rules))
       const row=await tx.orm.public.Person.where({id}).forNoKeyUpdate().first()
       if(!row) throw new PersonError('NOT_FOUND')
+      assertRevision(expectedRevision,profileRevision(row))
       const patch=this.inputValues(input,rules)
-      const previous=readValues(row,this.vault)
+      const previous=await readValues(tx,row,this.vault,rules)
       const values:Values=Object.assign(Object.create(null),previous,patch)
       for (const rule of rules) if(rule.enabled) values[rule.code]=normalize(rule,values[rule.code]??null)
       this.required(values,rules)
+      if(parallel){
+        // No login identifier or unique index is touched on this path.
+        // Merge with the freshly row-locked profile; distinct rows can proceed
+        // together while exclusive rule/access mutations wait.
+        const updatedAt=nextRevisionDate(row.updatedAt),version=row.version+1n
+        await tx.orm.public.Person.where({id}).update({...this.vault.sealBase(id,patch),version,...source.updatedFields(updatedAt)})
+        await writeExtras(tx,this.vault,id,patch,rules)
+        const result=dto({...row,version,updatedAt},values)
+        return project?project(result,tx):result
+      }
       const entries=this.entries(values,rules)
       const matches=await this.matches(tx,entries)
       if([...matches].some(other=>other!==id)) throw new PersonError('PERSON_UNIQUE_CONFLICT')
       await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE person_id = ${id}`.affectedCount().build())
-      for(const {fieldId,valueKey} of entries) await tx.orm.public.PersonUniqueValue.create({fieldId,valueKey,personId:id})
+      await this.insertUnique(tx,id,entries)
       const bindings=await tx.orm.public.LoginIdentity.where({accountId:id}).all()
       const mobileChanged=Object.hasOwn(patch,'mobile')&&values.mobile!==previous.mobile
       const removed=mobileChanged?bindings.filter(b=>b.provider==='phone'&&b.namespace==='e164'&&b.subject!==normalizeMobileLogin(values.mobile)):[]
@@ -326,24 +402,38 @@ export class PersonService implements OnModuleInit {
       }
       const conflict=username?await tx.orm.public.Person.where({username}).first():null
       if(conflict&&conflict.id!==id)throw new PersonError('PERSON_UNIQUE_CONFLICT')
-      await tx.orm.public.Person.where({id}).update({username,...this.vault.seal(id,split(values)),...source.updatedFields(new Date())})
+      await tx.orm.public.Person.where({id}).update({username,...this.vault.sealBase(id,patch),version:row.version+1n,...source.updatedFields(nextRevisionDate(row.updatedAt))})
+      await writeExtras(tx,this.vault,id,patch,rules)
       const updated=await tx.orm.public.Person.where({id}).first()
       if(!updated) throw new PersonError('NOT_FOUND')
-      return dto(updated,this.vault)
+      const result=dto(updated,values)
+      return project?project(result,tx):result
     })
   }
   /** Internal page; transport authorization and field projection belong to P3. */
-  async list(page=1,pageSize=20) {
+  async list(page=1,pageSize=20,tx?:Transaction,lockedRules?:readonly FieldRule[],readable?:ReadonlySet<string>):Promise<ReturnType<typeof dto>[]> {
     if(!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100||
         !Number.isSafeInteger((page-1)*pageSize)||(page-1)*pageSize>2147483647) throw new PersonError('INVALID_REQUEST')
-    const rows=await this.database.client.orm.public.Person.orderBy(r=>r.id.asc()).offset((page-1)*pageSize).limit(pageSize).all()
-    return rows.map(row=>dto(row,this.vault))
+    if(!tx)return this.snapshot(snapshot=>this.list(page,pageSize,snapshot,undefined,readable))
+    const rules=lockedRules??await this.rules(tx)
+    const rows=await readStoredProfiles(tx,page,pageSize)
+    return rows.map(({row,extras})=>dto(row,decodeProfile(row,extras,rules,this.vault,readable)))
   }
-  async get(id:bigint) {
+  /** Batch only IDs already selected by the caller's authorized page query. */
+  async listByIds(ids:readonly bigint[],tx:Transaction){
+    if(!ids.length)return []
+    if(ids.length>100)throw new PersonError('INVALID_REQUEST')
+    const rules=await this.rules(tx)
+    const rows=await readStoredProfiles(tx,1,ids.length,ids)
+    const byId=new Map(rows.map(({row,extras})=>[row.id,dto(row,decodeProfile(row,extras,rules,this.vault))]))
+    return ids.map(id=>{const row=byId.get(id);if(!row)throw new PersonError('NOT_FOUND');return row})
+  }
+  async get(id:bigint,tx?:Transaction,lockedRules?:readonly FieldRule[],readable?:ReadonlySet<string>):Promise<ReturnType<typeof dto>> {
     serializeId(id)
-    const row=await this.database.client.orm.public.Person.where({id}).first()
-    if(!row) throw new PersonError('NOT_FOUND')
-    return dto(row,this.vault)
+    if(!tx)return this.snapshot(snapshot=>this.get(id,snapshot,undefined,readable))
+    const rules=lockedRules??await this.rules(tx),stored=(await readStoredProfiles(tx,1,1,[id]))[0]
+    if(!stored) throw new PersonError('NOT_FOUND')
+    return dto(stored.row,decodeProfile(stored.row,stored.extras,rules,this.vault,readable))
   }
   /** Delete the unified person and all dependent access data atomically. */
   async remove(source:OperationSource,id:bigint,confirmId:unknown,revoke:(tx:Transaction)=>Promise<unknown>){
@@ -375,9 +465,10 @@ export class PersonService implements OnModuleInit {
     if(!['active','disabled'].includes(status)) throw new PersonError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'person.status',resourceType:'person',resourceId:id},async tx=>{
       await lockAccess(tx);await this.prepare(tx)
-      if(!await tx.orm.public.Person.where({id}).first()) throw new PersonError('NOT_FOUND')
+      const row=await tx.orm.public.Person.where({id}).first()
+      if(!row) throw new PersonError('NOT_FOUND')
       if(status==='disabled'){const admin=await tx.orm.public.Administrator.where({accountId:id}).first();if(admin?.kind==='super'&&admin.enabled)throw new PersonError('SUPER_ADMIN_PROTECTED')}
-      await tx.orm.public.Person.where({id}).update({status,...source.updatedFields(new Date())})
+      await tx.orm.public.Person.where({id}).update({status,version:row.version+1n,...source.updatedFields(nextRevisionDate(row.updatedAt))})
     })
   }
 }

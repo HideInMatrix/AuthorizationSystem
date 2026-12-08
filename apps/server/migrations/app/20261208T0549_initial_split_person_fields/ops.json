@@ -829,7 +829,7 @@
     "execute": [
       {
         "description": "create table \"person\"",
-        "sql": "CREATE TABLE \"public\".\"person\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"creation_method\" text,\n  \"extra_fields\" jsonb NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"id_card\" text,\n  \"mobile\" text,\n  \"name\" text,\n  \"password_hash\" text,\n  \"registration_method\" text,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  \"username\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"person_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
+        "sql": "CREATE TABLE \"public\".\"person\" (\n  \"created_app_id\" int8,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"created_by\" int8,\n  \"creation_method\" text,\n  \"email\" text,\n  \"id\" int8 NOT NULL,\n  \"id_card\" text,\n  \"mobile\" text,\n  \"name\" text,\n  \"password_hash\" text,\n  \"registration_method\" text,\n  \"status\" text NOT NULL,\n  \"updated_app_id\" int8,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"updated_by\" int8,\n  \"username\" text,\n  \"version\" int8 DEFAULT '0'::int8 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"person_status_0f9c3c05\" CHECK (status IN ('active', 'disabled'))\n)",
         "params": []
       }
     ],
@@ -894,6 +894,55 @@
         "expectation": {
           "expects": "present",
           "object": "table \"person_field\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.person_field_value",
+    "label": "Create table \"person_field_value\"",
+    "summary": "Creates table \"person_field_value\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "person_field_value"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"person_field_value\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"person_field_value\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"person_field_value\"",
+        "sql": "CREATE TABLE \"public\".\"person_field_value\" (\n  \"cipher\" text NOT NULL,\n  \"field_id\" int8 NOT NULL,\n  \"person_id\" int8 NOT NULL,\n  PRIMARY KEY (\"person_id\", \"field_id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"person_field_value\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"person_field_value\""
         }
       }
     ]
@@ -3257,6 +3306,150 @@
     ]
   },
   {
+    "id": "index.person_field_value.person_field_value_field_id_idx_a58bbd5b",
+    "label": "Create index \"person_field_value_field_id_idx_a58bbd5b\" on \"person_field_value\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "person_field_value_field_id_idx_a58bbd5b",
+        "table": "person_field_value"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"person_field_value_field_id_idx_a58bbd5b\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value_field_id_idx_a58bbd5b\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"person_field_value_field_id_idx_a58bbd5b\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"person_field_value_field_id_idx_a58bbd5b\"",
+        "sql": "CREATE INDEX \"person_field_value_field_id_idx_a58bbd5b\" ON \"public\".\"person_field_value\" (\"field_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"person_field_value_field_id_idx_a58bbd5b\" exists on \"person_field_value\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value_field_id_idx_a58bbd5b\"",
+          "i",
+          "I",
+          "\"public\".\"person_field_value\"",
+          "btree",
+          "[\"field_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.person_field_value.person_field_value_field_id_person_id_idx_76743bb9",
+    "label": "Create index \"person_field_value_field_id_person_id_idx_76743bb9\" on \"person_field_value\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "person_field_value_field_id_person_id_idx_76743bb9",
+        "table": "person_field_value"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"person_field_value_field_id_person_id_idx_76743bb9\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value_field_id_person_id_idx_76743bb9\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"person_field_value_field_id_person_id_idx_76743bb9\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"person_field_value_field_id_person_id_idx_76743bb9\"",
+        "sql": "CREATE INDEX \"person_field_value_field_id_person_id_idx_76743bb9\" ON \"public\".\"person_field_value\" (\"field_id\", \"person_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"person_field_value_field_id_person_id_idx_76743bb9\" exists on \"person_field_value\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value_field_id_person_id_idx_76743bb9\"",
+          "i",
+          "I",
+          "\"public\".\"person_field_value\"",
+          "btree",
+          "[\"field_id\",\"person_id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.person_field_value.person_field_value_person_id_idx_a46b3a83",
+    "label": "Create index \"person_field_value_person_id_idx_a46b3a83\" on \"person_field_value\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "person_field_value_person_id_idx_a46b3a83",
+        "table": "person_field_value"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"person_field_value_person_id_idx_a46b3a83\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value_person_id_idx_a46b3a83\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"person_field_value_person_id_idx_a46b3a83\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"person_field_value_person_id_idx_a46b3a83\"",
+        "sql": "CREATE INDEX \"person_field_value_person_id_idx_a46b3a83\" ON \"public\".\"person_field_value\" (\"person_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"person_field_value_person_id_idx_a46b3a83\" exists on \"person_field_value\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"person_field_value_person_id_idx_a46b3a83\"",
+          "i",
+          "I",
+          "\"public\".\"person_field_value\"",
+          "btree",
+          "[\"person_id\"]"
+        ]
+      }
+    ]
+  },
+  {
     "id": "index.person_identity.person_identity_identity_type_id_idx_9e62c53c",
     "label": "Create index \"person_identity_identity_type_id_idx_9e62c53c\" on \"person_identity\"",
     "operationClass": "additive",
@@ -5015,6 +5208,110 @@
           "\"public\".\"person\"",
           "[\"id\"]",
           "n",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.person_field_value.person_field_value_person_id_fkey",
+    "label": "Add foreign key \"person_field_value_person_id_fkey\" on \"person_field_value\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "person_field_value_person_id_fkey",
+        "table": "person_field_value"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"person_field_value_person_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_field_value_person_id_fkey",
+          "public",
+          "\"public\".\"person_field_value\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"person_field_value_person_id_fkey\" on \"person_field_value\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"person_field_value_person_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"person_field_value\"\nADD CONSTRAINT \"person_field_value_person_id_fkey\"\nFOREIGN KEY (\"person_id\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"person_field_value_person_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "person_field_value_person_id_fkey",
+          "public",
+          "\"public\".\"person_field_value\"",
+          "f",
+          "[\"person_id\"]",
+          "\"public\".\"person\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.person_field_value.person_field_value_field_id_fkey",
+    "label": "Add foreign key \"person_field_value_field_id_fkey\" on \"person_field_value\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "person_field_value_field_id_fkey",
+        "table": "person_field_value"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"person_field_value_field_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "person_field_value_field_id_fkey",
+          "public",
+          "\"public\".\"person_field_value\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"person_field_value_field_id_fkey\" on \"person_field_value\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"person_field_value_field_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"person_field_value\"\nADD CONSTRAINT \"person_field_value_field_id_fkey\"\nFOREIGN KEY (\"field_id\")\nREFERENCES \"public\".\"person_field\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"person_field_value_field_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "person_field_value_field_id_fkey",
+          "public",
+          "\"public\".\"person_field_value\"",
+          "f",
+          "[\"field_id\"]",
+          "\"public\".\"person_field\"",
+          "[\"id\"]",
+          "c",
           "a"
         ]
       }

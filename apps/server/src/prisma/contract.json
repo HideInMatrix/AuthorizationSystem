@@ -76,6 +76,10 @@
       "model": "PersonField",
       "namespace": "public"
     },
+    "person_field_value": {
+      "model": "PersonFieldValue",
+      "namespace": "public"
+    },
     "person_identity": {
       "model": "PersonIdentity",
       "namespace": "public"
@@ -1882,10 +1886,10 @@
                   "kind": "scalar"
                 }
               },
-              "extraFields": {
-                "nullable": false,
+              "email": {
+                "nullable": true,
                 "type": {
-                  "codecId": "pg/jsonb@1",
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -1968,6 +1972,13 @@
                   "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
+              },
+              "version": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
               }
             },
             "relations": {
@@ -2046,6 +2057,21 @@
                 },
                 "to": {
                   "model": "Person",
+                  "namespace": "public"
+                }
+              },
+              "fieldValues": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "personId"
+                  ]
+                },
+                "to": {
+                  "model": "PersonFieldValue",
                   "namespace": "public"
                 }
               },
@@ -2216,8 +2242,8 @@
                 "creationMethod": {
                   "column": "creation_method"
                 },
-                "extraFields": {
-                  "column": "extra_fields"
+                "email": {
+                  "column": "email"
                 },
                 "id": {
                   "column": "id"
@@ -2251,6 +2277,9 @@
                 },
                 "username": {
                   "column": "username"
+                },
+                "version": {
+                  "column": "version"
                 }
               },
               "namespaceId": "public",
@@ -2344,6 +2373,21 @@
               }
             },
             "relations": {
+              "fieldValues": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "fieldId"
+                  ]
+                },
+                "to": {
+                  "model": "PersonFieldValue",
+                  "namespace": "public"
+                }
+              },
               "grants": {
                 "cardinality": "1:N",
                 "on": {
@@ -2413,6 +2457,80 @@
               },
               "namespaceId": "public",
               "table": "person_field"
+            }
+          },
+          "PersonFieldValue": {
+            "fields": {
+              "cipher": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "fieldId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
+              },
+              "personId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "field": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "fieldId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "PersonField",
+                  "namespace": "public"
+                }
+              },
+              "person": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "personId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Person",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "cipher": {
+                  "column": "cipher"
+                },
+                "fieldId": {
+                  "column": "field_id"
+                },
+                "personId": {
+                  "column": "person_id"
+                }
+              },
+              "namespaceId": "public",
+              "table": "person_field_value"
             }
           },
           "PersonIdentity": {
@@ -4437,10 +4555,10 @@
                   "dataType": "pg/text",
                   "nullable": true
                 },
-                "extra_fields": {
-                  "codecId": "pg/jsonb@1",
-                  "dataType": "pg/jsonb",
-                  "nullable": false
+                "email": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "id": {
                   "codecId": "pg/int8@1",
@@ -4499,6 +4617,15 @@
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": true
+                },
+                "version": {
+                  "codecId": "pg/int8@1",
+                  "dataType": "pg/int8",
+                  "default": {
+                    "kind": "literal",
+                    "value": "0"
+                  },
+                  "nullable": false
                 }
               },
               "foreignKeys": [
@@ -4708,6 +4835,101 @@
                   ]
                 }
               ]
+            },
+            "person_field_value": {
+              "columns": {
+                "cipher": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "field_id": {
+                  "codecId": "pg/int8@1",
+                  "dataType": "pg/int8",
+                  "nullable": false
+                },
+                "person_id": {
+                  "codecId": "pg/int8@1",
+                  "dataType": "pg/int8",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "person_field_value_person_id_idx_a46b3a83"
+                  },
+                  "onDelete": "cascade",
+                  "source": {
+                    "columns": [
+                      "person_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "person_field_value"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "person"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "person_field_value_field_id_idx_a58bbd5b"
+                  },
+                  "onDelete": "cascade",
+                  "source": {
+                    "columns": [
+                      "field_id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "person_field_value"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "person_field"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "field_id"
+                  ],
+                  "name": "person_field_value_field_id_idx_a58bbd5b",
+                  "prefix": "person_field_value_field_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "field_id",
+                    "person_id"
+                  ],
+                  "name": "person_field_value_field_id_person_id_idx_76743bb9",
+                  "prefix": "person_field_value_field_id_person_id_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "person_id"
+                  ],
+                  "name": "person_field_value_person_id_idx_a46b3a83",
+                  "prefix": "person_field_value_person_id_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "person_id",
+                  "field_id"
+                ]
+              },
+              "uniques": []
             },
             "person_identity": {
               "columns": {
@@ -5336,7 +5558,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "cbea432c54c61f8d1a859c40bfd1cb49e243110cc602a66fe9ad2861f99fce8d"
+    "storageHash": "9b75cf67a224668cee152b0aed2a0f0fa42194c754953d91b5aaf315061fb374"
   },
   "capabilities": {
     "postgres": {

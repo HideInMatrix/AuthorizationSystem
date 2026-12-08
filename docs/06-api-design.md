@@ -156,6 +156,14 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 
 ### 人员字段删除与统一校验
 
-管理端及应用字段定义响应增加只读 builtIn，标识 name、mobile、idCard、email 四个内置字段。DELETE /api/v1/admin/person-fields/{id} 仅超级管理员可用，body 为 {"confirmCode":"字段编码"}。成功 data 为 {"ok":true,"affectedPersons":实际清理人数}。内置字段禁止删除，编码不匹配拒绝，任一清理失败回滚全部操作。审计 action=person.field.delete，不记录被删除的字段值。关联的应用字段权限与唯一索引同时清理，人员、账号、组织关系及其余字段保留。注册提交继续在事务内检查当前字段定义和写权限；登录标识变化引起的绑定失效与会话撤销和资料更新同事务提交。
+管理端及应用字段定义响应增加只读 builtIn，标识 name、mobile、idCard、email 四个内置字段。DELETE /api/v1/admin/person-fields/{id} 仅超级管理员可用，body 为 {"confirmCode":"字段编码","expectedUpdatedAt":"字段定义更新时间"}。成功 data 为 {"ok":true,"affectedPersons":实际清理人数}。内置字段禁止删除，编码不匹配拒绝，任一清理失败回滚全部操作。审计 action=person.field.delete，不记录被删除的字段值。关联的应用字段权限与唯一索引同时清理，人员、账号、组织关系及其余字段保留。注册提交继续在事务内检查当前字段定义和写权限；登录标识变化引起的绑定失效与会话撤销和资料更新同事务提交。
 - GET /api/v1/me/person-fields：仅当前中心个人或管理员身份可读取本人启用字段定义和值（id、code、name、type、options、value），按配置排序。保留原有姓名展示，其余字段必须有内置应用读取权限；不返回其他人员的资料。
 - 应用详情只保留 registrationFields（ready、missingWriteFields、loginFields），删除重复 externalRegistrationFields 和 emailConfigured。loginFields 为已启用、唯一且应用可写的 email/mobile 定义；密码注册须提供其中至少一项，第三方认证仅依统一字段规则和平台凭证。
+
+### 动态字段并发契约
+
+- 管理端 GET /admin/persons/{id} 返回同一事务读取的 fieldDefinitions、人员 revision 及资料；GET /admin/person-fields 返回字段 updatedAt。新建人员必须提交 expectedFields，修改人员必须提交 expectedFields 与 expectedRevision。expectedFields 为全部定义的 id + ":" + updatedAt 按字符串排序后以 "|" 拼接；expectedRevision 使用原详情的 revision，不自行生成。
+- 修改/删除字段提交原定义 expectedUpdatedAt；覆盖应用字段授权提交 expectedFields 和 expectedGrants，后者为直接授权的 fieldId + ":" + 两位 0/1 读写状态按字符串排序后以 "|" 拼接。空授权版本是空字符串。版本不一致返回业务 code=409（CONCURRENT_MODIFICATION）；缺少管理端必需版本拒绝。后端在事务锁内重查操作权限、字段定义和授权，失败不写入。
+- 业务 API 人员详情/列表/修改返回 revision 和 fieldRevision，字段配置列表各项返回相同的 fieldRevision（应用范围的不可解释散列，包含字段定义及授权快照）。提交 extraFields 必须携带 expectedFields=此前取得的 fieldRevision；从旧页面提交时不要先刷新版本再盲目提交旧值。业务 PATCH 修改 extraFields 时必须同时提交 expectedRevision=原人员 revision；明确的实时局部内置字段写入可不携带版本，按执行时的权限和规则处理。完整表单编辑必须携带两种版本。写入授权和响应投影复用事务内同一字段授权快照。UserInfo 保持原有身份声明语义，不增加并发元数据。
+- 网页注册表单自动携带 registration_revision，解析和注册事务均校验；小程序 registration JSON 可以携带 expectedFields=应用 fieldRevision，提交 extraFields 时必须携带。版本过期的扩展 grant 返回 invalid_grant / registration_fields_changed，重新取得字段配置及新平台凭证后再注册。仅原始内置字段的机器请求可以不携带字段版本；不绕过事务内授权、必填、唯一性和平台凭证检查。
+- 人员资料内部由固定密文列和按不可复用字段 ID 存储的扩展值组成；外部人员资料 API 仍按字段编码及 extraFields 传输，映射、校验与权限来自同一事务的字段定义。人员 revision 由单调递增的资料版本及状态计算；字段删除只改变字段版本并删除扩展值，不重写人员主表。旧格式数据不支持读取或迁移。

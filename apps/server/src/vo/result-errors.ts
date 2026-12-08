@@ -24,6 +24,7 @@ export const RESULT_ERRORS={
   FIELD_DELETE_CONFIRMATION:{code:400,msg:"字段编码不匹配，请重新确认。"},
   LOGIN_FIELD_CHANGE_REQUIRES_REAUTH:{code:409,msg:"登录标识变更需要同步撤销会话。"},
   REGISTRATION_LOGIN_REQUIRED:{code:400,msg:"密码注册至少需要填写一个可用的唯一登录标识（邮箱或手机号）。"},
+  CONCURRENT_MODIFICATION:{code:409,msg:"资料或字段配置已变更，请刷新后重新编辑。"},
   INVALID_FIELD_RULE:{code:400,msg:"字段规则不合法。"},
   INVALID_FIELD_OPTIONS:{code:400,msg:"选项格式不合法。"},
   INVALID_FIELD_CODE:{code:400,msg:"字段编码不合法。"},

@@ -31,7 +31,7 @@ POST /oidc/token，application/x-www-form-urlencoded：
 | client_id | 中心公开客户端 ID |
 | wechat_code | 每次重新 wx.login 获得的 code |
 | nonce | 16–128 位安全随机字符串 |
-| registration | 可选，首次注册资料 JSON 字符串 |
+| registration | 可选，首次注册资料 JSON 字符串；包含 extraFields 时必须携带 expectedFields（从应用字段配置获取的 fieldRevision） |
 | phone_code | 可选，getPhoneNumber 返回的新 code |
 | bind_username / bind_password | 可选，验证已有个人密码并绑定当前微信；不能与 registration/new_password 同时提交 |
 | new_password | 可选，首次设置个人密码；必须有登录标识 |

@@ -4,11 +4,11 @@ import {TableRow,TableCell} from '../components/ui/table'
 import {useState} from 'react'
 import {api,useData} from '../lib/api'
 import type {Field as FieldDef,IdentityType,RelationType} from '../lib/types'
-import {PageTitle,Panel,InlineAction,DataState,Table,Status,Id,Input,Select,SelectItem,Textarea,Field,Check,Form,FormButtons,CreateButton,Refresh,useActions,value,checked} from '../components/layout'
+import {Panel,InlineAction,DataState,Table,Status,Id,Input,Select,SelectItem,Textarea,Field,Check,Form,FormButtons,CreateButton,Refresh,useActions,value,checked} from '../components/layout'
 const typeNames:Record<string,string>={text:'文本',number:'数字',date:'日期',datetime:'日期时间',single_select:'单选',multi_select:'多选',boolean:'布尔值'}
 export function ConfigPage(){
   const [tab,setTab]=useState('fields')
-  return <><PageTitle title="基础配置" description="定义人员资料、身份关系及注册规则。"/><SettingsLayout value={tab} onValueChange={setTab} items={[{id:'fields',label:'人员字段',description:'资料结构与校验'},{id:'identity',label:'身份类型',description:'组织内身份'},{id:'relation',label:'关系类型',description:'人员关联'},{id:'registration',label:'注册设置',description:'默认凭证'}]}>{tab==='fields'?<FieldsPage/>:tab==='registration'?<RegistrationSettings/>:<TypesPage key={tab} relation={tab==='relation'}/>}</SettingsLayout></>
+  return <><SettingsLayout value={tab} onValueChange={setTab} items={[{id:'fields',label:'人员字段',description:'资料结构与校验'},{id:'identity',label:'身份类型',description:'组织内身份'},{id:'relation',label:'关系类型',description:'人员关联'},{id:'registration',label:'注册设置',description:'默认凭证'}]}>{tab==='fields'?<FieldsPage/>:tab==='registration'?<RegistrationSettings/>:<TypesPage key={tab} relation={tab==='relation'}/>}</SettingsLayout></>
 }
 function RegistrationSettings(){
   const load=useData<{configured:boolean;updatedAt:string|null}>('/admin/registration-settings'),actions=useActions()
@@ -19,7 +19,7 @@ function FieldsPage(){
   const load=useData<FieldDef[]>('/admin/person-fields'),[editing,setEditing]=useState<FieldDef|'new'|null>(null),actions=useActions()
   async function remove(field:FieldDef){
     if(field.builtIn||!await actions.confirm('永久删除字段「'+field.name+'」及所有人员的该字段值、唯一索引和应用字段授权？此操作不可恢复。请输入字段编码确认：',{expected:field.code}))return
-    await actions.run(async()=>{const result=await api<{affectedPersons:number}>('/admin/person-fields/'+field.id,'DELETE',{confirmCode:field.code});setEditing(null);load.reload();return result},'字段已永久删除')
+    await actions.run(async()=>{const result=await api<{affectedPersons:number}>('/admin/person-fields/'+field.id,'DELETE',{confirmCode:field.code,expectedUpdatedAt:field.updatedAt});setEditing(null);load.reload();return result},'字段已永久删除')
   }
   return <TaskLayout list={<Panel title="人员字段" action={<div className="toolbar"><Refresh onClick={load.reload}/><CreateButton compact label="新增字段" onClick={()=>setEditing('new')}/></div>}><DataState load={load}>{rows=><Table className="person-field-table" headers={['字段名称','编码','类型','必填','唯一','状态','排序','操作']}>{rows.slice().sort((a,b)=>a.sort-b.sort).map(r=><TableRow key={r.id}><TableCell className="font-medium">{r.name}</TableCell><TableCell className="mono">{r.code}</TableCell><TableCell>{typeNames[r.type]??r.type}</TableCell><TableCell>{r.required?'是':'否'}</TableCell><TableCell>{r.uniqueEnabled?'是':'否'}</TableCell><TableCell><Status value={r.enabled}/></TableCell><TableCell>{r.sort}</TableCell><TableCell><div className="person-field-actions"><InlineAction disabled={actions.busy} onClick={()=>setEditing(r)}>编辑</InlineAction>{!r.builtIn&&<InlineAction danger disabled={actions.busy} onClick={()=>void remove(r)}>删除</InlineAction>}</div></TableCell></TableRow>)}</Table>}</DataState></Panel>} detail={editing?<FieldEditor key={editing==='new'?'new':editing.id} existing={editing==='new'?undefined:editing} close={()=>setEditing(null)} reload={load.reload}/>:undefined}/>
 }
@@ -29,7 +29,7 @@ function FieldEditor({existing,close,reload}:{existing?:FieldDef;close:()=>void;
   return <Inspector title={existing?'编辑字段：'+existing.name:'新增动态字段'} description="启用新的必填或唯一规则前，系统会检查已有档案。" close={close}><Form onSubmit={data=>actions.run(async()=>{
     const options=isOptions?value(data,'options').split('\n').map(s=>s.trim()).filter(Boolean).map(line=>{const pos=line.indexOf('|');if(pos<1)throw new Error('选项须为 编码|显示名称 格式');return {code:line.slice(0,pos).trim(),name:line.slice(pos+1).trim()}}):null
     const body={name:value(data,'name'),required:checked(data,'required'),uniqueEnabled:existing?.code==='email'||(!['boolean','multi_select'].includes(type)&&checked(data,'unique')),enabled:base||checked(data,'enabled'),sort:Number(value(data,'sort')),options}
-    if(existing)await api('/admin/person-fields/'+existing.id,'PATCH',body)
+    if(existing)await api('/admin/person-fields/'+existing.id,'PATCH',{...body,expectedUpdatedAt:existing.updatedAt})
     else await api('/admin/person-fields','POST',{...body,code:value(data,'code'),type})
     reload();close()
   })}><div className="form-grid"><Field label="字段名称"><Input name="name" required defaultValue={existing?.name}/></Field><Field label="字段编码" help="创建后不可更改"><Input name="code" required pattern="[a-zA-Z][a-zA-Z0-9_]{0,63}" defaultValue={existing?.code} disabled={!!existing}/></Field><Field label="数据类型"><Select value={type} onValueChange={v=>setType(v)} disabled={!!existing}>{Object.entries(typeNames).map(([v,n])=><SelectItem key={v} value={v}>{n}</SelectItem>)}</Select></Field><Field label="显示排序"><Input name="sort" type="number" required defaultValue={existing?.sort??0}/></Field></div>
