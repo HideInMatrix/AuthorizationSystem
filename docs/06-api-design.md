@@ -105,7 +105,8 @@
 | PATCH | `/api/v1/admin/auth-providers/{id}` | 修改登录提供方配置（平台标识变更须确认） |
 | DELETE | `/api/v1/admin/auth-providers/{id}` | 删除已停用且未被应用关联的提供方 |
 | PUT | `/api/v1/admin/applications/{id}/auth-providers/{provider}` | 关联或解除全局登录提供方 |
-| PUT | `/api/v1/admin/applications/{id}/organization-grants/{org}` | 组织准入 |
+| PUT | `/api/v1/admin/applications/{id}/organization-grants` | 批量调整组织直接准入授权 |
+| PUT | `/api/v1/admin/applications/{id}/organization-grants/{org}` | 单项组织准入 |
 | PUT | `/api/v1/admin/applications/{id}/person-grants/{person}` | 个人准入 |
 | PUT | `/api/v1/admin/applications/{id}/api-grants` | 覆盖接口授权 |
 | PUT | `/api/v1/admin/applications/{id}/field-grants` | 覆盖字段授权 |
@@ -148,3 +149,7 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 个人及管理员会话列表共用 Session DTO：clients 为对象数组，每项包含 clientId 和 name（实时应用名称，无法解析时 null）。内置 authsys-admin 映射保留应用 ID 1。仅解析当前人员会话实际记录的客户端，不读取或返回应用密钥及完整应用目录；应用改名即时反映，应用停用/删除的协议撤销逻辑不变。此字段表示会话内授权记录，不代表业务应用自身会话实时在线。
 
 管理端新建及认证接入页面统一由 channelPolicy.registration 推导 registrationPolicy，并在同一请求提交两者；非空为 open，空为 closed。基本设置不再独立提交 registrationPolicy。保留服务端应用级注册门槛及既有 API 契约；注册最终仍须满足渠道、提供方及字段权限等条件。
+
+### 批量组织准入授权
+
+`PUT /api/v1/admin/applications/{id}/organization-grants`：超级管理员操作，body 为 `{"add":["组织ID"],"remove":["组织ID"]}`，两组正 BIGINT 字符串分别最多 500 项，不允许重复或交叉。空数组表示该方向无变更。返回 `{"ok":true}`（业务 ResultVO data）。事务内校验应用及全部节点、锁定组织拓扑、按差集撤销/新增，拒绝内置应用和无效节点；新增子节点若已有直接授权的祖先则不重复写入，原有独立子节点授权不会因增加父节点而删除。未涉及的直接记录保持原样。审计事件 application.organization.grants.update 记录 requestedAdd/requestedRemove；其值是请求的变更，不含平台凭据。现有单项接口仍用于逐项撤销。OpenAPI 以源码为准。

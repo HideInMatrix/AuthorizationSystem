@@ -6,7 +6,7 @@ import './application-editor.css'
 import {TaskLayout,Inspector,SettingsLayout} from '../components/task-layout'
 import {useWorkspaceView} from '../components/workspace-shell'
 import {TableRow,TableCell} from '../components/ui/table'
-import {useEffect,useRef,useState,useMemo} from 'react'
+import {useEffect,useRef,useState,useMemo,lazy,Suspense} from 'react'
 import {Search,RefreshCw,MoreHorizontal,ExternalLink,Settings2,Trash2,ArrowLeft} from 'lucide-react'
 import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator} from '../components/ui/dropdown-menu'
 import {AlertDialog,AlertDialogContent,AlertDialogTitle,AlertDialogDescription,AlertDialogCancel,AlertDialogAction} from '../components/ui/alert-dialog'
@@ -15,7 +15,8 @@ import {grantLabel,methodLabel,sourceName} from '../components/registration'
 import {Button} from '../components/ui/button'
 import {api,useData} from '../lib/api'
 import type {ApplicationMembership,ApplicationListItem,App,AppDetail,Me,Organization,ChannelPolicy,AuthenticationCapabilities,ChannelDescriptor,Field as FieldDef} from '../lib/types'
-import {PageTitle,Panel,InlineAction,ActionGroup,DataState,Table,Status,Id,Input,Select,SelectItem,Textarea,Field,Check,Form,FormButtons,CreateButton,Refresh,useActions,value,checked,Pagination,fmt} from '../components/layout'
+import {PageTitle,Panel,SectionHeading,InlineAction,ActionGroup,DataState,Table,Status,Id,Input,Select,SelectItem,Textarea,Field,Check,Form,FormButtons,CreateButton,Refresh,useActions,value,checked,Pagination,fmt} from '../components/layout'
+const OrganizationTreePicker=lazy(()=>import('../components/organization-tree-picker').then(m=>({default:m.OrganizationTreePicker})))
 const PAGE_SIZE=10
 const protocolLabel=(id:string,descriptors:ChannelDescriptor[])=>id==='oidc'?'OIDC':descriptors.find(c=>c.id===id)?.label??id
 function listStatus(row:ApplicationListItem){return row.status==='disabled'?'disabled':row.configurationReady?'active':'pending'}
@@ -178,8 +179,15 @@ function ProtocolConfiguration({app,reload,capabilities}:{app:AppDetail;reload:(
 }
 function Admission({app,reload}:{app:AppDetail;reload:()=>void}){
   const orgs=useData<Organization[]>('/admin/organizations'),actions=useActions(),path='/admin/applications/'+app.id
-  return <div className="detail-grid"><div><h3 className="subheading">组织节点允许</h3><p className="note mb-3">授权自动向下级继承，人员绑定多个节点时任一有效授权即可。</p><Table headers={['已授权组织','操作']}>{app.grants.organizations.map(id=><TableRow key={id}><TableCell>{orgs.data?.find(o=>o.id===id)?.name??id}</TableCell><TableCell><InlineAction danger onClick={async()=>{if(await actions.confirm('撤销此组织授权？'))void actions.run(async()=>{await api(path+'/organization-grants/'+id,'PUT',{allowed:false});reload()})}}>撤销</InlineAction></TableCell></TableRow>)}</Table>
-  <Form className="mt-3" onSubmit={data=>actions.run(async()=>{await api(path+'/organization-grants/'+value(data,'org'),'PUT',{allowed:true});reload()})}><Field label="添加授权组织"><Select name="org" required><SelectItem value="">选择节点</SelectItem>{orgs.data?.map(o=><SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}</Select></Field><FormButtons busy={actions.busy} label="授权"/></Form></div><div><h3 className="subheading">个人例外</h3><p className="note mb-3">个人禁止优先于组织、自动及认证后访问规则；恢复默认重新计算授权。</p><Table headers={['人员 ID','决策','操作']}>{app.grants.persons.map(p=><TableRow key={p.personId}><TableCell><Id value={p.personId}/></TableCell><TableCell><Status value={p.decision}/></TableCell><TableCell><InlineAction onClick={()=>void actions.run(async()=>{await api(path+'/person-grants/'+p.personId,'PUT',{decision:'default'});reload()})}>恢复默认</InlineAction></TableCell></TableRow>)}</Table><Form className="mt-3" onSubmit={data=>actions.run(async()=>{await api(path+'/person-grants/'+value(data,'person'),'PUT',{decision:value(data,'decision')});reload()})}><Field label="人员 ID"><Input name="person" required pattern="[1-9][0-9]*"/></Field><Field label="准入决策"><Select name="decision"><SelectItem value="allow">允许</SelectItem><SelectItem value="deny">禁止</SelectItem><SelectItem value="default">默认</SelectItem></Select></Field><FormButtons busy={actions.busy} label="设置个人授权"/></Form></div></div>
+  const [picking,setPicking]=useState(false)
+  return <div className="detail-grid"><div><SectionHeading title="组织节点允许" action={<Button variant="secondary" size="sm" disabled={actions.busy||orgs.loading||!orgs.data?.length||!!orgs.error} onClick={()=>setPicking(true)}>选择授权组织</Button>}/><p className="note mb-3">授权自动向下级继承，人员绑定多个节点时任一有效授权即可。</p><Table headers={['已授权组织','操作']}>{app.grants.organizations.map(id=><TableRow key={id}><TableCell>{orgs.data?.find(o=>o.id===id)?.name??id}</TableCell><TableCell><InlineAction danger disabled={actions.busy} onClick={async()=>{if(await actions.confirm('撤销此组织授权？'))void actions.run(async()=>{await api(path+'/organization-grants/'+id,'PUT',{allowed:false});reload()})}}>撤销</InlineAction></TableCell></TableRow>)}</Table>
+  {!app.grants.organizations.length&&<div className="empty">暂无已授权组织</div>}
+  {orgs.error&&<DataState load={orgs}>{()=>null}</DataState>}
+  {picking&&orgs.data&&<Suspense fallback={<div role="status" className="note">加载组织选择器…</div>}><OrganizationTreePicker organizations={orgs.data} selectedIds={app.grants.organizations} inherit title="选择授权组织" confirmLabel="确认授权" busy={actions.busy} onClose={()=>setPicking(false)} onConfirm={ids=>actions.run(async()=>{
+    const before=new Set(app.grants.organizations),next=new Set(ids)
+    await api(path+'/organization-grants','PUT',{add:ids.filter(id=>!before.has(id)),remove:app.grants.organizations.filter(id=>!next.has(id))})
+    reload()
+  },'组织授权已保存')}/></Suspense>}</div><div><h3 className="subheading">个人例外</h3><p className="note mb-3">个人禁止优先于组织、自动及认证后访问规则；恢复默认重新计算授权。</p><Table headers={['人员 ID','决策','操作']}>{app.grants.persons.map(p=><TableRow key={p.personId}><TableCell><Id value={p.personId}/></TableCell><TableCell><Status value={p.decision}/></TableCell><TableCell><InlineAction onClick={()=>void actions.run(async()=>{await api(path+'/person-grants/'+p.personId,'PUT',{decision:'default'});reload()})}>恢复默认</InlineAction></TableCell></TableRow>)}</Table><Form className="mt-3" onSubmit={data=>actions.run(async()=>{await api(path+'/person-grants/'+value(data,'person'),'PUT',{decision:value(data,'decision')});reload()})}><Field label="人员 ID"><Input name="person" required pattern="[1-9][0-9]*"/></Field><Field label="准入决策"><Select name="decision"><SelectItem value="allow">允许</SelectItem><SelectItem value="deny">禁止</SelectItem><SelectItem value="default">默认</SelectItem></Select></Field><FormButtons busy={actions.busy} label="设置个人授权"/></Form></div></div>
 }
 function FieldGrants({app,reload}:{app:AppDetail;reload:()=>void}){
   const fields=useData<FieldDef[]>('/admin/person-fields'),actions=useActions()

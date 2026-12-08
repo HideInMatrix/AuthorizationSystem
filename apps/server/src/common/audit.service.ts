@@ -15,6 +15,7 @@ export type AuditAction = {
   typeId?: bigint
   authorizationSource?: string
   decision?: string
+  organizationGrantChanges?: {add:bigint[];remove:bigint[]}
 }
 
 function validate(source: OperationSource, event: AuditAction) {
@@ -26,11 +27,12 @@ function validate(source: OperationSource, event: AuditAction) {
   if (event.resourceId !== undefined) serializeId(event.resourceId)
   if (event.relatedResourceId !== undefined) serializeId(event.relatedResourceId)
   if (event.typeId !== undefined) serializeId(event.typeId)
+  if(event.organizationGrantChanges)for(const id of [...event.organizationGrantChanges.add,...event.organizationGrantChanges.remove])serializeId(id)
   for(const code of [event.authorizationSource,event.decision])if(code!==undefined&&!/^[a-z][a-z0-9_:-]{0,79}$/.test(code))throw new Error('Invalid audit detail')
 }
 
-function auditDetail(event: AuditAction): Record<string,string> {
-  return { ...(event.relatedResourceId === undefined ? {} : {relatedResourceId:serializeId(event.relatedResourceId)}), ...(event.typeId === undefined ? {} : {typeId:serializeId(event.typeId)}),...(event.authorizationSource?{authorizationSource:event.authorizationSource}:{}),...(event.decision?{decision:event.decision}:{}) }
+function auditDetail(event: AuditAction): Record<string,string|string[]> {
+  return { ...(event.relatedResourceId === undefined ? {} : {relatedResourceId:serializeId(event.relatedResourceId)}), ...(event.typeId === undefined ? {} : {typeId:serializeId(event.typeId)}),...(event.authorizationSource?{authorizationSource:event.authorizationSource}:{}),...(event.decision?{decision:event.decision}:{}),...(event.organizationGrantChanges?{requestedAdd:event.organizationGrantChanges.add.map(serializeId),requestedRemove:event.organizationGrantChanges.remove.map(serializeId)}:{}) }
 }
 
 @Injectable()

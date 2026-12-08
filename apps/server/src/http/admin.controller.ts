@@ -368,6 +368,11 @@ export class AdminController{
     const c=await this.auth.admin(h),body=only(input,['allowed'])
     await this.external.associate(c.source,parseId(id),parseId(provider),body.allowed as boolean);return {ok:true}
   }
+  @Put('applications/:id/organization-grants')
+  async updateOrgGrants(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:unknown){
+    const c=await this.auth.admin(h),body=only(input,['add','remove'])
+    await this.access.updateOrgGrants(c.source,parseId(id),ids(body.add),ids(body.remove));return {ok:true}
+  }
   @Put('applications/:id/organization-grants/:org')
   async orgGrant(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string,@Body() input:unknown){
     const c=await this.auth.admin(h),body=only(input,['allowed'])

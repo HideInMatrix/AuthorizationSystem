@@ -1,0 +1,10 @@
+.dialog-motion-panel.organization-picker{max-width:640px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.organization-picker-heading,.organization-picker-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.organization-picker-heading .dialog-title{margin:0}
+.organization-picker-toolbar{font-size:13px}
+.organization-picker-tree{height:clamp(140px,36dvh,340px);min-height:120px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:8px;padding:4px;flex-shrink:0}
+.organization-picker-selected{display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px;max-height:100px;overflow:auto;min-height:30px;padding:2px}
+.organization-picker-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;border:1px solid var(--border);background:var(--accent);border-radius:6px;padding:1px 4px 1px 8px;font-size:13px}
+.organization-picker-chip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.organization-picker .dialog-actions{margin-top:4px}
+@media(max-width:560px){.dialog-motion-panel.organization-picker{padding:14px;gap:8px}.organization-picker-tree{height:clamp(120px,30dvh,280px)}}

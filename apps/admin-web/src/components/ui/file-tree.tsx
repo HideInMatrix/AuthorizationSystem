@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type RefObject} from 'react'
 import {defaultRangeExtractor,useVirtualizer} from '@tanstack/react-virtual'
-import {ChevronRight,File,Folder,FolderOpen} from 'lucide-react'
+import {ChevronRight,File,Folder,FolderOpen,Check as CheckIcon} from 'lucide-react'
 import {createFileTreeModel,flattenFileTree,type FileTreeNode} from './file-tree-model'
 import './file-tree.css'
 
@@ -14,11 +14,12 @@ type Props<T extends FileTreeNode>={
  onSelect:(node:T)=>void
  scrollRef:RefObject<HTMLElement|null>
  label:string
+ checkState?:(node:T)=>{checked:boolean;disabled?:boolean;description?:string}
 }
 
 // Flat adjacency model + virtual rows. The caller supplies the scroll owner;
 // no inner vertical scroll container is created by the tree.
-export function FileTree<T extends FileTreeNode>({nodes,selectedId,collapsedIds,onCollapsedChange,onSelect,scrollRef,label}:Props<T>){
+export function FileTree<T extends FileTreeNode>({nodes,selectedId,collapsedIds,onCollapsedChange,onSelect,scrollRef,label,checkState}:Props<T>){
  const model=useMemo(()=>createFileTreeModel(nodes),[nodes])
  const visible=useMemo(()=>flattenFileTree(model,collapsedIds),[model,collapsedIds])
  const indexes=useMemo(()=>new Map(visible.map((entry,index)=>[entry.node.id,index])),[visible])
@@ -81,7 +82,7 @@ export function FileTree<T extends FileTreeNode>({nodes,selectedId,collapsedIds,
     if(entry.hasChildren&&!collapsedIds.has(entry.node.id))toggle(entry.node.id)
     else if(entry.parentId&&indexes.has(entry.parentId))focus(indexes.get(entry.parentId)!)
     break
-   case 'Enter':case ' ':onSelect(entry.node);break
+   case 'Enter':case ' ':if(!checkState?.(entry.node).disabled)onSelect(entry.node);break
    default:{
     if(e.key.length!==1)return
     const now=Date.now(),query=(now-typeahead.current.time<700?typeahead.current.text:'')+e.key.toLocaleLowerCase()
@@ -92,16 +93,19 @@ export function FileTree<T extends FileTreeNode>({nodes,selectedId,collapsedIds,
   e.preventDefault()
  }
  const rowId=(id:string)=>prefix+'-'+encodeURIComponent(id)
- return <div ref={root} role="tree" aria-label={label} aria-activedescendant={focusId?rowId(focusId):undefined} tabIndex={0} onKeyDown={key} data-slot="file-tree" data-visible-count={visible.length} className="file-tree" style={{height:virtual.getTotalSize()}}>
+ return <div ref={root} role="tree" aria-multiselectable={checkState?true:undefined} aria-label={label} aria-activedescendant={focusId?rowId(focusId):undefined} tabIndex={0} onKeyDown={key} data-slot="file-tree" data-visible-count={visible.length} className="file-tree" style={{height:virtual.getTotalSize()}}>
   {virtual.getVirtualItems().map(item=>{
    const entry=visible[item.index],node=entry.node,expanded=entry.hasChildren&&!collapsedIds.has(node.id)
+   const check=checkState?.(node)
    const Icon=node.kind==='file'&&!entry.hasChildren?File:expanded?FolderOpen:Folder
-   return <div key={item.key} id={rowId(node.id)} role="treeitem" aria-level={entry.depth+1} aria-posinset={entry.posInSet} aria-setsize={entry.setSize} aria-expanded={entry.hasChildren?expanded:undefined} aria-selected={selectedId===node.id} aria-label={node.name} data-slot="file-tree-item" data-focused={focusId===node.id} data-node-id={node.id}
+   return <div key={item.key} id={rowId(node.id)} role="treeitem" aria-level={entry.depth+1} aria-posinset={entry.posInSet} aria-setsize={entry.setSize} aria-expanded={entry.hasChildren?expanded:undefined} aria-selected={check?undefined:selectedId===node.id} aria-checked={check?.checked} aria-disabled={check?.disabled||undefined} aria-label={node.name} aria-description={check?.description} data-slot="file-tree-item" data-focused={focusId===node.id} data-node-id={node.id} data-check-disabled={check?.disabled||undefined}
     className="file-tree-row" style={{height:ROW_HEIGHT,transform:'translateY('+(item.start-margin)+'px)','--tree-indent':(8+Math.min(entry.depth,16)*16)+'px'} as CSSProperties}
-    onClick={()=>{root.current?.focus({preventScroll:true});setFocused(node.id);onSelect(node)}} title={node.name}>
+    onClick={()=>{root.current?.focus({preventScroll:true});setFocused(node.id);if(!check?.disabled)onSelect(node)}} title={node.name}>
     <span className="file-tree-toggle" aria-hidden="true" onClick={entry.hasChildren?e=>{e.stopPropagation();root.current?.focus({preventScroll:true});setFocused(node.id);toggle(node.id)}:undefined}>{entry.hasChildren&&<ChevronRight size={15} className={expanded?'file-tree-chevron expanded':'file-tree-chevron'}/>}</span>
+    {check&&<span aria-hidden="true" className="file-tree-check" data-checked={check.checked}>{check.checked&&<CheckIcon size={12}/>}</span>}
     <Icon size={16} aria-hidden="true" className="file-tree-icon"/><span className="file-tree-label">{node.name}</span>
-    {entry.hasChildren&&<span className="file-tree-count" aria-hidden="true">{model.children.get(node.id)?.length}</span>}
+    {check?.description&&<span className="file-tree-check-status">{check.description}</span>}
+    {entry.hasChildren&&!check&&<span className="file-tree-count" aria-hidden="true">{model.children.get(node.id)?.length}</span>}
    </div>
   })}
  </div>

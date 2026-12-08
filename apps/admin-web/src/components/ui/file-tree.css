@@ -13,3 +13,9 @@
 .file-tree-label {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .file-tree-count {margin-left:auto;font-size:12px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
 @media(max-width:560px){.file-tree-row{gap:5px}.file-tree-toggle{width:20px}}
+.file-tree-check{display:grid;place-items:center;flex-shrink:0;width:16px;height:16px;border:1px solid var(--input);border-radius:5px;background:var(--background)}
+.file-tree-check[data-checked=true]{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.file-tree-check-status{margin-left:auto;white-space:nowrap;font-size:12px;color:var(--muted-foreground)}
+.file-tree-row[data-check-disabled=true]{cursor:not-allowed}
+.file-tree-row[data-check-disabled=true] .file-tree-check{opacity:.5}
+.file-tree-row[data-check-disabled=true] .file-tree-toggle:has(svg){cursor:pointer}

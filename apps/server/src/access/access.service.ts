@@ -126,6 +126,34 @@ export class AccessService {
       else await tx.execute(tx.raw.sql`DELETE FROM public.application_org_grant WHERE app_id=${appId} AND organization_id=${organizationId}`.affectedCount().build())
     })
   }
+  async updateOrgGrants(source:OperationSource,appId:bigint,add:bigint[],remove:bigint[]){
+    const combined=[...add,...remove]
+    if(add.length>500||remove.length>500||new Set(combined).size!==combined.length)throw new AccessError('INVALID_REQUEST')
+    for(const id of combined)serializeId(id)
+    await this.audit.mutate(source,{action:'application.organization.grants.update',resourceType:'application',resourceId:appId,organizationGrantChanges:{add,remove}},async tx=>{
+      // Match person deletion's lock order: organization topology before access.
+      await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012,1)`.returnsRow({locked:'pg/int4@1'}).build())
+      await lockAccess(tx);await requireApp(tx,appId)
+      const nodes=await tx.orm.public.Organization.all()
+      const parents=new Map(nodes.map(n=>[n.id,n.parentId]))
+      if(combined.some(id=>!parents.has(id)))throw new AccessError('NOT_FOUND')
+      const existing=new Set((await tx.orm.public.ApplicationOrgGrant.where({appId}).all()).map(r=>r.organizationId))
+      for(const id of remove)existing.delete(id)
+      const desired=new Set([...existing,...add])
+      const additions=add.filter(id=>{
+        if(existing.has(id))return false
+        const seen=new Set<bigint>([id])
+        let parent=parents.get(id)
+        while(parent!=null&&!seen.has(parent)){
+          if(desired.has(parent))return false
+          seen.add(parent);parent=parents.get(parent)
+        }
+        return true
+      })
+      if(remove.length)await tx.execute(tx.raw.sql`DELETE FROM public.application_org_grant WHERE app_id=${appId} AND organization_id IN (SELECT value::bigint FROM jsonb_array_elements_text(${JSON.stringify(remove.map(String))}::jsonb))`.affectedCount().build())
+      if(additions.length)await tx.execute(tx.raw.sql`INSERT INTO public.application_org_grant(app_id,organization_id,created_at) SELECT ${appId},value::bigint,now() FROM jsonb_array_elements_text(${JSON.stringify(additions.map(String))}::jsonb) ON CONFLICT DO NOTHING`.affectedCount().build())
+    })
+  }
   async setPersonGrant(source:OperationSource,appId:bigint,personId:bigint,decision:'allow'|'deny'|'default'){
     if(!['allow','deny','default'].includes(decision))throw new AccessError('INVALID_REQUEST')
     await this.audit.mutate(source,{action:'application.person.grant',resourceType:'application',resourceId:appId,relatedResourceId:personId,decision},async tx=>{

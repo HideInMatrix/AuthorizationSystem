@@ -170,6 +170,7 @@ route('post','/v1/admin/auth-providers/{id}/secret','revealAuthProviderSecret','
 admin('patch','/auth-providers/{id}','updateAuthProvider','修改登录提供方配置（平台标识变更须确认）',ok,optional({name,enabled:bool,kind:provider,appId:str,agentId:nullable(str),unionScope:nullable(str),options:{...adapterOptions,writeOnly:true},confirmReconfigure:bool,secret:{type:'string',writeOnly:true}}))
 admin('delete','/auth-providers/{id}','removeAuthProvider','删除已停用且未被应用关联的提供方',ok)
 admin('put','/applications/{id}/auth-providers/{provider}','associateAuthProvider','关联或解除全局登录提供方',ok,obj({allowed:bool}))
+admin('put','/applications/{id}/organization-grants','updateOrgGrants','批量调整组织直接准入授权',ok,obj({add:{...arr(id),maxItems:500,uniqueItems:true},remove:{...arr(id),maxItems:500,uniqueItems:true}}))
 admin('put','/applications/{id}/organization-grants/{org}','orgGrant','组织准入',ok,obj({allowed:bool}))
 admin('put','/applications/{id}/person-grants/{person}','personGrant','个人准入',ok,obj({decision:en('allow','deny','default')}))
 admin('put','/applications/{id}/api-grants','apiGrants','覆盖接口授权',ok,obj({operations:arr(en(...OPERATIONS))}))

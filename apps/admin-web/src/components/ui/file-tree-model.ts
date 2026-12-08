@@ -32,3 +32,25 @@ export function descendantIds<T extends FileTreeNode>(model:ReturnType<typeof cr
  while(stack.length){const current=stack.pop()!;if(ids.has(current))continue;ids.add(current);for(const node of model.children.get(current)??[])stack.push(node.id)}
  return ids
 }
+
+// Keep matched nodes and their ancestry so filtered rows retain hierarchy.
+export function filterFileTree<T extends FileTreeNode>(model:ReturnType<typeof createFileTreeModel<T>>,query:string){
+ const needle=query.trim().toLocaleLowerCase()
+ if(!needle)return [...model.byId.values()]
+ const keep=new Set<string>()
+ for(const node of model.byId.values()){
+  if(!node.name.toLocaleLowerCase().includes(needle)&&!node.id.includes(needle))continue
+  let id:string|null=node.id
+  while(id&&!keep.has(id)){const entry=model.byId.get(id);if(!entry)break;keep.add(id);id=entry.parentId}
+ }
+ return [...model.byId.values()].filter(n=>keep.has(n.id))
+}
+
+// One traversal, independent of depth or the number of selected descendants.
+export function inheritedFileTreeIds<T extends FileTreeNode>(model:ReturnType<typeof createFileTreeModel<T>>,selected:ReadonlySet<string>){
+ const inherited=new Set<string>()
+ for(const {node,parentId} of flattenFileTree(model,new Set())){
+  if(parentId&&(selected.has(parentId)||inherited.has(parentId)))inherited.add(node.id)
+ }
+ return inherited
+}

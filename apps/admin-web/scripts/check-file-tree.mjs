@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {createFileTreeModel,flattenFileTree,descendantIds} from '../src/components/ui/file-tree-model.ts'
+import {createFileTreeModel,flattenFileTree,descendantIds,filterFileTree,inheritedFileTreeIds} from '../src/components/ui/file-tree-model.ts'
 const nodes=[
  {id:'a',parentId:null,name:'A'},
  {id:'b',parentId:'a',name:'B'},
@@ -25,3 +25,10 @@ assert.equal(deepRows.at(-1).depth,19999)
 assert.equal(descendantIds(deepModel,'1').size,20000)
 assert.equal(flattenFileTree(deepModel,new Set(['1'])).length,1)
 console.log('PASS: FileTree traversal, scoped roots, collapse, descendant exclusion and 20000 levels')
+
+assert.deepEqual(filterFileTree(model,'D').map(n=>n.id),['a','b','d'])
+assert.deepEqual(filterFileTree(model,'missing-search'),[])
+assert.deepEqual([...inheritedFileTreeIds(model,new Set(['a']))],['b','d','c'])
+assert.equal(inheritedFileTreeIds(deepModel,new Set(['1'])).size,19999)
+assert.equal(filterFileTree(deepModel,'node').length,20000)
+console.log('PASS: tree search ancestry and inherited selection at 20000 levels')
