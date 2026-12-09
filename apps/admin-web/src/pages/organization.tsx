@@ -1,3 +1,4 @@
+import {ViewState} from '../components/view-state'
 import {useMemo,useRef,useState} from 'react'
 import {ArrowLeft,Folder,Users} from 'lucide-react'
 import './organization.css'
@@ -40,9 +41,9 @@ export function OrganizationPage({me}:{me:Me}){
      {editable&&<ActionGroup><Button variant="outline" size="default" onClick={()=>setEditor('edit')}>编辑节点</Button><CreateButton label="新建下级节点" onClick={()=>{revealParent(active.id);setEditor('create')}}/></ActionGroup>}
     </header><div className="organization-detail-scroll" ref={detailRef}>
      <div className="organization-members"><div className="organization-members-heading"><Users size={17} aria-hidden="true"/><h3>直属成员</h3></div><p className="note mb-3">仅展示直接归属于当前节点的人员，不包含下级组织成员。</p>
-      {readMembers?<OrganizationMembers key={active.id+':'+memberVersion} organizationId={active.id}/>:<div className="empty">当前账号没有人员读取权限。</div>}
+      {readMembers?<OrganizationMembers key={active.id+':'+memberVersion} organizationId={active.id}/>:<ViewState kind="forbidden" message="无人员读取权限"/>}
      </div>
-    </div></>:<div className="empty">选择组织节点后查看详情和成员。</div>}
+    </div></>:<ViewState kind="selection" message="请选择组织节点"/>}
    </section>
   </div>
   <Sheet open={!!editor&&!!active}>{editor&&active?<SheetDetails title={editor==='create'?'新建组织节点':'编辑 · '+active.name} description={editor==='create'?'上级：'+active.name:'维护组织名称及上级归属'} close={close}>
@@ -58,5 +59,5 @@ export function OrganizationPage({me}:{me:Me}){
 function OrganizationMembers({organizationId}:{organizationId:string}){
  const [page,setPage]=useState(1)
  const load=useData<{items:Person[];total:number}>('/admin/persons?organizationId='+encodeURIComponent(organizationId)+'&page='+page+'&pageSize=20')
- return <><div className="task-table"><DataState load={load}>{data=>data.items.length?<Table headers={['姓名','手机号','邮箱','状态']} className="organization-member-table">{data.items.map(p=><TableRow key={p.personId}><TableCell className="font-medium">{p.name||'未填写姓名'}</TableCell><TableCell>{p.mobile||'—'}</TableCell><TableCell>{p.email||'—'}</TableCell><TableCell><Status value={p.status}/></TableCell></TableRow>)}</Table>:<div className="empty">当前节点暂无直属成员</div>}</DataState></div><Pagination page={page} setPage={setPage} total={load.data?.total} loading={load.loading} unit="位成员"/></>
+ return <><div className="task-table"><DataState load={load}>{data=>data.items.length?<Table headers={['姓名','手机号','邮箱','状态']} className="organization-member-table">{data.items.map(p=><TableRow key={p.personId}><TableCell className="font-medium">{p.name||'未填写姓名'}</TableCell><TableCell>{p.mobile||'—'}</TableCell><TableCell>{p.email||'—'}</TableCell><TableCell><Status value={p.status}/></TableCell></TableRow>)}</Table>:<ViewState message="当前节点暂无直属成员"/>}</DataState></div><Pagination page={page} setPage={setPage} total={load.data?.total} loading={load.loading} unit="位成员"/></>
 }

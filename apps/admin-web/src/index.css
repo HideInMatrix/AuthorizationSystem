@@ -26,7 +26,7 @@ a {color:inherit}
 .sidebar-backdrop {position:fixed;inset:0;z-index:24;background:#18181b30;animation:overlay-in 150ms ease-out}
 .brand {display:flex;align-items:center;gap:8px;padding:0 8px 18px;min-height:56px}
 .brand-mark {width:32px;height:32px;flex-shrink:0;display:grid;place-items:center;border-radius:8px;color:var(--foreground)}
-.login-card .brand-mark {background:var(--primary);color:#fff}
+.login-card .brand-mark {width:44px;height:44px;background:var(--primary);color:var(--primary-foreground);margin:0 auto}
 .brand strong {display:block;font-size:16px;line-height:24px;font-weight:600;letter-spacing:-.4px}
 .brand small {display:block;color:var(--muted-foreground);font-size:11px;line-height:16px}
 .nav-group+.nav-group {margin-top:20px}
@@ -86,9 +86,17 @@ a {color:inherit}
 .toast-error {color:var(--destructive)}
 .login {min-height:100dvh;display:flex;justify-content:center;align-items:center;padding:24px;background:var(--sidebar)}
 .login-card {width:100%;max-width:400px;padding:32px;background:var(--background);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 32px #18181b08}
-.login-card h1 {font-size:28px;line-height:36px;font-weight:600;margin:24px 0 12px}
+.login-card h1 {font-size:22px;line-height:30px;font-weight:600;margin:16px 0 12px;text-align:center}
 .login-card p {color:var(--muted-foreground);line-height:20px;font-size:14px}
-.login-card .login-button {width:100%;margin-top:24px}
+.login-card .login-button {width:100%;margin-top:16px}
+.login-card .login-button+.login-button {margin-top:8px}
+.view-state {gap:8px}
+.view-state>svg {flex-shrink:0}
+.view-state>span {overflow-wrap:anywhere;max-width:100%}
+.view-state[data-state=error],.view-state[data-state=connection] {color:var(--destructive)}
+.view-state-compact {min-height:0;padding:12px 0}
+.login-card .view-state {padding:4px 0;min-height:0;flex-direction:row;align-items:center;justify-content:center;text-align:center}
+.login-card .view-state>svg {width:16px;height:16px}
 .login-card .note {margin-top:20px;font-size:12px}
 .secret {border:1px solid var(--border);background:var(--sidebar);border-radius:8px;padding:12px;font-size:12px;overflow-wrap:anywhere}
 .inline-form {display:flex;gap:8px;align-items:end;flex-wrap:wrap}

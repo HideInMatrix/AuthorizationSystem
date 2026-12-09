@@ -1,3 +1,4 @@
+import {ViewState} from '../components/view-state'
 import {SettingsLayout} from '../components/task-layout'
 import {useState,useEffect,type ReactNode} from 'react'
 import {Link2,Plus,ShieldCheck,CircleCheck,CircleMinus,CircleAlert,CircleX} from 'lucide-react'
@@ -60,7 +61,7 @@ function AccountInformation({profile}:{profile:PersonalProfile}){
      <h3 className="subheading">个人资料</h3>
      <DataState load={load}>{rows=>{
        const other=rows.filter(f=>f.code!=='email'&&f.code!=='mobile')
-       return other.length?<div className="form-grid">{other.map(field=><Field key={field.id} label={field.name}><span className="break-all">{displayOwnField(field)}</span></Field>)}</div>:<p className="note">暂无可展示的个人资料</p>
+       return other.length?<div className="form-grid">{other.map(field=><Field key={field.id} label={field.name}><span className="break-all">{displayOwnField(field)}</span></Field>)}</div>:<ViewState message="暂无其他资料" compact/>
      }}</DataState>
    </section>
  </Panel>
@@ -108,7 +109,7 @@ function PersonalIdentities({profile}:{profile:PersonalProfile}){
     {data.bindings.some(b=>b.provider==='wechat_union')&&<p className="note mt-2">微信开放平台关联身份仍存在时，重新验证可能恢复对应微信绑定。</p>}
    </CardContent></Card>
    <Card><CardHeader><CardTitle><h2 className="text-base font-semibold">可绑定的第三方提供方</h2></CardTitle></CardHeader><CardContent>
-    {data.providers.length?<ul className="divide-y divide-border">{data.providers.map(p=><li key={p.id} className="flex min-h-15 items-center gap-3 py-3"><div className="flex-1 min-w-0"><div className="font-medium">{p.name}</div><div className="text-sm text-muted-foreground flex flex-wrap items-center gap-2">{p.label}<AccountStatus tone={p.bound?'good':'muted'}>{p.bound?'已绑定':'未绑定'}</AccountStatus></div></div><Button variant="secondary" disabled={actions.busy||p.bound||!data.secure||!!ticket} onClick={()=>void start(p)}><Plus size={16}/>绑定身份</Button></li>)}</ul>:<div className="py-8 text-center text-muted-foreground">暂无可绑定的提供方</div>}
+    {data.providers.length?<ul className="divide-y divide-border">{data.providers.map(p=><li key={p.id} className="flex min-h-15 items-center gap-3 py-3"><div className="flex-1 min-w-0"><div className="font-medium">{p.name}</div><div className="text-sm text-muted-foreground flex flex-wrap items-center gap-2">{p.label}<AccountStatus tone={p.bound?'good':'muted'}>{p.bound?'已绑定':'未绑定'}</AccountStatus></div></div><Button variant="secondary" disabled={actions.busy||p.bound||!data.secure||!!ticket} onClick={()=>void start(p)}><Plus size={16}/>绑定身份</Button></li>)}</ul>:<ViewState message="暂无可绑定的提供方"/>}
     {!data.secure&&data.providers.length>0&&<p className="note mt-2">第三方身份验证需要 HTTPS。</p>}
    </CardContent></Card>
   </>}</DataState>

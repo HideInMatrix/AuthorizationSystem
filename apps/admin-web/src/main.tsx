@@ -1,7 +1,8 @@
 import {lazy,useState,useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import type {User} from 'oidc-client-ts'
-import {ShieldCheck,KeyRound,LoaderCircle} from 'lucide-react'
+import {KeyRound,RefreshCw} from 'lucide-react'
+import {AccessCard,ViewState} from './components/view-state'
 import {Button} from './components/ui/button'
 import {ConfirmationProvider} from './components/confirmation'
 import {Notifications} from './components/notifications'
@@ -68,7 +69,7 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
     async function start(){
       setBusy(true);setMessage('')
       try{await auth.signinRedirect(forceLogin?{prompt:'login'}:undefined)}
-      catch{if(active){setBusy(false);setMessage('无法连接认证服务，请重试。')}}
+      catch{if(active){setBusy(false);setMessage('暂时无法连接服务')}}
     }
     async function check(){
       setSetup('checking')
@@ -76,7 +77,7 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
       for(let i=0;i<4&&active;i++){
         try{
           const r=await fetch('/api/setup-status',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(4000)]),cache:'no-store'})
-          if(!r.ok)throw Error('暂时无法连接用户中心，请重试。')
+          if(!r.ok)throw Error('暂时无法连接服务')
           const result=await r.json()
           if(result.code!==0)throw Error(result.msg)
           if(typeof result.data?.required!=='boolean')throw Error('服务响应格式不正确。')
@@ -84,9 +85,9 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
           setSetup(result.data.required?'required':'ready')
           if(!result.data.required&&!error)await start()
           return
-        }catch(e){
+        }catch{
           if(!active)return
-          if(i===3){setSetup('failed');setMessage(e instanceof Error&&e.message?e.message:'无法检查系统状态，请重试。');return}
+          if(i===3){setSetup('failed');setMessage('暂时无法连接服务');return}
           await new Promise(resolve=>setTimeout(resolve,500*(i+1)))
         }
       }
@@ -98,9 +99,16 @@ function Login({error,forceLogin}:{error:string;forceLogin:boolean}){
     sessionStorage.removeItem('authsys-login-recovery')
     setBusy(true);setMessage('')
     try{await auth.signinRedirect(forceLogin?{prompt:'login'}:undefined)}
-    catch{setBusy(false);setMessage('无法连接认证服务，请重试。')}
+    catch{setBusy(false);setMessage('暂时无法连接服务')}
   }
-  return <div className="login"><div className="login-card"><div className="brand-mark" style={{width:48,height:48}}><ShieldCheck size={29}/></div><h1>统一认证与授权中心</h1><p>使用统一账号登录，管理个人账号；管理员可按权限访问管理功能。</p>{message&&<p role="alert" className="text-red-700! mt-3">{message}</p>}{setup==='failed'?<Button className="login-button" onClick={()=>{setMessage('');setAttempt(v=>v+1)}}>重新连接</Button>:setup==='ready'&&!busy?<Button className="login-button" onClick={()=>void signIn()}><KeyRound size={17}/>重新登录</Button>:null}{(setup==='checking'||busy)&&<p className="note flex items-center gap-2" role="status"><LoaderCircle className="animate-spin" size={17}/>{busy?'正在进入认证服务…':'正在检查系统状态…'}</p>}{setup==='required'&&<p className="note">系统尚未初始化，请访问后端启动时输出的一次性初始化链接。</p>}</div></div>
+  return <AccessCard>
+    {setup==='checking'||busy?<ViewState kind="loading" message={busy?'正在登录…':'正在连接…'} compact/>:
+      setup==='failed'?<ViewState kind="connection" compact/>:
+      setup==='required'?<ViewState kind="selection" message="系统尚未初始化，请访问后端启动时输出的一次性初始化链接。" compact/>:
+      message?<ViewState kind="error" message={message} compact/>:null}
+    {setup==='failed'?<Button className="login-button" onClick={()=>{setMessage('');setAttempt(v=>v+1)}}><RefreshCw size={16} aria-hidden="true"/>重新连接</Button>:
+      setup==='ready'&&!busy?<Button className="login-button" onClick={()=>void signIn()}><KeyRound size={16} aria-hidden="true"/>重新登录</Button>:null}
+  </AccessCard>
 }
 function App(){
   const user=useAuthStore(s=>s.user),ready=useAuthStore(s=>s.ready),error=useAuthStore(s=>s.error),forceLogin=useAuthStore(s=>s.forceLogin)
@@ -118,7 +126,7 @@ function App(){
     try{await api('/me/logout','POST')}catch{/* Local credentials must still be removed. */}
     await clearLogin('',true);location.hash=''
   }
-  return <Notifications key={user?.profile.sub??'signed-out'}><ConfirmationProvider>{!ready?<div className="login"><LoaderCircle className="animate-spin" size={28}/></div>:user?<LazyView label="管理工作区"><Authenticated user={user} onLogout={()=>void logout()}/></LazyView>:<Login error={error} forceLogin={forceLogin}/>}</ConfirmationProvider></Notifications>
+  return <Notifications key={user?.profile.sub??'signed-out'}><ConfirmationProvider>{!ready?<div className="login"><ViewState kind="loading"/></div>:user?<LazyView label="管理工作区"><Authenticated user={user} onLogout={()=>void logout()}/></LazyView>:<Login error={error} forceLogin={forceLogin}/>}</ConfirmationProvider></Notifications>
 }
 if(window.parent!==window&&window.location.pathname==='/callback'){
   void auth.signinSilentCallback()

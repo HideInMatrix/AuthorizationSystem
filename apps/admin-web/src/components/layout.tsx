@@ -1,6 +1,8 @@
 import {createContext,useContext,useState,useRef,useEffect,useId,type ReactNode,type FormEvent,type ComponentProps} from 'react'
-import { CheckCircle2, AlertCircle, LoaderCircle, X, Plus, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react'
+import { LoaderCircle, Plus, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react'
 import {Button} from './ui/button'
+import {ViewState} from './view-state'
+export {ViewState} from './view-state'
 export {Input} from './ui/input'
 export {Textarea} from './ui/textarea'
 export {Select,SelectItem} from './ui/select'
@@ -29,9 +31,9 @@ export function Panel({title,description,action,children,className=''}:{title?:s
   return <Card className={'mb-6 '+className}>{title&&<CardHeader><div className="heading-copy"><h2 className="text-base leading-6 font-semibold">{title}</h2>{description&&<p className="mt-1 text-xs leading-[18px] text-muted-foreground">{description}</p>}</div>{action&&<ActionGroup>{action}</ActionGroup>}</CardHeader>}<CardContent>{children}</CardContent></Card>
 }
 export function DataState<T>({load,children,empty='暂无记录'}:{load:Load<T>;children:(data:T)=>ReactNode;empty?:string}){
-  if(load.loading)return <div className="empty" role="status"><LoaderCircle className="animate-spin" size={20}/>加载中</div>
-  if(load.error)return <div className="empty" role="alert"><AlertCircle size={20}/><span>{load.error}</span><Button onClick={load.reload} variant="outline">重试</Button></div>
-  if(load.data===null||(Array.isArray(load.data)&&load.data.length===0))return <div className="empty">{empty}</div>
+  if(load.loading)return <ViewState kind="loading"/>
+  if(load.error)return <ViewState kind={load.errorCode===403?'forbidden':load.error==='暂时无法连接服务'?'connection':'error'} message={load.errorCode===403?undefined:load.error} onRetry={load.reload}/>
+  if(load.data===null||(Array.isArray(load.data)&&load.data.length===0))return <ViewState message={empty}/>
   return children(load.data)
 }
 export function Table({headers,children,className}:{headers:string[];children:ReactNode;className?:string}){return <ShadcnTable className={className}><TableHeader><TableRow>{headers.map((h,i)=><TableHead key={i}>{h}</TableHead>)}</TableRow></TableHeader><TableBody>{children}</TableBody></ShadcnTable>}

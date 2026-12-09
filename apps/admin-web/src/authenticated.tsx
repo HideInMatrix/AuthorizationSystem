@@ -4,10 +4,11 @@ import {Grip,FolderTree,Users,Settings2,AppWindow,KeyRound,Shield,ScrollText,Use
 import {Button} from './components/ui/button'
 import {WorkspaceShell} from './components/workspace-shell'
 import {WorkspaceHeader} from './components/workspace-header'
-import {DataState,can} from './components/layout'
+import {DataState,can,ViewState} from './components/layout'
 import {useData} from './lib/api'
 import type {PersonalProfile} from './lib/types'
 import {LazyView} from './components/lazy-view'
+import {AccessCard} from './components/view-state'
 const OrganizationPage=lazy(()=>import('./pages/organization').then(m=>({default:m.OrganizationPage})))
 const PersonPage=lazy(()=>import('./pages/persons').then(m=>({default:m.PersonPage})))
 const ConfigPage=lazy(()=>import('./pages/config').then(m=>({default:m.ConfigPage})))
@@ -35,10 +36,10 @@ function Workspace({user,me,onLogout}:{user:User;me:PersonalProfile;onLogout:()=
   function navigate(id:string){if(id===active.id)setNavigationVersion(v=>v+1);location.hash=id;setRoute(id)}
   const groups=['身份管理','访问控制','安全运营','个人']
   function groupNav(group:string){const rows=allowed.filter(r=>r.group===group);return rows.length>0&&<div className="nav-group" key={group}><div className="nav-label">{group}</div><nav className="nav" aria-label={group}>{rows.map(r=><Button variant="navigation" size="navigation" key={r.id} aria-current={active.id===r.id?'page':undefined} aria-label={r.name} title={r.name} onClick={()=>navigate(r.id)}><r.icon size={16}/><span className="nav-text">{r.name}</span></Button>)}</nav></div>}
-  return <WorkspaceShell navigationKey={active.id+':'+navigationVersion} sidebar={<><Brand/>{groups.map(groupNav)}<div className="side-foot">{groupNav('平台设置')}<div className="side-version">AuthorizationSystem · v0.2.14</div></div></>} header={control=><WorkspaceHeader sidebarControl={control} active={active} routes={allowed} profile={me} name={me.name??(typeof user.profile.name==='string'?user.profile.name:'当前账号')} navigate={navigate} onLogout={onLogout}/>}><LazyView key={active.id+':'+navigationVersion} label={active.name}>{active.id==='organizations'?<OrganizationPage me={me}/>:active.id==='persons'?<PersonPage me={me}/>:active.id==='config'?<ConfigPage/>:active.id==='applications'?<ApplicationsPage me={me}/>:active.id==='auth-providers'?<AuthProvidersPage/>:active.id==='administrators'?<AdministratorsPage me={me}/>:active.id==='audit'?<AuditPage/>:<MySessionsPage profile={me}/>}</LazyView></WorkspaceShell>
+  return <WorkspaceShell navigationKey={active.id+':'+navigationVersion} sidebar={<><Brand/>{groups.map(groupNav)}<div className="side-foot">{groupNav('平台设置')}<div className="side-version">AuthorizationSystem · v0.2.15</div></div></>} header={control=><WorkspaceHeader sidebarControl={control} active={active} routes={allowed} profile={me} name={me.name??(typeof user.profile.name==='string'?user.profile.name:'当前账号')} navigate={navigate} onLogout={onLogout}/>}><LazyView key={active.id+':'+navigationVersion} label={active.name}>{active.id==='organizations'?<OrganizationPage me={me}/>:active.id==='persons'?<PersonPage me={me}/>:active.id==='config'?<ConfigPage/>:active.id==='applications'?<ApplicationsPage me={me}/>:active.id==='auth-providers'?<AuthProvidersPage/>:active.id==='administrators'?<AdministratorsPage me={me}/>:active.id==='audit'?<AuditPage/>:<MySessionsPage profile={me}/>}</LazyView></WorkspaceShell>
 }
 export function Authenticated({user,onLogout}:{user:User;onLogout:()=>void}){
   const me=useData<PersonalProfile>('/me/profile')
-  if(me.error)return <div className="login"><div className="login-card"><h1>无法进入账号中心</h1><p>{me.error}</p><Button className="login-button" onClick={me.reload}>重试</Button><Button variant="outline" className="login-button" onClick={onLogout}>退出</Button></div></div>
+  if(me.error)return <AccessCard><ViewState kind={me.errorCode===403?'forbidden':me.error==='暂时无法连接服务'?'connection':'error'} message={me.errorCode===403?undefined:me.error} compact/><Button className="login-button" onClick={me.reload}>重试</Button><Button variant="outline" className="login-button" onClick={onLogout}>退出</Button></AccessCard>
   return <DataState load={me}>{data=><Workspace user={user} me={data} onLogout={onLogout}/>}</DataState>
 }

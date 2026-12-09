@@ -1,3 +1,4 @@
+import {ViewState} from './view-state'
 import {useCallback,useMemo,useRef,useState} from 'react'
 import {X} from 'lucide-react'
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from './ui/dialog'
@@ -56,7 +57,7 @@ export function OrganizationTreePicker({organizations,selectedIds,inherit=false,
    <Input leadingIcon="search" aria-label="搜索组织名称或 ID" placeholder="搜索组织名称或 ID" value={query} disabled={busy} onChange={e=>search(e.target.value)}/>
    <div className="organization-picker-toolbar"><span className="note">组织树</span><div className="action-group"><Button variant="inline" size="compact" disabled={busy} onClick={()=>setCollapsed(new Set())}>全部展开</Button><Button variant="inline" size="compact" disabled={busy} onClick={()=>setCollapsed(new Set(filtered.map(n=>n.id)))}>全部折叠</Button></div></div>
    <div ref={attachScroll} className="organization-picker-tree" data-slot="organization-picker-scroll">
-    {!scrollReady?null:filtered.length?<FileTree nodes={filtered} selectedId={null} collapsedIds={collapsed} onCollapsedChange={setCollapsed} onSelect={toggle} scrollRef={scroll} label="授权组织树" checkState={node=>({checked:selected.has(node.id)||inherited.has(node.id),disabled:busy||!selected.has(node.id)&&inherited.has(node.id),description:selected.has(node.id)?inherit?'直接授权':'已选择':inherited.has(node.id)?'继承授权':undefined})}/>:<div className="empty">未找到匹配的组织</div>}
+    {!scrollReady?null:filtered.length?<FileTree nodes={filtered} selectedId={null} collapsedIds={collapsed} onCollapsedChange={setCollapsed} onSelect={toggle} scrollRef={scroll} label="授权组织树" checkState={node=>({checked:selected.has(node.id)||inherited.has(node.id),disabled:busy||!selected.has(node.id)&&inherited.has(node.id),description:selected.has(node.id)?inherit?'直接授权':'已选择':inherited.has(node.id)?'继承授权':undefined})}/>:<ViewState message="暂无匹配组织"/>}
    </div>
    <div className="organization-picker-toolbar"><span role="status">已选 {selected.size} 个组织{inherit&&inheritedCount>0?' · '+inheritedCount+' 个下级继承':''}</span><Button variant="inline" size="compact" disabled={busy||!selected.size} onClick={()=>setSelected(new Set())}>清空</Button></div>
    <div className="organization-picker-selected">

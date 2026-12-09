@@ -1,3 +1,4 @@
+import {ViewState} from '../components/view-state'
 import {fieldRevision,grantRevision} from '../lib/field-revision'
 import {CenterApplicationConfig} from './center-application-config'
 import {ApplicationAuthenticationCards} from '../components/application-authentication-cards'
@@ -58,7 +59,7 @@ export function ApplicationsPage({me}:{me:Me}){
             <TableCell><Status value={listStatus(row)}/></TableCell><TableCell><time dateTime={row.updatedAt} title="应用基本设置或客户端配置最近更新时间">{fmt(row.updatedAt)}</time></TableCell>
             <TableCell><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={'操作 '+row.name} title="应用操作"><MoreHorizontal size={18}/></Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem onSelect={()=>open(row.id)}><Settings2 size={16}/>配置</DropdownMenuItem>{row.url&&<DropdownMenuItem onSelect={()=>window.open(row.url!,'_blank','noopener,noreferrer')}><ExternalLink size={16}/>打开应用</DropdownMenuItem>}{!row.system&&<><DropdownMenuSeparator/><DropdownMenuItem danger disabled={row.status!=='disabled'} onSelect={()=>setDeleting(row)}><Trash2 size={16}/>删除</DropdownMenuItem></>}</DropdownMenuContent></DropdownMenu></TableCell>
           </TableRow>)}</Table>
-          {!visible.length&&<div className="empty"><p>{rows.length?'没有符合筛选条件的应用':'尚未登记应用'}</p>{rows.length>0&&<Button variant="outline" onClick={resetFilters}>清除筛选</Button>}</div>}
+          {!visible.length&&<ViewState message={rows.length?'暂无匹配应用':'暂无应用'} action={rows.length>0&&<Button variant="outline" onClick={resetFilters}>清除筛选</Button>}/>}
           <Pagination page={currentPage} setPage={setPage} total={filtered.length} pageSize={PAGE_SIZE} unit="个应用"/>
           {filtered.length!==rows.length&&<p className="note">全部应用：{rows.length} 个</p>}
         </>}
@@ -183,9 +184,9 @@ function Admission({app,reload}:{app:AppDetail;reload:()=>void}){
   const orgs=useData<Organization[]>('/admin/organizations'),actions=useActions(),path='/admin/applications/'+app.id
   const [picking,setPicking]=useState(false)
   return <div className="detail-grid"><div><SectionHeading title="组织节点允许" action={<Button variant="secondary" size="sm" disabled={actions.busy||orgs.loading||!orgs.data?.length||!!orgs.error} onClick={()=>setPicking(true)}>选择授权组织</Button>}/><p className="note mb-3">授权自动向下级继承，人员绑定多个节点时任一有效授权即可。</p><Table headers={['已授权组织','操作']}>{app.grants.organizations.map(id=><TableRow key={id}><TableCell>{orgs.data?.find(o=>o.id===id)?.name??id}</TableCell><TableCell><InlineAction danger disabled={actions.busy} onClick={async()=>{if(await actions.confirm('撤销此组织授权？'))void actions.run(async()=>{await api(path+'/organization-grants/'+id,'PUT',{allowed:false});reload()})}}>撤销</InlineAction></TableCell></TableRow>)}</Table>
-  {!app.grants.organizations.length&&<div className="empty">暂无已授权组织</div>}
+  {!app.grants.organizations.length&&<ViewState message="暂无授权组织"/>}
   {orgs.error&&<DataState load={orgs}>{()=>null}</DataState>}
-  {picking&&orgs.data&&<Suspense fallback={<div role="status" className="note">加载组织选择器…</div>}><OrganizationTreePicker organizations={orgs.data} selectedIds={app.grants.organizations} inherit title="选择授权组织" confirmLabel="确认授权" busy={actions.busy} onClose={()=>setPicking(false)} onConfirm={ids=>actions.run(async()=>{
+  {picking&&orgs.data&&<Suspense fallback={<ViewState kind="loading" compact/>}><OrganizationTreePicker organizations={orgs.data} selectedIds={app.grants.organizations} inherit title="选择授权组织" confirmLabel="确认授权" busy={actions.busy} onClose={()=>setPicking(false)} onConfirm={ids=>actions.run(async()=>{
     const before=new Set(app.grants.organizations),next=new Set(ids)
     await api(path+'/organization-grants','PUT',{add:ids.filter(id=>!before.has(id)),remove:app.grants.organizations.filter(id=>!next.has(id))})
     reload()

@@ -4,7 +4,7 @@ import {Button} from './ui/button'
 import {Avatar} from './ui/avatar'
 import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogClose} from './ui/dialog'
 import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator} from './ui/dropdown-menu'
-import {Input,useLatestNotice} from './layout'
+import {Input,useLatestNotice,ViewState} from './layout'
 import type {PersonalProfile} from '../lib/types'
 
 type Route={id:string;name:string;group:string;icon:LucideIcon}
@@ -42,7 +42,7 @@ export function WorkspaceHeader({sidebarControl,active,routes,profile,name,navig
       <Button variant="ghost" size="icon" className="header-help" aria-label="帮助" title="帮助" onClick={()=>setHelp(true)}><HelpCircle size={16}/></Button>
       <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="avatar" aria-label="账户菜单" title={name}><Avatar name={name}/></Button></DropdownMenuTrigger><DropdownMenuContent><div className="menu-profile"><strong>{name}</strong><small>{role}</small></div><DropdownMenuSeparator/><DropdownMenuItem onSelect={()=>navigate('me')}><UserRound size={16}/>我的账号</DropdownMenuItem><DropdownMenuItem onSelect={onLogout}><LogOut size={16}/>退出</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
     </div>
-    <Dialog open={searchOpen} onOpenChange={setSearchOpen}><DialogContent><DialogTitle>搜索页面</DialogTitle><DialogDescription>查找当前账号有权访问的管理功能。</DialogDescription><Input autoFocus aria-label="搜索导航" placeholder="输入页面名称" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&results.length){navigate(results[0].id);setSearchOpen(false)}}}/><div className="search-results">{results.map(r=><Button variant="tree-item" size="tree" key={r.id} type="button" onClick={()=>{navigate(r.id);setSearchOpen(false)}}><r.icon size={16}/>{r.name}<span className="note ml-auto">{r.group}</span></Button>)}{!results.length&&<p className="empty">没有匹配的页面</p>}</div></DialogContent></Dialog>
+    <Dialog open={searchOpen} onOpenChange={setSearchOpen}><DialogContent><DialogTitle>搜索页面</DialogTitle><DialogDescription>查找当前账号有权访问的管理功能。</DialogDescription><Input autoFocus aria-label="搜索导航" placeholder="输入页面名称" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&results.length){navigate(results[0].id);setSearchOpen(false)}}}/><div className="search-results">{results.map(r=><Button variant="tree-item" size="tree" key={r.id} type="button" onClick={()=>{navigate(r.id);setSearchOpen(false)}}><r.icon size={16}/>{r.name}<span className="note ml-auto">{r.group}</span></Button>)}{!results.length&&<ViewState message="暂无匹配页面" compact/>}</div></DialogContent></Dialog>
     <Dialog open={help} onOpenChange={setHelp}><DialogContent><DialogTitle>使用帮助</DialogTitle><DialogDescription>统一认证授权中心管理说明</DialogDescription><div className="form"><p>人员 ID 是所有业务应用唯一的人员标识。认证管理统一配置第三方身份提供方，应用管理独立配置登录渠道、准入、接口和字段权限。</p><p className="note">可使用顶部搜索快速切换有权访问的页面。个人密码与会话管理位于「我的账号」。</p>{profile.kind==='super'&&<Button asChild variant="inline" size="compact"><a href="/api/docs/" target="_blank" rel="noopener noreferrer">API 接入文档（部署启用时可访问）</a></Button>}</div><div className="dialog-actions"><DialogClose asChild><Button variant="outline">关闭</Button></DialogClose></div></DialogContent></Dialog>
   </header>
 }

@@ -2,7 +2,7 @@
 
 **面向组织、企业和集团私有化部署的统一人员、身份认证与应用授权中心。**
 
-[![Version](https://img.shields.io/badge/version-v0.2.14-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.14)
+[![Version](https://img.shields.io/badge/version-v0.2.15-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.15)
 [![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED)](https://github.com/HideInMatrix/AuthorizationSystem/pkgs/container/authorizationsystem)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -202,7 +202,7 @@ pnpm dev
 ### Docker 部署
 
 ```bash
-docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.14
+docker pull ghcr.io/hideinmatrix/authorizationsystem:v0.2.15
 ```
 
 生产部署需要独立 PostgreSQL 数据库、Redis、持久密钥、HTTPS 域名和可信反向代理。镜像默认面向 linux/amd64，前后端同源部署；具体 1Panel / Docker Compose 编排见 [生产部署说明](deploy/README.md)。
