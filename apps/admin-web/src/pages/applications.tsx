@@ -9,7 +9,7 @@ import {TaskLayout,Inspector,SettingsLayout} from '../components/task-layout'
 import {useWorkspaceView} from '../components/workspace-shell'
 import {TableRow,TableCell} from '../components/ui/table'
 import {useEffect,useRef,useState,useMemo,lazy,Suspense} from 'react'
-import {Search,RefreshCw,MoreHorizontal,ExternalLink,Settings2,Trash2,ArrowLeft} from 'lucide-react'
+import {Search,RefreshCw,MoreHorizontal,ExternalLink,Settings2,Trash2,ArrowLeft,Eye,EyeOff,Copy,RotateCw} from 'lucide-react'
 import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator} from '../components/ui/dropdown-menu'
 import {AlertDialog,AlertDialogContent,AlertDialogTitle,AlertDialogDescription,AlertDialogCancel,AlertDialogAction} from '../components/ui/alert-dialog'
 import {Tabs,TabsList,TabsTrigger,TabsContent} from '../components/ui/tabs'
@@ -20,7 +20,7 @@ import type {ApplicationMembership,ApplicationListItem,App,AppDetail,Me,Organiza
 import {DetailHeading,Panel,SectionHeading,InlineAction,ActionGroup,DataState,Table,Status,Id,Input,Select,SelectItem,Textarea,Field,Check,Form,FormButtons,CreateButton,Refresh,useActions,value,checked,Pagination,fmt} from '../components/layout'
 const OrganizationTreePicker=lazy(()=>import('../components/organization-tree-picker').then(m=>({default:m.OrganizationTreePicker})))
 const PAGE_SIZE=10
-const protocolLabel=(id:string,descriptors:ChannelDescriptor[])=>id==='oidc'?'OIDC':descriptors.find(c=>c.id===id)?.label??id
+const protocolLabel=(id:string,descriptors:ChannelDescriptor[])=>id==='oidc'?'OIDC':id==='client_credentials'?'Client Credentials':descriptors.find(c=>c.id===id)?.label??id
 function listStatus(row:ApplicationListItem){return row.status==='disabled'?'disabled':row.configurationReady?'active':'pending'}
 
 export function ApplicationsPage({me}:{me:Me}){
@@ -55,7 +55,7 @@ export function ApplicationsPage({me}:{me:Me}){
         {load.loading||load.error?<DataState load={load}>{()=>null}</DataState>:<>
           <Table className="app-table" headers={['应用名称','认证协议','状态','更新时间','操作']}>{visible.map(row=><TableRow key={row.id} data-state={preview===row.id?'selected':undefined}>
             <TableCell><ApplicationIdentity name={row.name} id={row.system?'内置应用 · authsys-admin':row.id} onOpen={()=>setPreview(row.id)}/></TableCell>
-            <TableCell>{row.protocols.length?row.protocols.map(id=>protocolLabel(id,descriptors)).join(' / '):'—'}<span className="row-secondary">{row.clientMode==='confidential'?'机密客户端':row.clientMode==='public'?'公开客户端':'未登记客户端'}</span></TableCell>
+            <TableCell>{row.protocols.length?row.protocols.map(id=>protocolLabel(id,descriptors)).join(' / '):'—'}<span className="row-secondary">{row.clientMode==='confidential'?'机密客户端':row.system?'内置客户端':'未配置机密客户端'}</span></TableCell>
             <TableCell><Status value={listStatus(row)}/></TableCell><TableCell><time dateTime={row.updatedAt} title="应用基本设置或客户端配置最近更新时间">{fmt(row.updatedAt)}</time></TableCell>
             <TableCell><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={'操作 '+row.name} title="应用操作"><MoreHorizontal size={18}/></Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem onSelect={()=>open(row.id)}><Settings2 size={16}/>配置</DropdownMenuItem>{row.url&&<DropdownMenuItem onSelect={()=>window.open(row.url!,'_blank','noopener,noreferrer')}><ExternalLink size={16}/>打开应用</DropdownMenuItem>}{!row.system&&<><DropdownMenuSeparator/><DropdownMenuItem danger disabled={row.status!=='disabled'} onSelect={()=>setDeleting(row)}><Trash2 size={16}/>删除</DropdownMenuItem></>}</DropdownMenuContent></DropdownMenu></TableCell>
           </TableRow>)}</Table>
@@ -64,8 +64,8 @@ export function ApplicationsPage({me}:{me:Me}){
           {filtered.length!==rows.length&&<p className="note">全部应用：{rows.length} 个</p>}
         </>}
       </TabsContent></Tabs>
-      <p className="note">状态表示当前中心的登录协议配置，不代表第三方平台联调或业务系统运行状态。应用准入、注册与字段权限仍需独立配置。</p>
-    </section>} detail={inspected?<Inspector title={inspected.name} description={inspected.system?'内置应用 · authsys-admin':inspected.id} close={()=>setPreview(null)}><div className="action-row"><Status value={listStatus(inspected)}/><Button onClick={()=>open(inspected.id)} aria-label={'配置 '+inspected.name}><Settings2 size={16}/>进入配置</Button></div><dl className="kv"><dt>应用地址</dt><dd>{inspected.url??'未设置'}</dd><dt>认证协议</dt><dd>{inspected.protocols.map(id=>protocolLabel(id,descriptors)).join(' / ')||'未配置'}</dd><dt>客户端类型</dt><dd>{inspected.clientMode==='confidential'?'机密客户端':inspected.clientMode==='public'?'公开客户端':'未登记'}</dd><dt>更新时间</dt><dd>{fmt(inspected.updatedAt)}</dd></dl><section className="inspector-section"><h3 className="subheading">接入与授权</h3><p className="note">认证、准入、注册及接口权限在独立配置页维护。此处用于快速查看应用状态。</p></section>{inspected.url&&<Button variant="outline" onClick={()=>window.open(inspected.url!,'_blank','noopener,noreferrer')}><ExternalLink size={16}/>打开应用</Button>}</Inspector>:undefined}/></>}
+
+    </section>} detail={inspected?<Inspector title={inspected.name} description={inspected.system?'内置应用 · authsys-admin':inspected.id} close={()=>setPreview(null)}><div className="action-row"><Status value={listStatus(inspected)}/><Button onClick={()=>open(inspected.id)} aria-label={'配置 '+inspected.name}><Settings2 size={16}/>进入配置</Button></div><dl className="kv"><dt>应用地址</dt><dd>{inspected.url??'未设置'}</dd><dt>认证协议</dt><dd>{inspected.protocols.map(id=>protocolLabel(id,descriptors)).join(' / ')||'未配置'}</dd><dt>客户端类型</dt><dd>{inspected.clientMode==='confidential'?'机密客户端':inspected.system?'内置客户端':'未配置'}</dd><dt>更新时间</dt><dd>{fmt(inspected.updatedAt)}</dd></dl><section className="inspector-section"><h3 className="subheading">接入与授权</h3><p className="note">认证、准入、注册及接口权限在独立配置页维护。此处用于快速查看应用状态。</p></section>{inspected.url&&<Button variant="outline" onClick={()=>window.open(inspected.url!,'_blank','noopener,noreferrer')}><ExternalLink size={16}/>打开应用</Button>}</Inspector>:undefined}/></>}
     {deleting&&<DeleteApplication key={deleting.id} app={deleting} cancel={()=>setDeleting(null)} onDeleted={()=>{if(selected===deleting.id)setSelected(null);setDeleting(null);load.reload()}}/>}
   </>
 }
@@ -80,19 +80,15 @@ function DeleteApplication({app,cancel,onDeleted}:{app:App;cancel:()=>void;onDel
     </Form>
   </AlertDialogContent></AlertDialog>
 }
-// A single field definition for registration and editing. Client mode is
-// changed later in protocol settings; app status is only mutable after creation.
+// Third-party clients are confidential; application status is editable after creation.
 function ApplicationBasicFields({app,creating=false}:{app?:App;creating?:boolean}){
  return <div className="application-basic-fields">
   <Field label="应用名称"><Input name="name" required maxLength={200} defaultValue={app?.name}/></Field>
   <Field label="应用 URL"><Input name="url" type="url" placeholder="https://app.example.com" defaultValue={app?.url??''}/></Field>
   <Field label="应用准入"><Select name="accessPolicy" defaultValue={app?.accessPolicy??'auto'}><SelectItem value="auto">自动授权（推荐）</SelectItem><SelectItem value="authorized">指定授权</SelectItem><SelectItem value="authenticated">认证后访问</SelectItem></Select></Field>
-  {creating?<Field label="客户端类型"><ClientModeSelect name="clientMode"/></Field>:<Field label="应用状态"><Select name="status" defaultValue={app?.status??'active'}><SelectItem value="active">启用</SelectItem><SelectItem value="disabled">停用</SelectItem></Select></Field>}
+  {!creating&&<Field label="应用状态"><Select name="status" defaultValue={app?.status??'active'}><SelectItem value="active">启用</SelectItem><SelectItem value="disabled">停用</SelectItem></Select></Field>}
   <div className="application-basic-option"><Check name="returnIdentities" label="UserInfo 返回身份及其组织节点" defaultChecked={app?.authConfig.returnIdentities??false}/></div>
  </div>
-}
-function ClientModeSelect({name,mode='confidential'}:{name:string;mode?:'public'|'confidential'}){
- return <Select name={name} defaultValue={mode}><SelectItem value="confidential">机密客户端（服务端）</SelectItem><SelectItem value="public">公开客户端（浏览器 / 原生应用）</SelectItem></Select>
 }
 function basicPayload(data:FormData){
  return {name:value(data,'name'),url:value(data,'url')||null,accessPolicy:value(data,'accessPolicy'),returnIdentities:checked(data,'returnIdentities')}
@@ -101,7 +97,7 @@ function CreateApplicationForm({capabilities,cancel,onCreated}:{capabilities:Aut
  const [policy,setPolicy]=useState<ChannelPolicy>(()=>({...capabilities.policyProfiles.business.defaultPolicy,registration:[]})),actions=useActions()
  return <Form className="application-editor" onSubmit={data=>actions.run(async()=>{
   if(!policy.login.length)throw Error('至少选择一种登录方式')
-  const app=await api<App>('/admin/applications','POST',{...basicPayload(data),clientMode:value(data,'clientMode'),...registrationSettings(policy)})
+  const app=await api<App>('/admin/applications','POST',{...basicPayload(data),...registrationSettings(policy)})
   onCreated(app)
  })}>
   <div className="application-create-grid">
@@ -143,19 +139,29 @@ function ApplicationSecret({app}:{app:AppDetail}){
       if(request===generation.current&&document.visibilityState!=='hidden')setSecret(result.secret)
     },rotate?'密钥已重新生成，旧密钥已失效':'已读取密钥')
   }
-  return <div className="mb-4"><h3 className="subheading">应用凭证</h3><dl className="kv mb-3"><dt>Client ID</dt><dd><Id value={app.id}/></dd><dt>Client Secret</dt><dd>{app.oidc?.hasSecret?'已自动生成':'无（公开客户端或未配置）'}</dd></dl>
-    {app.oidc?.hasSecret&&<><div className="secret"><code className="block break-all select-all" aria-label="应用 Secret">{secret??'••••••••••••••••'}</code><ActionGroup className="mt-2">{secret===null?<InlineAction disabled={actions.busy} onClick={()=>void request(false)}>查看密钥</InlineAction>:<><InlineAction onClick={()=>{generation.current++;setSecret(null)}}>隐藏密钥</InlineAction><InlineAction onClick={()=>void actions.run(()=>navigator.clipboard.writeText(secret),'已复制')}>复制密钥</InlineAction></>}<InlineAction danger disabled={actions.busy} onClick={()=>void request(true)}>重新生成密钥</InlineAction></ActionGroup><p className="note mt-2">明文 30 秒自动隐藏；查看与重新生成均记录审计。</p></div></>}
+  return <div className="mb-4"><h3 className="subheading">应用凭证</h3><dl className="kv mb-3"><dt>Client ID</dt><dd><Id value={app.id}/></dd><dt>Client Secret</dt><dd>{app.oidc?.hasSecret?'已生成':'未配置'}</dd></dl>
+    {app.oidc?.hasSecret&&<div className="secret application-secret-bar">
+      <code className="application-secret-value select-all" aria-label="应用 Secret" tabIndex={secret===null?undefined:0}>{secret??'••••••••••••••••'}</code>
+      <ActionGroup className="application-secret-actions">
+        {secret===null?<InlineAction disabled={actions.busy} onClick={()=>void request(false)}><Eye size={14} aria-hidden="true"/>查看</InlineAction>:<>
+          <InlineAction onClick={()=>{generation.current++;setSecret(null)}}><EyeOff size={14} aria-hidden="true"/>隐藏</InlineAction>
+          <InlineAction onClick={()=>void actions.run(()=>navigator.clipboard.writeText(secret),'已复制')}><Copy size={14} aria-hidden="true"/>复制</InlineAction>
+        </>}
+        <InlineAction danger disabled={actions.busy} onClick={()=>void request(true)}><RotateCw size={14} aria-hidden="true"/>重置</InlineAction>
+      </ActionGroup>
+    </div>}
   </div>
 }
 function RegistrationReadiness({app,descriptors}:{app:AppDetail;descriptors:ChannelDescriptor[]}){
+  if(app.registrationPolicy!=='open'||!app.channels.policy.registration.length)return null
   const fields=app.registrationFields
-  const enabled=(channel:string)=>app.status==='active'&&app.registrationPolicy==='open'&&app.channels.policy.registration.includes(channel)
+  const enabled=(channel:string)=>app.channels.policy.registration.includes(channel)
   const loginReady=(channel:string)=>fields.loginFields.length>0||channel==='wechat_mini'&&fields.verifiedMobileAvailable
-  const channels=descriptors.filter(c=>c.registration&&(!c.providerKind||app.externalProviders.some(p=>p.kind===c.providerKind))).map(({id:channel,label})=>{
-    const reason=app.status!=='active'?'应用已停用':!enabled(channel)?'渠道未允许注册':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!fields.ready?'注册字段未就绪':!loginReady(channel)?'缺少可用登录标识':'注册策略与字段已就绪'
+  const channels=descriptors.filter(c=>c.registration&&enabled(c.id)).map(({id:channel,label})=>{
+    const reason=app.status!=='active'?'应用已停用':!app.channels.available.includes(channel)?'提供方未关联或停用':channel==='wecom_workbench'&&!app.workbenchDirect?'工作台免登协议未就绪':!fields.ready?'注册字段未就绪':!loginReady(channel)?'缺少可用登录标识':'配置就绪'
     return {channel,label,reason}
   })
-  return <Card><CardHeader><CardTitle><h2>自主注册配置检查</h2></CardTitle></CardHeader><CardContent><p className="note mb-2">下列为已保存配置的检查结果，不代表第三方平台真机认证或应用准入已通过。</p><Table headers={['注册渠道','当前配置状态']}>{channels.map(c=><TableRow key={c.channel}><TableCell>{c.label}</TableCell><TableCell>{c.reason}</TableCell></TableRow>)}</Table>{channels.some(c=>enabled(c.channel))&&fields.missingWriteFields.length>0&&<p className="note danger-text mt-2">注册缺少必填字段写权限：{fields.missingWriteFields.map(f=>f.name+'（'+f.code+'）').join('、')}。</p>}{channels.some(c=>enabled(c.channel))&&(channels.some(c=>enabled(c.channel)&&!loginReady(c.channel))?<p className="note danger-text mt-2">注册需要至少一个启用、唯一且可写的登录字段（邮箱或手机号）。</p>:<p className="note mt-2">可用登录标识：{[...fields.loginFields.map(f=>f.name),...(fields.verifiedMobileAvailable&&enabled('wechat_mini')?['小程序已验证手机号']:[])].join(' / ')}。</p>)}<p className="note mt-2">注册与自动授权独立，若希望新用户注册后直接进入应用，还需配置适当的准入策略。</p></CardContent></Card>
+  return <Card><CardHeader><CardTitle><h2>自主注册配置检查</h2></CardTitle></CardHeader><CardContent><Table headers={['注册渠道','当前配置状态']}>{channels.map(c=><TableRow key={c.channel}><TableCell>{c.label}</TableCell><TableCell>{c.reason}</TableCell></TableRow>)}</Table>{fields.missingWriteFields.length>0&&<p className="note danger-text mt-2">缺少必填字段写权限：{fields.missingWriteFields.map(f=>f.name).join('、')}</p>}{channels.some(c=>!loginReady(c.channel))&&<p className="note danger-text mt-2">缺少可用登录字段（邮箱或手机号）</p>}</CardContent></Card>
 }
 
 function Protocol({app,reload}:{app:AppDetail;reload:()=>void}){
@@ -169,13 +175,12 @@ function ProtocolConfiguration({app,reload,capabilities}:{app:AppDetail;reload:(
   <Card><CardHeader><CardTitle><h2>OAuth / OIDC 配置</h2></CardTitle></CardHeader><CardContent>
    <div className="detail-grid" key={JSON.stringify(app.oidc)}>
     <ApplicationSecret app={app}/>
-    <Form onSubmit={data=>actions.run(async()=>{const mode=value(data,'mode');if(app.oidc&&mode!==app.oidc.mode&&!await actions.confirm('切换客户端类型会撤销已有协议凭证；切换为公开客户端将清除密钥。继续？'))return false;await api(path+'/oidc','PUT',{mode,redirectUris:value(data,'redirectUris').split('\n').map(s=>s.trim()).filter(Boolean)});reload()},'协议配置已保存')}>
-     <Field label="客户端类型"><ClientModeSelect name="mode" mode={app.oidc?.mode}/></Field>
-     <Field label="精确回调地址" help="每行一个；修改回调会撤销原有协议授权。"><Textarea name="redirectUris" defaultValue={app.oidc?.redirectUris.join('\n')} placeholder="https://app.example.com/callback"/></Field>
+    <Form onSubmit={data=>actions.run(async()=>{await api(path+'/oidc','PUT',{mode:'confidential',redirectUris:value(data,'redirectUris').split('\n').map(s=>s.trim()).filter(Boolean)});reload()},'协议配置已保存')}>
+     <Field label="回调地址" help="每行一个，修改后撤销原有协议授权。"><Textarea name="redirectUris" defaultValue={app.oidc?.redirectUris.join('\n')} placeholder="https://app.example.com/callback"/></Field>
      <div className="application-editor-actions"><Button type="submit" className="center-config-primary" disabled={actions.busy}>保存协议配置</Button></div>
     </Form>
    </div>
-   <p className="note mt-3">企业微信工作台：{app.workbenchDirect?'主动免登协议已就绪':'主动免登尚未就绪'}</p>
+   {app.channels.policy.login.includes('wecom_workbench')&&<p className="note mt-3">企业微信工作台：{app.workbenchDirect?'主动免登协议已就绪':'主动免登尚未就绪'}</p>}
   </CardContent></Card>
   <RegistrationReadiness app={app} descriptors={capabilities.channels}/>
  </section>

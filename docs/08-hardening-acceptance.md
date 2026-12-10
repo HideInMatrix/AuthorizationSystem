@@ -28,18 +28,17 @@
 
 ## 小程序接入
 
-超级管理员登记独立应用，协议配置选 public，纯小程序允许无回调；在认证管理创建 wechat_mini 平台提供方（AppID/Secret），再在应用认证接入中关联。需 HTTPS 域名及微信小程序合法请求域名。平台 Secret 不放在小程序中。
+超级管理员登记独立机密应用，纯小程序允许无回调；关联启用微信小程序提供方（AppID/Secret），设置渠道及字段权限。微信合法请求域名配置业务后台 HTTPS 地址，前端不直接调用中心。
 
-小程序每次调用 wx.login 获取新的临时 code，通过 HTTPS form-urlencoded 请求 discovery 返回的 token_endpoint：
+小程序每次调用 wx.login 获取临时 code，通过 HTTPS 提交业务后台。后台使用 Client Secret Basic 请求中心 token_endpoint：
 
 ```text
 grant_type=urn:authsys:grant-type:wechat-mini-code
-client_id=系统应用ID
 wechat_code=wx.login返回的临时凭证
-nonce=客户端生成的16至128位安全随机字符串
+nonce=业务后台生成的安全随机字符串
 ```
 
-无绑定时 token 端点返回 invalid_grant（registration_required）。用户确认后重新 wx.login，附加 registration JSON 字符串及必填 new_password；所有账号注册均需有效登录标识（邮箱或手机号）和个人密码。v0.2.6 新增 phone_code、bind_username/bind_password、new_password、expected_sub；中心使用微信服务器验证手机号授权及 UnionID，范围限定于管理员确认的同一开放平台。任何冲突均不自动合并。已绑定人员始终得到相同 sub，应用准入独立，未授权拒绝签发令牌。返回 access_token、token_type、expires_in、scope、id_token；验证 ID Token 签名/iss/aud/nonce/exp；UserInfo 与个人会话接口沿用现有标准流程。重新认证必须使用新平台 code；第三方自行管理业务会话，无 refresh token grant。详见 examples/mini-program/README.md。实际 HTTPS 联调使用模拟平台，真机仍待验收。
+无绑定时 token 端点返回 invalid_grant（registration_required）。用户确认后重新 wx.login，附加 registration JSON 字符串及必填 new_password；所有账号注册均需有效登录标识（邮箱或手机号）和个人密码。v0.2.6 新增 phone_code、bind_username/bind_password、new_password、expected_sub；中心使用微信服务器验证手机号授权及 UnionID，范围限定于管理员确认的同一开放平台。任何冲突均不自动合并。已绑定人员始终得到相同 sub，应用准入独立，未授权拒绝签发令牌。返回 access_token、token_type、expires_in、scope、id_token；验证 ID Token 签名/iss/aud/nonce/exp；业务后台通过 UserInfo 取得授权资料、创建独立业务会话；中心令牌不返回前端。重新认证必须使用新平台 code；第三方自行管理业务会话，无 refresh token grant。详见 examples/mini-program/README.md。实际 HTTPS 联调使用模拟平台，真机仍待验收。
 
 平台资料参考微信开发文档：https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html 和 https://developers.weixin.qq.com/miniprogram/dev/api-backend/open-api/login/auth.code2Session.html 。本项目扩展授权与标准授权码流程独立，不宣称微信官方支持自定义 grant。
 
@@ -219,3 +218,5 @@ GET 减少 2 条命令（20%），PATCH 平均减少约 2 条（约 12.4%），�
 统一创建和注册核心，人员登录标识与个人密码哈希为 NOT NULL，不存在先建档后开通的状态。管理员创建使用内置应用注册字段及版本；默认姓名、邮箱可读写，自主注册关闭不限制管理员主动创建。业务应用仅匹配时可省略密码，不覆盖任何凭证；新增必须提供个人密码。独立账号开通接口及全局初始密码配置均移除。
 
 已通过统一注册专项、核心数据库、招生关联、字段并发、浏览器、独立业务应用、全新安装、OpenAPI 96 操作及 k6 冒烟。完整 OIDC/HTTPS 专项的旧建档准备数据尚未全部改造及重新验证，真实第三方平台亦未联调；上一节的通过记录不代表当前契约已经通过全部第三方专项。历史无密码创建的性能基线不直接适用于当前含密码哈希的注册流程。测试仍仅保留在本地 tests 目录。本版必须采用当前空库契约初始化，不支持旧库迁移。
+
+服务端接入专项：真实 HTTPS 中心、NestJS 小程序后台与实际小程序请求封装联合测试通过（微信上游模拟），包含无凭证直连拒绝、注册/绑定/手机号授权、业务会话隔离及退出；SDK 标准授权码 PKCE/state/nonce/签名验证及撤销通过。历史全量 OIDC/HTTPS 测试中仍存在旧公开客户端夹具，不能视为本次完整通过。

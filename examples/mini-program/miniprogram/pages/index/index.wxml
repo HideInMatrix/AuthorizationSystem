@@ -6,17 +6,10 @@
     <view class="pill"><view class="dot {{stage === 'authenticated' ? 'good' : ''}}"></view>{{status}}</view>
   </view>
   <view class="card">
-    <view class="section-title">01 / 接入配置</view>
-    <view class="label">认证中心</view>
-    <text class="mono wrap" selectable="true">{{issuer}}</text>
+    <view class="section-title">01 / 业务后台</view>
+    <text class="mono wrap" selectable="true">{{backendUrl}}</text>
     <view class="label">当前微信 AppID</view>
     <text class="mono wrap" selectable="true">{{wechatAppId || '未读取，请在开发者工具选择真实 AppID'}}</text>
-    <view class="label">认证中心 Client ID</view>
-    <input wx:if="{{!configured}}" class="input" type="text" maxlength="19" value="{{clientId}}" placeholder="输入认证中心应用 ID" bindinput="inputClient" disabled="{{busy}}" />
-    <text wx:else class="mono wrap" selectable="true">{{clientId}}</text>
-    <view wx:if="{{!configured}}" class="hint">公开客户端，不需要 Client Secret 或 callback。</view>
-    <button wx:if="{{!configured}}" class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="saveConfig">保存并发起免登</button>
-    <button wx:elif="{{stage !== 'authenticated'}}" class="secondary compact" disabled="{{busy}}" bindtap="editConfig">修改 Client ID</button>
   </view>
   <view wx:if="{{error}}" class="notice">{{error}}</view>
   <view wx:if="{{stage === 'ready'}}" class="card">
@@ -61,10 +54,9 @@
       <text class="wrap mono" selectable="true">{{item.value}}</text>
     </view>
     <view class="rule"></view>
-    <view class="small">Access Token：已获取（不回显）</view>
-    <view class="small">ID Token：{{receivedIdToken ? '已获取（不回显）' : '未获取'}}</view>
-    <view class="small">令牌剩余时间：读取时 {{expiresIn}} 秒 · 到期 {{expiresAt}}</view>
-    <view class="label">UserInfo 原始响应（仅已授权人员字段）</view>
+    <view class="small">业务会话：已建立</view>
+    <view class="small">业务会话剩余时间：读取时 {{expiresIn}} 秒 · 到期 {{expiresAt}}</view>
+    <view class="label">业务后台返回的授权人员资料</view>
     <text class="json wrap" selectable="true">{{profileJson}}</text>
     <view class="rule"></view>
     <view class="section-title">跨应用登录凭据</view>
@@ -80,5 +72,5 @@
       <text class="time">{{item.time}}</text><text class="log-message">{{item.message}}</text>
     </view>
   </view>
-  <view class="foot">独立测试工程 · 不保存登录令牌 · 不包含任何密钥</view>
+  <view class="foot">独立测试工程 · 仅持有业务会话 · 不包含任何密钥</view>
 </view>

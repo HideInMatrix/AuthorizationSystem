@@ -1,7 +1,7 @@
 {
   "name": "authorization-system",
   "private": true,
-  "version": "0.2.15",
+  "version": "0.2.16",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24.11.0 <25"
@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm --filter @authsys/sdk build && pnpm -r typecheck",
     "infra:up": "docker compose -f compose.database.yml up -d --wait",
     "infra:down": "docker compose -f compose.database.yml down",
     "test:prisma": "node tests/server/scripts/prisma-compat.mjs",
@@ -29,11 +29,13 @@
     "test:backup-load": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --backup-load",
     "test:https": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --https",
     "test:openapi": "pnpm --filter @authsys/server build && node tests/server/openapi/contract.mjs",
-    "test:all": "pnpm typecheck && pnpm build && pnpm test:db && pnpm test:vo && pnpm test:openapi && pnpm test:browser && pnpm test:backup-load && pnpm test:https && pnpm test:app && pnpm test:installation && pnpm db:verify",
+    "test:all": "pnpm typecheck && pnpm build && pnpm test:db && pnpm test:vo && pnpm test:openapi && pnpm test:sdk && pnpm test:browser && pnpm test:backup-load && pnpm test:https && pnpm test:app && pnpm test:installation && pnpm db:verify",
     "test:installation": "pnpm --filter @authsys/server build && pnpm --filter @authsys/admin-web build && node tests/server/scripts/core-schema-test.mjs --installation",
     "test:app": "pnpm --filter @authsys/server build && node tests/server/scripts/core-schema-test.mjs --test-app",
     "dev:test-app": "pnpm --filter @authsys/test-app dev",
-    "test:vo": "pnpm --filter @authsys/server build && node tests/server/vo/result.mjs"
+    "test:vo": "pnpm --filter @authsys/server build && node tests/server/vo/result.mjs",
+    "sdk:generate": "pnpm --filter @authsys/server build && pnpm --filter @authsys/sdk generate",
+    "test:sdk": "pnpm --filter @authsys/server build && pnpm --filter @authsys/sdk check:contract && pnpm --filter @authsys/sdk build && pnpm --filter @authsys/sdk exec tsc -p ../../tests/sdk/tsconfig.json && node tests/sdk/unit.mjs && node tests/server/scripts/core-schema-test.mjs --sdk && pnpm --filter @authsys/mini-program-demo build && node tests/server/scripts/core-schema-test.mjs --sdk-auth"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",

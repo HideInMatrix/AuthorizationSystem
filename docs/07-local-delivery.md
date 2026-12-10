@@ -4,7 +4,18 @@
 
 ## 运行与初始化
 
-按 README 执行。keys:init 在缺少 .env 时生成本地数据库密码，补齐缺失的人员唯一登记密钥、OIDC 加密密钥、Cookie 签名密钥和 RSA 签名 JWK；不轮换既有密钥。已有示例占位值须人工替换为安全随机值，不能直接使用。初始化事务创建根组织、基础字段、一个人员及密码账号、超级管理员资格和根组织归属；不预设业务身份及关系类型。只允许空业务库，拒绝重复执行。初始管理员凭据由操作者通过首次启动输出的一次性网页链接输入。链接随机 256 位、30 分钟有效，重启更换，成功立即失效；普通登录页只显示初始化状态。用户已经自行初始化开发库；测试均使用虚拟人员及临时库。
+准备 Node.js 24（>=24.11.0，<25）、pnpm 11.25.0 和 Docker Compose。在项目根目录执行：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm keys:init
+pnpm infra:up
+pnpm dev
+```
+
+本地环境变量参见 [`.env.example`](../.env.example)。管理后台默认 http://127.0.0.1:5173，健康检查 http://127.0.0.1:3100/api/health，OIDC Discovery http://127.0.0.1:3100/oidc/.well-known/openid-configuration，Swagger UI（启用时）http://127.0.0.1:3100/api/docs/。Ctrl+C 停止开发服务，`pnpm infra:down` 停止依赖容器并保留数据卷。
+
+keys:init 在缺少 .env 时生成本地数据库密码，补齐缺失的人员唯一登记密钥、OIDC 加密密钥、Cookie 签名密钥和 RSA 签名 JWK；不轮换既有密钥。已有示例占位值须人工替换为安全随机值，不能直接使用。初始化事务创建根组织、基础字段、一个人员及密码账号、超级管理员资格和根组织归属；不预设业务身份及关系类型。只允许空业务库，拒绝重复执行。初始管理员凭据由操作者通过首次启动输出的一次性网页链接输入。链接随机 256 位、30 分钟有效，重启更换，成功立即失效；普通登录页只显示初始化状态。用户已经自行初始化开发库；测试均使用虚拟人员及临时库。
 
 ### 本地开发进程与认证地址
 
@@ -15,7 +26,7 @@
 ## 接入
 
 1. 超级管理员在应用管理填写应用名称创建独立应用，系统自动生成应用 ID（即 Client ID），不再设置应用编码；默认关闭注册、需要授权；设置应用准入、接口权限、字段读写权限及是否返回身份。
-2. 配置 OIDC client 类型和精确回调地址。公开客户端使用 PKCE；机密客户端通过服务端保管 Client Secret。密钥只在生成/轮换结果中返回；禁止前端嵌入。
+2. 第三方应用固定机密客户端，网页交互使用 PKCE 并登记精确回调地址，纯服务端及小程序可留空。Client Secret 仅由业务服务端保管，管理员可在应用凭证区域受控查看、轮换；禁止前端嵌入。
 3. 读取发行者 /oidc/.well-known/openid-configuration 获取实际端点与 JWKS。用户登录采用 authorization_code + S256 PKCE + state + nonce，使用成熟 OIDC 客户端库校验 ID Token、issuer、audience、nonce 和回调。用户资料请求 UserInfo，子女通过独立关系接口查询。
 4. 服务端应用使用 client_credentials。示例（CLIENT_ID、CLIENT_SECRET 来自本地应用配置）：
 

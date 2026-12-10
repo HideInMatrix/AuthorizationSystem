@@ -1,8 +1,7 @@
 const config = require('../../config')
-const {createAuth, requireClientId, AuthError} = require('../../services/auth')
+const {createAuth, AuthError} = require('../../services/auth')
 
-const STORAGE_KEY = 'authsys-mini-demo-client-id'
-const auth = createAuth(wx, config.issuer)
+const auth = createAuth(wx, config.backendUrl)
 function displayError(error) {
   return error instanceof AuthError ? error.message : '操作未成功，请重试。'
 }
@@ -16,47 +15,28 @@ function formatTime(timestamp) {
 }
 Page({
   data: {
-    issuer:config.issuer, clientId:'', wechatAppId:'', configured:false,
-    stage:'setup', busy:false, status:'等待配置', error:'',
+    backendUrl:config.backendUrl, wechatAppId:'', configured:true,
+    stage:'ready', busy:false, status:'准备免登', error:'',
     email:'', name:'', mobile:'', confirmed:false, bindUsername:'',bindPassword:'',newPassword:'',confirmPassword:'',
-    rows:[], profileJson:'', expiresAt:'', expiresIn:0, receivedIdToken:false,
+    rows:[], profileJson:'', expiresAt:'', expiresIn:0,
     events:[],
   },
   onLoad() {
-    let id = config.clientId || ''
-    try { id = wx.getStorageSync(STORAGE_KEY) || id } catch (_) {}
     let wechatAppId = ''
     try { wechatAppId = wx.getAccountInfoSync().miniProgram.appId || '' } catch (_) {}
-    let configured = false
-    try { id = requireClientId(id); configured = true } catch (_) {}
-    this.setData({clientId:id,wechatAppId,configured,stage:configured?'ready':'setup',status:configured?'准备免登':'等待配置'})
-    if (configured) this.login()
+    this.setData({wechatAppId})
+    this.login()
   },
   onShow() {
     // No bearer is persisted. Never silently reuse an expired session.
     if (this.session && Date.now() >= this.session.expiresAt) this.clearSession('会话已过期，请重新免登。')
   },
-  inputClient(e) { this.setData({clientId:e.detail.value}) },
   inputEmail(e) { this.setData({email:e.detail.value}) },
   inputName(e) { this.setData({name:e.detail.value}) },
   inputMobile(e) { this.setData({mobile:e.detail.value}) },
   confirmRegistration(e) { this.setData({confirmed:e.detail.value.includes('agree')}) },
   event(message) {
     this.setData({events:[{time:formatTime(Date.now()),message},...this.data.events].slice(0,8)})
-  },
-  async saveConfig() {
-    if (this.data.busy || this.session) return
-    try {
-      const clientId=requireClientId(this.data.clientId)
-      wx.setStorageSync(STORAGE_KEY,clientId) // Public ID only.
-      this.setData({clientId,configured:true,stage:'ready',error:'',status:'准备免登'})
-      this.event('已保存公开客户端配置')
-      await this.login()
-    } catch (error) { this.setData({error:displayError(error)}) }
-  },
-  editConfig() {
-    if (this.data.busy || this.session) return
-    this.setData({configured:false,stage:'setup',error:'',status:'修改配置'})
   },
   async login() {
     if (this.data.busy || this.session || !this.data.configured) return
@@ -101,7 +81,7 @@ Page({
   },
   async updateCredentials(phoneCode) {
     if(this.data.busy||!this.session||typeof phoneCode!=='string'||!phoneCode)return
-    await this.exchange(undefined,{phoneCode,expectedSub:this.session.sub})
+    await this.exchange(undefined,{phoneCode})
   },
   authorizePhone(e){
     if(typeof e.detail.code!=='string'||!e.detail.code){this.setData({error:'未获得手机号授权。'});return}
@@ -113,13 +93,12 @@ Page({
     this.setData({busy:true,error:'',status:registration?'注册并验证身份中':'正在验证微信身份'})
     this.event(registration?'提交注册，重新获取微信 code':'发起原生微信登录')
     try {
-      const result=await auth.login(this.data.clientId,registration,credentials)
+      const result=await auth.login(registration,credentials,old)
       if(old&&old.sub!==result.profile.sub){await auth.logout(result.session).catch(()=>{});throw new AuthError('identity_conflict','当前微信身份发生变化，请退出后重新登录。')}
       this.session=result.session
-      if(old)await auth.logout(old).catch(()=>{})
-      this.showProfile(result.profile,result.expiresIn,result.receivedIdToken)
+      this.showProfile(result.profile,result.expiresIn)
       this.setData({email:'',name:'',mobile:'',confirmed:false,bindUsername:'',bindPassword:'',newPassword:'',confirmPassword:''})
-      this.event('认证中心签发令牌并返回 UserInfo')
+      this.event('业务后台已建立独立会话')
     }catch(error){
       if(old){this.setData({stage:'authenticated',status:'已登录',error:displayError(error)})}
       else if(error.code==='registration_required'){this.setData({stage:'register',status:'尚未绑定统一账号',error:'',confirmed:false});this.event('认证中心要求首次注册')}
@@ -127,11 +106,11 @@ Page({
       else{this.setData({stage:stage==='bind'?'bind':registration?'register':'ready',status:'操作未完成',error:displayError(error)});this.event('认证未完成：'+(error instanceof AuthError?error.code:'unknown'))}
     }finally{this.setData({busy:false,bindPassword:'',newPassword:'',confirmPassword:''})}
   },
-  showProfile(profile,expiresIn,receivedIdToken=true) {
+  showProfile(profile,expiresIn) {
     this.setData({stage:'authenticated',status:'认证成功',rows:profileRows(profile),
       // Authorized UserInfo only; no bearer, code, nonce, ID Token or password.
       profileJson:JSON.stringify(profile,null,2),expiresAt:formatTime(this.session.expiresAt),
-      expiresIn,receivedIdToken,error:''})
+      expiresIn,error:''})
   },
   async refreshProfile() {
     if (this.data.busy || !this.session) return
@@ -149,7 +128,7 @@ Page({
   clearSession(message='') {
     this.session=null
     this.setData({stage:this.data.configured?'ready':'setup',status:'尚未登录',error:message,rows:[],
-      profileJson:'',expiresAt:'',expiresIn:0,receivedIdToken:false,email:'',name:'',mobile:'',confirmed:false,bindUsername:'',bindPassword:'',newPassword:'',confirmPassword:''})
+      profileJson:'',expiresAt:'',expiresIn:0,email:'',name:'',mobile:'',confirmed:false,bindUsername:'',bindPassword:'',newPassword:'',confirmPassword:''})
   },
   async logout() {
     if (this.data.busy || !this.session) return
@@ -157,9 +136,9 @@ Page({
     try {
       await auth.logout(this.session)
       this.clearSession()
-      this.event('认证中心已撤销当前会话')
+      this.event('业务后台已退出并撤销中心访问令牌')
     } catch (_) {
-      this.clearSession('已清除本地会话，但服务端撤销未确认；原令牌将到期失效。')
+      this.clearSession('已清除本地业务会话，远端撤销未确认。')
       this.event('本地退出，服务端撤销未确认')
     } finally {this.setData({busy:false})}
   },

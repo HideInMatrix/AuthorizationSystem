@@ -5,6 +5,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/admin-web/package.json apps/admin-web/package.json
 COPY examples/workbench-client/package.json examples/workbench-client/package.json
+COPY sdk/typescript/package.json sdk/typescript/package.json
+COPY examples/mini-program/package.json examples/mini-program/package.json
 
 FROM base AS build
 RUN pnpm --filter @authsys/server --filter @authsys/admin-web install --frozen-lockfile

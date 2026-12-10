@@ -5,6 +5,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/admin-web/package.json apps/admin-web/package.json
 COPY examples/workbench-client/package.json examples/workbench-client/package.json
+COPY sdk/typescript/package.json sdk/typescript/package.json
+COPY examples/mini-program/package.json examples/mini-program/package.json
 RUN pnpm --filter @authsys/workbench-client install --frozen-lockfile --prod
 COPY examples/workbench-client/server.mjs examples/workbench-client/main.mjs examples/workbench-client/
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=5180

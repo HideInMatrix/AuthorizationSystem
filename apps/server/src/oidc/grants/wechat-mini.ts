@@ -9,7 +9,7 @@ import {identityKey} from '#src/authentication/contracts'
 import type {GrantServices} from '#src/oidc/grants/contracts'
 export async function miniLogin(services:GrantServices,ctx:TokenEndpointGrantContext){
     const client=ctx.oidc.client,params=ctx.oidc.params
-    if(client.clientId===ADMIN_CLIENT||client.clientAuthMethod!=='none')throw new errors.UnauthorizedClient('Mini program requires an explicitly configured public client')
+    if(client.clientId===ADMIN_CLIENT||client.clientAuthMethod!=='client_secret_basic')throw new errors.UnauthorizedClient('Mini program requires an authenticated confidential backend')
     const code=params.wechat_code,nonce=params.nonce,registration=params.registration
     if(typeof code!=='string'||!code||code.length>512||typeof nonce!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(nonce))throw new errors.InvalidRequest('wechat_code and random nonce required')
     const appId=parseId(client.clientId)

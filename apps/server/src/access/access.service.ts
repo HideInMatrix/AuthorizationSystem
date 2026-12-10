@@ -65,7 +65,7 @@ export class AccessService {
   }
   async createApp(source:OperationSource,input:{name:string;url?:string|null;registrationPolicy?:Policy['registrationPolicy'];accessPolicy?:Policy['accessPolicy'];returnIdentities?:boolean;clientMode?:'public'|'confidential';channelPolicy?:ChannelPolicy}){
     const mode=input.clientMode??'confidential'
-    if(!['public','confidential'].includes(mode))throw new AccessError('INVALID_CLIENT_MODE')
+    if(mode!=='confidential')throw new AccessError('INVALID_CLIENT_MODE')
     const id=await this.ids.next(),name=nameOf(input.name),url=urlOf(input.url)
     const policy=policies({registrationPolicy:input.registrationPolicy??'closed',accessPolicy:input.accessPolicy??'auto'})
     const authConfig=configOf({returnIdentities:input.returnIdentities??false,channelPolicy:input.channelPolicy===undefined?defaultChannelPolicy():input.channelPolicy})
@@ -73,7 +73,7 @@ export class AccessService {
       await lockAccess(tx)
       const now=new Date()
       const row=await tx.orm.public.Application.create({id,name,url,status:'active',...policy,authConfig,createdAt:now,updatedAt:now})
-      await tx.orm.public.OidcClientConfig.create({appId:id,mode,redirectUris:[],secretCipher:mode==='confidential'?new ProtocolSecrets().seal(randomBytes(32).toString('base64url'),'client:'+id):null,updatedAt:now})
+      await tx.orm.public.OidcClientConfig.create({appId:id,mode,redirectUris:[],secretCipher:new ProtocolSecrets().seal(randomBytes(32).toString('base64url'),'client:'+id),updatedAt:now})
       return appDto(row)
     })
   }

@@ -9,3 +9,7 @@
 .application-protocol>.rounded{margin-bottom:0}
 @container(max-width:860px){.application-create-grid{grid-template-columns:minmax(0,1fr)}}
 @container(max-width:500px){.application-basic-fields{grid-template-columns:minmax(0,1fr)}}
+.application-secret-bar{display:flex;align-items:center;gap:12px;min-width:0;padding:8px 10px;flex-wrap:wrap}
+.application-secret-value{display:block;flex:1 1 48px;min-width:0;overflow-x:auto;white-space:nowrap;overflow-wrap:normal;font-size:12px;line-height:20px}
+.application-secret-actions.action-group{flex:0 0 auto;flex-wrap:nowrap;gap:10px}
+.application-secret-actions [data-slot=button]{white-space:nowrap;gap:4px}

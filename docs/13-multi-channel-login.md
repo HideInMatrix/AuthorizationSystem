@@ -2,7 +2,7 @@
 
 ## 1. 应用、身份与环境
 
-一个业务应用可以通过 PC、企业微信工作台等入口进入；共用可信业务后端时继续使用同一机密 OIDC Client ID、Secret 和人员 sub。允许登记多个精确回调 URL。客户端分别建立自身会话、保存 state/nonce/PKCE verifier 和安全的本地返回路径；不得通过未登记的 redirect_uri 或任意 target 跳转。开发、测试、生产若有不同信任边界，应登记独立客户端/应用，不共享生产 Secret。本版不改变单应用单 OIDC 客户端的数据结构；公开 SPA / 原生客户端不得持有机密客户端 Secret。
+一个业务应用可以通过 PC、企业微信工作台等入口进入；共用可信业务后端时继续使用同一机密 OIDC Client ID、Secret 和人员 sub。允许登记多个精确回调 URL。客户端分别建立自身会话、保存 state/nonce/PKCE verifier 和安全的本地返回路径；不得通过未登记的 redirect_uri 或任意 target 跳转。开发、测试、生产若有不同信任边界，应登记独立客户端/应用，不共享生产 Secret。本版不改变单应用单 OIDC 客户端的数据结构；第三方 SPA、小程序及原生 App 必须经过自身业务后端，前端不持有中心 Client ID、Secret 或令牌；内置中心固定公开客户端除外。
 
 ## 2. 管理端配置
 
@@ -81,7 +81,7 @@ Person.id 是不可变唯一人员 ID，OIDC sub 直接使用其字符串形式�
 
 新增微信开放平台标识 unionScope（可空）：仅相同真实开放平台下的应用共用。微信平台返回 UnionID 才参与识别，LoginIdentity 的 provider=wechat_union、namespace=unionScope、subject=UnionID，与原 AppID/OpenID 同时指向已有 Person.id。直接 OpenID 与 UnionID 指向不同人员时拒绝，不合并。网页业务扫码及个人中心扫码使用相同验证原则。只有经过服务端实际平台凭证交换才允许增加绑定。解除 OpenID 但保留 UnionID 时，重新验证可能恢复该关联；需要彻底解除微信身份时也须处理相应 UnionID。
 
-小程序 token grant 增加 phone_code（微信独立授权 code）、bind_username / bind_password（已有个人密码验证）、new_password（与 registration 同时提交，注册必填）、expected_sub（已登录用户操作时一致性检查）。手机号使用 +国家码+本地号码格式，在 login_identity 中 provider=phone、namespace=e164；可配合个人密码登录，不提供短信验证码登录。手机号别名冲突时必须验证原账号个人密码，不能仅凭号码认领，号码变更需管理员核验。人员手机号统一为 mobile；phone/e164 是验证身份的绑定类型而非资料字段。用户手填 mobile 不构成登录凭据。首次或后续平台号码验证时，经验证号码必须与 mobile 一致；需写入或更新 mobile 时要求当前应用具备该字段写权限，并在同一事务内检查基础字段规则、唯一性、身份绑定和账号。已有相同号码时无需重复写入。已有邮箱或手机号资料冲突仍按字段唯一约束拒绝，不自动合并。Person ID、应用准入、已有密码与授权关系独立。详细请求参数和测试见 examples/mini-program/README.md；当前结构使用专用空库初始化。
+小程序前端调用 wx.login 后向业务后台提交新鲜 code；后台使用机密客户端 Client Secret Basic 认证、生成 nonce，调用中心扩展 grant。中心验证平台身份并完成注册绑定与准入，签发用户令牌给后台。后台验证签名、iss、aud、exp、nonce，以 sub 建立自身业务会话并向前端返回授权资料。小程序 token grant 支持 phone_code（微信独立授权 code）、bind_username / bind_password（已有个人密码验证）、new_password（与 registration 同时提交，注册必填）、expected_sub（已登录用户操作时一致性检查）。手机号使用 +国家码+本地号码格式，在 login_identity 中 provider=phone、namespace=e164；可配合个人密码登录，不提供短信验证码登录。手机号别名冲突时必须验证原账号个人密码，不能仅凭号码认领，号码变更需管理员核验。人员手机号统一为 mobile；phone/e164 是验证身份的绑定类型而非资料字段。用户手填 mobile 不构成登录凭据。首次或后续平台号码验证时，经验证号码必须与 mobile 一致；需写入或更新 mobile 时要求当前应用具备该字段写权限，并在同一事务内检查基础字段规则、唯一性、身份绑定和账号。已有相同号码时无需重复写入。已有邮箱或手机号资料冲突仍按字段唯一约束拒绝，不自动合并。Person ID、应用准入、已有密码与授权关系独立。详细请求参数和测试见 examples/mini-program/README.md；当前结构使用专用空库初始化。
 
 ### 内置应用的企业微信工作台免登
 

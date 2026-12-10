@@ -2,6 +2,7 @@ packages:
   - apps/*
   - tests/test-app
   - examples/*
+  - sdk/*
 allowBuilds:
   '@scarf/scarf': false
   esbuild: true

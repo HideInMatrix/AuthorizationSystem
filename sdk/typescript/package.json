@@ -1,0 +1,48 @@
+{
+  "name": "@authsys/sdk",
+  "version": "0.1.0",
+  "description": "AuthorizationSystem server-side TypeScript SDK with optional NestJS integration",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./nestjs": {
+      "types": "./dist/nestjs.d.ts",
+      "default": "./dist/nestjs.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate": "node scripts/generate.mjs",
+    "check:contract": "node scripts/generate.mjs --check",
+    "prepack": "pnpm build"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nestjs/common": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nestjs/common": "12.6.3",
+    "@types/node": "^24",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "openid-client": "6.9.1"
+  }
+}

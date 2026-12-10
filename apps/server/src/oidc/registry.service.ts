@@ -33,14 +33,14 @@ export class OidcRegistry {
     serializeId(appId)
     if(appId===CENTER_APP_ID)throw new AccessError('FORBIDDEN')
     const redirects=redirectUris(input.redirectUris)
-    if(!['public','confidential'].includes(input.mode))throw new AccessError('INVALID_CLIENT_MODE')
+    if(input.mode!=='confidential')throw new AccessError('INVALID_CLIENT_MODE')
     return this.audit.mutate(source,{action:'application.oidc.configure',resourceType:'application',resourceId:appId},async tx=>{
       await lockAccess(tx)
       const app=await tx.orm.public.Application.where({id:appId}).first()
       if(!app||isDeletedApplication(app))throw new AccessError('NOT_FOUND')
       const old=await tx.orm.public.OidcClientConfig.where({appId}).first()
-      const secret=input.mode==='confidential'&&!old?.secretCipher?randomBytes(32).toString('base64url'):null
-      const config={mode:input.mode,redirectUris:redirects,secretCipher:input.mode==='confidential'?(secret?this.secrets.seal(secret,'client:'+appId):old!.secretCipher):null,updatedAt:new Date()}
+      const secret=!old?.secretCipher?randomBytes(32).toString('base64url'):null
+      const config={mode:input.mode,redirectUris:redirects,secretCipher:secret?this.secrets.seal(secret,'client:'+appId):old!.secretCipher,updatedAt:new Date()}
       if(old){
         // Changing client type or redirect allowlist invalidates pending protocol grants,
         // but never rotates an existing confidential secret on ordinary saves.
@@ -91,8 +91,11 @@ export class OidcRegistry {
     const enabled=policy.login.filter(channel=>available.includes(channel))
     const secure=new URL(publicOrigins().issuer).protocol==='https:'
     const redirects=row?redirectUris(row.redirectUris as string[]):[]
-    const usableClient=!!row&&(row.mode==='public'||!!row.secretCipher)
+    const usableClient=row?.mode==='confidential'&&!!row.secretCipher
     const protocols:string[]=[]
+    // Confidential clients already support the standard service grant,
+    // independently of redirect URIs and interactive login channels.
+    if(row?.mode==='confidential'&&row.secretCipher)protocols.push('client_credentials')
     if(usableClient&&redirects.length&&enabled.some(id=>{const descriptor=authenticationRegistry.channel(id);return descriptor?.browser&&(!descriptor.providerKind||secure)}))protocols.push('oidc')
     for(const grant of authenticationRegistry.grants()){
       if(!usableClient||row?.mode!==grant.clientMode||!enabled.includes(grant.channel))continue
@@ -122,10 +125,8 @@ export class OidcRegistry {
     const app=await this.db.client.orm.public.Application.where({id:appId}).first()
     if(app?.status!=='active')return undefined
     const row=await this.db.client.orm.public.OidcClientConfig.where({appId}).first()
-    if(!row)return undefined
+    if(row?.mode!=='confidential'||!row.secretCipher)return undefined
     const redirect_uris=redirectUris(row.redirectUris as string[])
-    const confidential=row.mode==='confidential'
-    if(confidential&&!row.secretCipher)return undefined
     const providers=[]
     for(const link of await this.db.client.orm.public.ApplicationAuthProvider.where({appId}).all()){
       const provider=await this.db.client.orm.public.AuthProvider.where({id:link.providerId}).first()
@@ -135,12 +136,11 @@ export class OidcRegistry {
     for(const grant of authenticationRegistry.grants()){
       if(grant.clientMode===row.mode&&providers.some(p=>p.kind===authenticationRegistry.channel(grant.channel)?.providerKind)&&await permitsChannel(this.db.client,app,grant.channel,'login'))grants.push(grant.type)
     }
-    if(!confidential&&!redirect_uris.length&&!grants.length)return undefined
     return {client_id:id,client_name:app.name,redirect_uris,
-      grant_types:[...(redirect_uris.length?['authorization_code' as const]:[]),...(confidential?['client_credentials' as const]:[]),...grants] as ClientMetadata['grant_types'],
+      grant_types:[...(redirect_uris.length?['authorization_code' as const]:[]),'client_credentials' as const,...grants] as ClientMetadata['grant_types'],
       response_types:redirect_uris.length?['code']:[],
-      token_endpoint_auth_method:confidential?'client_secret_basic':'none',
-      ...(confidential?{client_secret:this.secrets.open<string>(row.secretCipher!,'client:'+id)}:{}),
+      token_endpoint_auth_method:'client_secret_basic',
+      client_secret:this.secrets.open<string>(row.secretCipher,'client:'+id),
       application_type:'web',scope:'openid profile'}
   }
 }

@@ -7,7 +7,7 @@ const fields=[appIdField,unionField,secretField]
 export const wechatMiniAdapter:AuthenticationAdapter={
   kind:'wechat_mini',label:'微信小程序',identityProvider:'wechat',correlationProvider:'wechat_union',
   channels:[{id:'wechat_mini',label:'微信小程序',providerKind:'wechat_mini',browser:false,registration:true}],
-  fields,grants:[{type:MINI_GRANT,channel:'wechat_mini',clientMode:'public',parameters:['wechat_code','nonce','registration','phone_code','bind_username','bind_password','new_password','expected_sub'],handler:'mini'}],
+  fields,grants:[{type:MINI_GRANT,channel:'wechat_mini',clientMode:'confidential',parameters:['wechat_code','nonce','registration','phone_code','bind_username','bind_password','new_password','expected_sub'],handler:'mini'}],
   validateConfig:config=>validateFields(config,fields),
   async verify(config,code,transport){
     return wechatIdentity(config,await request('https://api.weixin.qq.com/sns/jscode2session',{appid:config.appId,secret:config.secret,js_code:code,grant_type:'authorization_code'},transport))

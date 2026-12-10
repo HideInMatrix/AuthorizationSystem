@@ -1,6 +1,8 @@
 # 生产部署
 
-> v0.2.15 沿用 v0.2.14 的数据库契约，无需为本次界面更新重新初始化。v0.2.14 采用人员即账号契约，登录名及个人密码哈希均非空，取消全局初始密码与独立账号开通接口。从 v0.2.13 或更早版本切换时，先备份并使用新的专用空数据库初始化；不支持旧库原地迁移，不自动清理业务数据。已经按 v0.2.14 当前契约初始化的数据库无需再次初始化。
+> v0.2.16 沿用 v0.2.14 的数据库契约，无需为本次服务端认证接入调整重新初始化。v0.2.14 采用人员即账号契约，登录名及个人密码哈希均非空，取消全局初始密码与独立账号开通接口。从 v0.2.13 或更早版本切换时，先备份并使用新的专用空数据库初始化；不支持旧库原地迁移，不自动清理业务数据。已经按 v0.2.14 当前契约初始化的数据库无需再次初始化。
+
+> **第三方应用接入变更：** 本版仅允许机密客户端。原公开客户端及小程序直接向授权中心发起认证的方式不再受支持，不自动转换旧配置或清理数据。升级前须将相关第三方应用改为业务后端接入，保存机密客户端协议配置并安全获取 Client Secret；纯服务端及小程序无需回调地址。内置认证中心登录不受此限制。TypeScript SDK 仍以源码和本地 npm 安装包交付，尚未发布 npm registry。
 
 ## 共通要求
 
@@ -18,7 +20,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.15
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.16
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -88,7 +90,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.15
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.16
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"
@@ -110,6 +112,6 @@ docker run -d --name authorization-system-app --restart unless-stopped \
 
 ## 当前认证配置
 
-密码注册使用规范邮箱，第三方注册按必填字段及写权限配置，不强制邮箱。认证提供方集中管理，应用显式开启登录、注册、自动授权渠道。企业微信工作台使用业务应用自己的 HTTPS 入口；微信小程序使用独立授权协议。具体操作见 [多渠道设计](../docs/13-multi-channel-login.md)。旧配置、传统用户名及旧密文不兼容；当前密钥轮换与标准业务接入协议保留。
+密码注册使用规范邮箱，第三方注册按必填字段及写权限配置，不强制邮箱。认证提供方集中管理，应用显式开启登录、注册、自动授权渠道。企业微信工作台使用业务应用自己的 HTTPS 入口；微信小程序通过自身业务后端使用机密客户端调用独立授权协议，前端只持业务会话。具体操作见 [多渠道设计](../docs/13-multi-channel-login.md)。旧配置、传统用户名及旧密文不兼容；当前密钥轮换与标准业务接入协议保留。
 
 连接池参数 DATABASE_POOL_MAX 默认为 10（1–100）。多实例部署需以实例数乘以每实例上限，另为维护、管理及其他服务预留数据库连接。不要仅为提高并发数而盲目扩大连接池；本地两组对照测试未证实 20 连接能稳定降低写入尾延迟，详见安全验收文档。

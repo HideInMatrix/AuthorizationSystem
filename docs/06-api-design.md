@@ -168,3 +168,5 @@ GET /api/v1/admin/authentication-capabilities 保留 providers、channels，并�
 ### 统一账号注册
 
 管理员创建请求为内置应用允许的人员资料字段、password（必填）及 expectedFields（必填，为 registration-fields 返回的 revision）；返回新人员的账号摘要。内置应用的有效字段、必填缺失项和可用登录字段由 GET /api/v1/admin/persons/registration-fields 提供，不接受客户端自选应用 ID。重复注册返回业务冲突。业务应用 POST /api/v1/persons 保留匹配返回 personId/result，新增须提供 password 与至少一个有效的授权登录标识；匹配不改变任何数据。扩展字段仍要求当前字段授权版本。账号摘要 username 为非空字符串、hasPassword 恒为 true；密码明文和哈希不回显。所有用户自主注册同时设置个人密码；网页登录注册须确认，小程序 registration 与 new_password 同时提交。旧独立开通接口已移除。
+
+第三方应用登记和协议保存只接受 confidential；业务客户端创建自动生成密钥。小程序扩展 grant 通过业务后台 Client Secret Basic 请求，无浏览器回调。公开客户端仅限固定内置中心，拒绝旧第三方公开客户端及其令牌；不自动迁移既有配置。

@@ -1,48 +1,49 @@
-# 原生微信小程序认证测试 Demo（v0.2.6）
+# 微信小程序服务端认证示例
 
-独立原生小程序工程，WXML / WXSS / JavaScript，无 npm、额外后端或 Docker 镜像。所有业务身份以认证中心签发的统一人员 ID（OIDC sub）为准，不在小程序中保存平台 Secret、OpenID、UnionID 或 session_key。
+本示例由原生微信小程序前端和独立 NestJS 后台组成。前端只调用业务后台，后端通过 @authsys/sdk 接入授权中心；微信 AppID/Secret 仅在授权中心配置，业务 Client ID/Secret 仅在业务后台配置。
 
-## 配置与导入
+```mermaid
+sequenceDiagram
+  participant M as 小程序
+  participant B as NestJS 业务后台
+  participant A as 授权中心
+  participant W as 微信平台
+  M->>W: wx.login
+  W-->>M: 临时 code
+  M->>B: code / 注册或绑定资料
+  B->>A: Client Secret Basic + code + nonce
+  A->>W: 服务端验证平台身份
+  W-->>A: 可信用户身份
+  A->>A: 注册绑定、统一人员及准入
+  A-->>B: 中心用户令牌
+  B->>A: 校验后的 UserInfo 请求
+  A-->>B: 授权资料
+  B-->>M: 业务会话凭证 + 人员资料
+```
 
-1. 使用当前契约的授权中心并完成初始化。认证管理启用微信小程序提供方，填写真实 AppID / Secret。
-2. 应用管理登记独立公开客户端（public），精确回调留空，关联提供方。按业务需要配置登录、注册、自动授权和应用准入。开放注册测试建议启用三项微信小程序渠道并选择自动授权。
-3. 字段权限按需授权。邮箱不再默认必填，姓名等必填字段仍由基础配置决定；授权手机号可建立密码登录别名，若允许写入 mobile，注册时同时写入资料。若系统配置了其他必填字段，需要扩展 Demo 表单。
-4. 微信公众平台配置 request 合法域名 https://crm.shenquanedu.com（或实际 HTTPS 域名），并确认开发账号权限及手机号授权接口资质。不要关闭域名校验。实际同一微信开放平台下的提供方才填写相同开放平台标识，留空表示仅用 OpenID。
-5. 微信开发者工具导入 examples/mini-program，选择实际小程序 AppID。project.config.json 中 touristappid 只是占位值，不可用于真实登录。项目个人配置已忽略，不将 Secret 写入工程。
-6. 首页填写认证中心生成的十进制 Client ID（字符串，不是微信 AppID）；默认 issuer 为 https://crm.shenquanedu.com/oidc。保存后自动发起免登。
+## 配置
 
-## 测试流程
+1. 授权中心新建并启用微信小程序提供方（真实 AppID/Secret）；登记机密应用、关联提供方、启用小程序渠道，按需配置注册、自动授权及字段权限。无需回调地址。
+2. 将 .env.example 复制为 .env，配置 AUTH_URL（中心 HTTPS origin）、AUTH_CLIENT_ID、AUTH_CLIENT_SECRET。此文件只属于业务后台，不打包到小程序。仓库根目录执行：
 
-- 免登：每次用 wx.login 和 wx.getRandomValues 获取新 code / 安全 nonce。已绑定身份返回原 sub。未绑定且开放注册返回 registration_required。
-- 新用户：填写管理员必填字段，选择「授权手机号并注册」或「使用邮箱注册并绑定微信」。手机号按钮 open-type=getPhoneNumber 返回独立短期 code，中心从平台交换并核对 AppID 水印，不接受用户直接提交号码作为登录证明。必须设置并确认至少 12 字符的个人密码，同时提供有效登录标识（已验证手机号或邮箱）。
-- 已有账号：选择「我已有账号」，输入已有邮箱/含国家码的已验证手机号和个人密码，中心同时验证新微信 code。禁止仅凭手机号、邮箱匹配认领或自动合并人员。号码冲突返回 account_binding_required。
-- 同一开放平台：已验证 UnionID 可关联新 OpenID，返回同一 sub；不同平台即使 UnionID 字符串相同仍隔离。没有 UnionID 时按 AppID + OpenID，已有身份冲突不自动合并。
-- 登录后：可以授权手机号作为额外登录别名，不改变个人密码，使用新鲜微信 code 与 expected_sub 核对当前人员。手机密码登录使用国际格式，例如 +8613800000000。已验证手机号作为登录标识；普通资料手机号的写入与读取仍受权限控制。
-- UserInfo：凭 Access Token 读取授权字段和 sub。Demo 不显示或持久保存令牌、code、nonce 和密码，不使用未经验证的 ID Token 声明；可信 HTTPS UserInfo 是本测试的身份来源。生产应用使用 ID Token 时须完整验证签名、issuer、audience、nonce、exp。
-- 退出：调用 POST /api/v1/me/logout 撤销当前会话。网络失败只清理本地状态，不声称远端撤销成功。重新免登应取得同一 sub，应用准入仍独立判断。
+```bash
+pnpm --filter @authsys/sdk build
+pnpm --filter @authsys/mini-program-demo build
+pnpm --filter @authsys/mini-program-demo start
+```
 
-## 扩展 OAuth 协议
+3. 为业务后台配置 HTTPS 反向代理（默认监听 127.0.0.1:5190）；微信公众平台 request 合法域名使用业务后台 HTTPS 地址。修改 miniprogram/config.js 中 backendUrl；微信开发者工具导入本目录，选择实际小程序 AppID。
 
-POST /oidc/token，application/x-www-form-urlencoded：
+## 前端接口
 
-| 参数 | 说明 |
-| --- | --- |
-| grant_type | urn:authsys:grant-type:wechat-mini-code |
-| client_id | 中心公开客户端 ID |
-| wechat_code | 每次重新 wx.login 获得的 code |
-| nonce | 16–128 位安全随机字符串 |
-| registration | 可选，首次注册资料 JSON 字符串；包含 extraFields 时必须携带 expectedFields（从应用字段配置获取的 fieldRevision） |
-| phone_code | 可选，getPhoneNumber 返回的新 code |
-| bind_username / bind_password | 可选，验证已有个人密码并绑定当前微信；不能与 registration/new_password 同时提交 |
-| new_password | 注册时必填，至少 12 字符；必须与 registration 同时提交，登录及绑定禁止提交 |
-| expected_sub | 已登录后补充手机号时核对当前人员，不作为身份凭证 |
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | /auth/login | code，按需提交注册、绑定或手机号授权信息 |
+| GET | /auth/profile | 业务会话 Bearer 凭证 |
+| POST | /auth/logout | 清除业务会话、撤销中心访问令牌 |
 
-错误标识：invalid_grant / registration_required、account_binding_required、identity_conflict、binding_credentials_invalid、login_identifier_required；应用无准入权限返回 access_denied。重新尝试须获取新 code（手机号 code 也不可重用）。
+注册须提供独立个人密码和合法登录标识，已有账号绑定须验证原账号密码。每次重新取得 wx.login code；手机号授权独立 code。已登录补充手机号由后台从业务会话取得 expectedSub，不信任前端提供的人员 ID。中心检查身份冲突、注册和应用准入，拒绝自动合并。
 
-Discovery: GET /oidc/.well-known/openid-configuration；UserInfo: GET /oidc/me；注销: POST /api/v1/me/logout。该 grant 是项目自定义协议，而非微信官方 grant。
+后台使用 SDK user.mini 调用 urn:authsys:grant-type:wechat-mini-code，Client Secret Basic，服务端生成 nonce，验证 ID Token 签名/iss/aud/exp/nonce 与 UserInfo sub。前端只接收 sessionToken、expiresAt、profile，不包含中心令牌、OpenID、UnionID、session_key。注册动态字段按实际字段配置携带 expectedFields。OAuth 错误通过安全错误标识映射为页面提示。
 
-## 安全边界与验收
-
-手机号是可变更的登录别名，不是人员主键；不能单独登录，不能以相同手机号自动认领其他账号。更换/回收号码需管理员核验后解除旧手机号绑定、再由用户重新授权。手机号作为登录标识保存在凭证表（如既有邮箱登录名），资料字段仍用人员加密机制；业务应用不可读取原始 OpenID/UnionID 绑定。邮箱资料未验证所有权；本版不提供短信 OTP 或邮箱验证码。只有在确实属于同一微信开放平台且平台返回 UnionID 时才能自动关联不同微信应用；无法确认时使用已有账号密码绑定。不存在未开通账号的人员；没有账号须完成注册，有账号使用原密码绑定。
-
-实际 HTTPS 测试通过（微信上游 API 及 wx API 模拟）：邮箱可空注册、同 AppID/不同 AppID 的同平台 UnionID、不同平台隔离、授权手机号/密码 PC 登录相同 sub、手机号冲突、错误密码、缺少个人密码及登录时尝试设置密码拒绝、phone code 重放、错误水印、身份冲突、独立准入、UserInfo 和退出。尚未在实际微信开发者工具编译或使用真实微信 AppID 真机验收，不上传到微信平台。
+业务会话为限量、短期内存演示，重启后失效；生产自行实现可靠会话存储、限流、审计与失效策略。退出撤销当前中心 Access Token，不承诺清除其他中心会话。真实 HTTPS 集成使用模拟微信上游，未在微信开发者工具或真机联调。

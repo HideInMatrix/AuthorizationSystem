@@ -64,7 +64,7 @@ pnpm test:oidc 覆盖真实 start HTTP、精确授权 URL、未认证、非法�
 
 ### v0.1.6 凭证管理
 
-新登记应用默认机密客户端，事务内自动生成加密 Client Secret；显式选择公开客户端不生成密钥。现有配置、身份绑定不自动轮换。超级管理员使用 POST /api/v1/admin/applications/{id}/secret 主动查看，POST /api/v1/admin/applications/{id}/secret/rotate（confirmName 为完整应用名称）独立轮换。查看、轮换均审计且响应 no-store。PUT /api/v1/admin/applications/{id}/oidc 保留原机密密钥；变更回调或类型撤销旧协议记录，切换公开类型清除密钥。clientSecret 返回值仅在本次首次生成时非空；正常保存后用查看接口读取。第三方应用自身会话与自包含 ID Token 不由中心远程销毁。无需迁移。
+新登记第三方应用固定机密客户端，事务内自动生成加密 Client Secret。现有配置、身份绑定不自动轮换。超级管理员使用 POST /api/v1/admin/applications/{id}/secret 主动查看，POST /api/v1/admin/applications/{id}/secret/rotate（confirmName 为完整应用名称）独立轮换。查看、轮换均审计且响应 no-store。PUT /api/v1/admin/applications/{id}/oidc 保留原机密密钥；变更回调撤销旧协议记录，不允许切换为公开客户端。clientSecret 返回值仅在本次首次生成时非空；正常保存后用查看接口读取。第三方应用自身会话与自包含 ID Token 不由中心远程销毁。无需迁移。
 
 ### v0.1.7 首次自主注册
 

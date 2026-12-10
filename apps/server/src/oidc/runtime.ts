@@ -91,7 +91,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
       // issuance policy will not issue Refresh Tokens.
       ttl:{AccessToken:600,ClientCredentials:600,AuthorizationCode:90,Interaction:600,Session:86400,Grant:86400,IdToken:600},
       interactions:{policy,url:(_ctx,interaction)=>'/oidc/interaction/'+interaction.uid},
-      clientBasedCORS:(_ctx,origin,client)=>(client.redirectUris??[]).some(uri=>new URL(uri).origin===origin),
+      clientBasedCORS:(_ctx,origin,client)=>client.clientId===ADMIN_CLIENT&&origin===this.adminOrigin,
       findAccount:async(ctx,sub,token)=>{
         // An initial forced enterprise login must identify the current platform
         // member, not reject based on an unrelated browser's prior SSO account.
@@ -166,7 +166,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
     catch(error){if((error as {code?:string})?.code==='IDENTITY_NOT_BOUND')return null;throw error}
   }
   private async allowed(accountId:bigint,clientId:string){
-    if(clientId!==ADMIN_CLIENT)return this.access.admission(accountId,parseId(clientId))
+    if(clientId!==ADMIN_CLIENT){const id=parseId(clientId),config=await this.registry.get(id);return config?.mode==='confidential'&&config.hasSecret&&await this.access.admission(accountId,id)}
     const account=await this.accounts.forPerson(accountId)
     return !!account&&account.status==='active'&&!!account.username&&account.hasPassword
   }
@@ -643,6 +643,7 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
         const grant=await this.provider.Grant.find(token.grantId)
         if(!grant?.isValid||grant.accountId!==token.accountId||grant.clientId!==token.clientId)throw new Error('UNAUTHENTICATED')
         const accountId=parseId(token.accountId)
+        if(token.clientId!==ADMIN_CLIENT){const config=await this.registry.get(parseId(token.clientId));if(config?.mode!=='confidential'||!config.hasSecret)throw new Error('FORBIDDEN')}
         if(operation!==undefined&&token.clientId!==ADMIN_CLIENT){
           const appId=parseId(token.clientId)
           const decision=await this.access.operationDecision(appId,operation,accountId).catch(error=>{
