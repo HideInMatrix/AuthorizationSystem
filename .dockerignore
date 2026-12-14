@@ -10,6 +10,7 @@ tests
 **/*.tsbuildinfo
 **/.DS_Store
 **/.faber
+sdk/java
 **/.prisma-probe-*
 docs
 deploy

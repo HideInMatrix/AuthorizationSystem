@@ -1,6 +1,12 @@
 # 第三方服务端 SDK 设计
 
-## 目标与边界
+## Java SDK
+
+[Java SDK 0.1.0](../sdk/java/README.md) 的 Maven 坐标为 `com.authsys:authsys-sdk:0.1.0`。使用 Java 17 语言和 API 目标，在 JDK 21 上构建和测试。独立 Gradle 工程位于 `sdk/java`，与 TypeScript SDK 共用服务端 OpenAPI。根目录执行 `pnpm sdk:generate` 同步生成两种语言的契约，执行 `pnpm test:sdk:java` 检查 Java 契约、运行本地 HTTP 和 OIDC 测试、生成可供 Maven 和 Gradle 使用的本地仓库压缩包。
+
+Java 版使用 OkHttp 和 Jackson 访问业务 API，使用 Nimbus OAuth 2.0 SDK / OpenID Connect SDK 验证 ID Token。每组机密应用凭证复用一个线程安全的 AuthClient，业务系统可通过 Spring Bean 管理。请求对象按次创建。人员投影通过 has 区分字段省略与 null，动态写入接口要求显式传入相应版本。Java 和 TypeScript 采用相同的应用令牌刷新、GET 401 重试及用户会话边界。
+
+## TypeScript SDK 目标与边界
 
 提供标准 TypeScript SDK，供 NestJS 和其他 Node.js 后端访问授权中心。首版 @authsys/sdk 0.1.0，独立包版本；兼容 Node.js >=22，当前 Node 24 / NestJS 12 实测。NestJS 10、11 peer 范围尚未独立测试。业务接口核心使用 Node fetch，用户认证复用 openid-client，@authsys/sdk/nestjs 可选模块通过 register/registerAsync 导出 AuthClient 单例。SDK 不引入中心运行时依赖、数据库字段、权限缓存或新配置模块，统一封装服务端用户认证，复用成熟 OIDC 库，不自研验签。
 

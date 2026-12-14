@@ -1,0 +1,46 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+group = 'com.authsys'
+version = '0.1.0'
+
+repositories { mavenCentral() }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+dependencies {
+    api 'com.fasterxml.jackson.core:jackson-annotations:2.20'
+    implementation 'com.nimbusds:oauth2-oidc-sdk:11.39.1'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.20.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test { useJUnitPlatform() }
+
+publishing {
+    publications {
+        sdk(MavenPublication) { from components.java }
+    }
+    repositories {
+        maven { name = 'bundle'; url = layout.buildDirectory.dir('repository') }
+    }
+}
+
+tasks.register('bundleSdk', Zip) {
+    dependsOn check, publishSdkPublicationToBundleRepository
+    from(layout.buildDirectory.dir('repository')) { into 'repository' }
+    from 'README.md', '../../LICENSE'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+}

@@ -39,4 +39,4 @@ AuthorizationSystem 为 CRM、OA、教务等业务系统提供统一的人员管
 - [ ] LDAP / Active Directory 认证
 - [ ] SAML 2.0 企业单点登录
 
-[部署说明](deploy/README.md) · [本地开发](docs/07-local-delivery.md) · [接口文档](docs/06-api-design.md) · [TypeScript SDK](sdk/typescript/README.md)
+[部署说明](deploy/README.md) · [本地开发](docs/07-local-delivery.md) · [接口文档](docs/06-api-design.md) · [TypeScript SDK](sdk/typescript/README.md) · [Java SDK](sdk/java/README.md)
