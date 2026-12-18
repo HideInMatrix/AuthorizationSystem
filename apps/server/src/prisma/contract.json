@@ -84,10 +84,6 @@
       "model": "PersonIdentity",
       "namespace": "public"
     },
-    "person_organization": {
-      "model": "PersonOrganization",
-      "namespace": "public"
-    },
     "person_relation": {
       "model": "PersonRelation",
       "namespace": "public"
@@ -1795,21 +1791,6 @@
                   "namespace": "public"
                 }
               },
-              "members": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "id"
-                  ],
-                  "targetFields": [
-                    "organizationId"
-                  ]
-                },
-                "to": {
-                  "model": "PersonOrganization",
-                  "namespace": "public"
-                }
-              },
               "parent": {
                 "cardinality": "N:1",
                 "nullable": true,
@@ -2128,21 +2109,6 @@
                 },
                 "to": {
                   "model": "LoginIdentity",
-                  "namespace": "public"
-                }
-              },
-              "organizations": {
-                "cardinality": "1:N",
-                "on": {
-                  "localFields": [
-                    "id"
-                  ],
-                  "targetFields": [
-                    "personId"
-                  ]
-                },
-                "to": {
-                  "model": "PersonOrganization",
                   "namespace": "public"
                 }
               },
@@ -2630,83 +2596,6 @@
               },
               "namespaceId": "public",
               "table": "person_identity"
-            }
-          },
-          "PersonOrganization": {
-            "fields": {
-              "createdAt": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "kind": "scalar",
-                  "typeParams": {
-                    "precision": 3
-                  }
-                }
-              },
-              "organizationId": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              },
-              "personId": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/int8@1",
-                  "kind": "scalar"
-                }
-              }
-            },
-            "relations": {
-              "organization": {
-                "cardinality": "N:1",
-                "nullable": false,
-                "on": {
-                  "localFields": [
-                    "organizationId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "Organization",
-                  "namespace": "public"
-                }
-              },
-              "person": {
-                "cardinality": "N:1",
-                "nullable": false,
-                "on": {
-                  "localFields": [
-                    "personId"
-                  ],
-                  "targetFields": [
-                    "id"
-                  ]
-                },
-                "to": {
-                  "model": "Person",
-                  "namespace": "public"
-                }
-              }
-            },
-            "storage": {
-              "fields": {
-                "createdAt": {
-                  "column": "created_at"
-                },
-                "organizationId": {
-                  "column": "organization_id"
-                },
-                "personId": {
-                  "column": "person_id"
-                }
-              },
-              "namespaceId": "public",
-              "table": "person_organization"
             }
           },
           "PersonRelation": {
@@ -4046,6 +3935,13 @@
               "uniques": []
             },
             "identity_type": {
+              "checks": [
+                {
+                  "expression": "code <> 'all'",
+                  "name": "identity_type_reserved_code_35d68cde",
+                  "prefix": "identity_type_reserved_code"
+                }
+              ],
               "columns": {
                 "code": {
                   "codecId": "pg/text@1",
@@ -5021,104 +4917,6 @@
               },
               "uniques": []
             },
-            "person_organization": {
-              "columns": {
-                "created_at": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "dataType": "pg/timestamptz",
-                  "nullable": false,
-                  "typeParams": {
-                    "precision": 3
-                  }
-                },
-                "organization_id": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": false
-                },
-                "person_id": {
-                  "codecId": "pg/int8@1",
-                  "dataType": "pg/int8",
-                  "nullable": false
-                }
-              },
-              "foreignKeys": [
-                {
-                  "index": {
-                    "name": "person_organization_person_id_idx_a46b3a83"
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "person_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "person_organization"
-                  },
-                  "target": {
-                    "columns": [
-                      "id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "person"
-                  }
-                },
-                {
-                  "index": {
-                    "name": "person_organization_organization_id_idx_1a5cd3f5"
-                  },
-                  "onDelete": "restrict",
-                  "source": {
-                    "columns": [
-                      "organization_id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "person_organization"
-                  },
-                  "target": {
-                    "columns": [
-                      "id"
-                    ],
-                    "namespaceId": "public",
-                    "tableName": "organization"
-                  }
-                }
-              ],
-              "indexes": [
-                {
-                  "columns": [
-                    "organization_id"
-                  ],
-                  "name": "person_organization_organization_id_idx_1a5cd3f5",
-                  "prefix": "person_organization_organization_id_idx",
-                  "unique": false
-                },
-                {
-                  "columns": [
-                    "organization_id",
-                    "person_id"
-                  ],
-                  "name": "person_organization_organization_id_person_id_idx_d8193ada",
-                  "prefix": "person_organization_organization_id_person_id_idx",
-                  "unique": false
-                },
-                {
-                  "columns": [
-                    "person_id"
-                  ],
-                  "name": "person_organization_person_id_idx_a46b3a83",
-                  "prefix": "person_organization_person_id_idx",
-                  "unique": false
-                }
-              ],
-              "primaryKey": {
-                "columns": [
-                  "person_id",
-                  "organization_id"
-                ]
-              },
-              "uniques": []
-            },
             "person_relation": {
               "checks": [
                 {
@@ -5478,7 +5276,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee"
+    "storageHash": "71af7101b0bab4b121d93ee94610d0078342af5b216c3c10d47166838f635c9f"
   },
   "capabilities": {
     "postgres": {

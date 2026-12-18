@@ -1,6 +1,6 @@
 # AuthorizationSystem TypeScript SDK
 
-面向业务服务端的 TypeScript/JavaScript 客户端，兼容 Node.js CommonJS 与 ESM，提供可选 NestJS 集成。首版 SDK 0.1.0 对应当前授权中心 API（v0.2.16）。Node.js >=22；项目实测 Node.js 24、NestJS 12.6.3。NestJS 10/11 采用相同动态模块 API，尚未独立验证。
+面向业务服务端的 TypeScript/JavaScript 客户端，兼容 Node.js CommonJS 与 ESM，提供可选 NestJS 集成。首版 SDK 0.1.0 对应当前授权中心 API（v0.2.17）。Node.js >=22；项目实测 Node.js 24、NestJS 12.6.3。NestJS 10/11 采用相同动态模块 API，尚未独立验证。
 
 ## 安装
 
@@ -85,7 +85,7 @@ AuthModule 默认非全局，AuthClient 在该模块内为单例。不同应用�
 | 资源 | SDK 方法 |
 | --- | --- |
 | 人员 | persons.list(query), get(id), createOrMatch(body), update(id, body), fields() |
-| 组织 | organizations.list(), get(id), memberships(personId), bind(personId, orgId), unbind(personId, orgId) |
+| 组织 | organizations.list(), get(id), memberships(personId) |
 | 身份 | identities.types(), list(personId), bind(personId, typeId, orgId), unbind(personId, typeId, orgId) |
 | 关系 | relations.types(), list(personId, query), create(personId, body), remove(personId, relationId) |
 | 企业微信 | wecom.startWorkbench({redirectUri, nonce}) |
@@ -172,3 +172,24 @@ const user = await auth.user.mini({ code })
 ## 维护
 
 在仓库根目录执行 pnpm sdk:generate 更新 OpenAPI 生成类型与路由，pnpm test:sdk 检查契约并运行本地单元和隔离数据库集成测试。生成契约保留在 SDK 源码目录中，外部安装不依赖授权中心源码或构建环境。
+
+## 业务请求的组织与身份
+
+在应用配置开启 UserInfo 返回身份，按[子应用规范](../../docs/17-identity-context.md)传入 `X-Organization-Id` 和 `X-Identity-Code`。以下中间件在本地会话认证后运行。用自己的会话读取函数替换 `loadSession`。
+
+```ts
+import {createIdentityMiddleware, identitiesForOrganization, type IdentityRequest, type UserSession} from '@authsys/sdk'
+
+type RequestWithSession = IdentityRequest & {sessionId: string}
+declare function loadSession(id: string): Promise<UserSession | undefined>
+const session = (req: RequestWithSession) => loadSession(req.sessionId)
+const requireIdentity = createIdentityMiddleware(auth, session)
+const readNotices = createIdentityMiddleware(auth, session, {allowAll: true})
+// app.post('/school/grades', requireIdentity, saveGrades)
+// app.get('/school/notices', readNotices, listNotices)
+// 处理器使用 req.identityContext 中的 sub、organizationId、identityCode、identities 校验业务权限。
+
+const choices = identitiesForOrganization(await auth.user.profile(user), '101')
+```
+
+通过 `next(error)` 交给应用处理异常。仅明确开放的 GET 路由接受 `all`。手动集成可用 `resolveIdentityContext(verifiedProfile, request, options)`。归属由有效身份推导，原组织写方法改用 `auth.identities.bind(personId, typeId, orgId)` 和 `unbind`。

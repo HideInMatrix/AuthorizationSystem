@@ -1,7 +1,7 @@
 {
   "name": "authorization-system",
   "private": true,
-  "version": "0.2.16",
+  "version": "0.2.17",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24.11.0 <25"
@@ -36,7 +36,7 @@
     "test:vo": "pnpm --filter @authsys/server build && node tests/server/vo/result.mjs",
     "sdk:generate": "pnpm --filter @authsys/server build && pnpm --filter @authsys/sdk generate && node sdk/java/scripts/generate.mjs",
     "test:sdk:java": "pnpm --filter @authsys/server build && node sdk/java/scripts/generate.mjs --check && cd sdk/java && ./gradlew bundleSdk",
-    "test:sdk": "pnpm --filter @authsys/server build && pnpm --filter @authsys/sdk check:contract && pnpm --filter @authsys/sdk build && pnpm --filter @authsys/sdk exec tsc -p ../../tests/sdk/tsconfig.json && node tests/sdk/unit.mjs && node tests/server/scripts/core-schema-test.mjs --sdk && pnpm --filter @authsys/mini-program-demo build && node tests/server/scripts/core-schema-test.mjs --sdk-auth"
+    "test:sdk": "pnpm --filter @authsys/server build && pnpm --filter @authsys/sdk check:contract && pnpm --filter @authsys/sdk build && pnpm --filter @authsys/sdk exec tsc -p ../../tests/sdk/tsconfig.json && node --test sdk/typescript/scripts/identity-context.test.mjs && node tests/sdk/unit.mjs && node tests/server/scripts/core-schema-test.mjs --sdk && pnpm --filter @authsys/mini-program-demo build && node tests/server/scripts/core-schema-test.mjs --sdk-auth"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",

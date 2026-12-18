@@ -78,18 +78,24 @@ export class ApplicationController{
   async organization(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.application(h,'organization.read');return this.org.get(parseId(id))}
   @Get('persons/:id/organizations')
   async memberships(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.application(h,'membership.read');return this.org.memberships(parseId(id))}
-  @Put('persons/:id/organizations/:org')
-  async bind(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string){const c=await this.auth.application(h,'membership.add');await this.org.bind(c.source,parseId(id),parseId(org));return {ok:true}}
-  @Delete('persons/:id/organizations/:org')
-  async unbind(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string){const c=await this.auth.application(h,'membership.remove');await this.org.unbind(c.source,parseId(id),parseId(org));return {ok:true}}
   @Get('identity-types')
   async identityTypes(@Headers('authorization') h:string){await this.auth.application(h,'identity.type.read');return this.affiliation.listIdentityTypes()}
   @Get('persons/:id/identities')
   async identities(@Headers('authorization') h:string,@Param('id') id:string){await this.auth.application(h,'identity.read');return this.affiliation.identities(parseId(id))}
   @Put('persons/:id/identities/:type/:org')
-  async addIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){const c=await this.auth.application(h,'identity.add');await this.affiliation.addIdentity(c.source,parseId(id),parseId(type),parseId(org));return {ok:true}}
+  async addIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){
+    const c=await this.auth.application(h,'identity.add')
+    await this.affiliation.addIdentity(c.source,parseId(id),parseId(type),parseId(org),
+      tx=>this.access.requireOperation(c.appId,'identity.add',undefined,tx))
+    return {ok:true}
+  }
   @Delete('persons/:id/identities/:type/:org')
-  async removeIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){const c=await this.auth.application(h,'identity.remove');await this.affiliation.removeIdentity(c.source,parseId(id),parseId(type),parseId(org));return {ok:true}}
+  async removeIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){
+    const c=await this.auth.application(h,'identity.remove')
+    await this.affiliation.removeIdentity(c.source,parseId(id),parseId(type),parseId(org),
+      tx=>this.access.requireOperation(c.appId,'identity.remove',undefined,tx))
+    return {ok:true}
+  }
   @Get('relation-types')
   async relationTypes(@Headers('authorization') h:string){await this.auth.application(h,'relation.type.read');return this.affiliation.listRelationTypes()}
   @Get('persons/:id/relations')

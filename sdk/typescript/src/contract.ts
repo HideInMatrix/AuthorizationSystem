@@ -4,9 +4,9 @@ export type PersonProjection = { "personId": string; "revision": string; "fieldR
 export type PersonPatch = { "name"?: string | null; "mobile"?: string | null; "idCard"?: string | null; "email"?: string | null; "extraFields"?: Record<string, string | number | boolean | Array<string> | null>; "expectedRevision"?: string; "expectedFields"?: string } & ({ "extraFields"?: never } | { "extraFields": Record<string, string | number | boolean | Array<string> | null>; "expectedFields": string; "expectedRevision": string })
 export type AppField = { "id": string; "code": string; "builtIn": boolean; "name": string; "type": "text" | "number" | "date" | "datetime" | "single_select" | "multi_select" | "boolean"; "required": boolean; "uniqueEnabled": boolean; "enabled": boolean; "options": Array<{ "code": string; "name": string }> | null; "sort": number; "createdAt"?: string; "updatedAt"?: string; "canRead": boolean; "canWrite": boolean; "fieldRevision": string }
 export type Organization = { "id": string; "parentId": string | null; "name": string; "createdAt": string; "updatedAt": string }
-export type Ok = { "ok": true }
 export type IdentityType = { "id": string; "code": string; "name": string; "enabled": boolean; "createdAt": string; "updatedAt": string }
 export type Identity = { "identityTypeId": string; "code": string; "name": string; "enabled": boolean; "organizationId": string; "organizationName": string }
+export type Ok = { "ok": true }
 export type RelationType = { "id": string; "code": string; "forwardName": string; "reverseName": string; "enabled": boolean; "createdAt": string; "updatedAt": string }
 export type Relation = { "relationId": string; "relationTypeId": string; "code": string; "enabled": boolean; "relatedPersonId": string; "direction": "in" | "out"; "relationName": string }
 export type RelationInput = { "relationTypeId": string; "relatedPersonId": string; "direction": "in" | "out" }
@@ -21,8 +21,6 @@ export interface Operations {
   app_organization_list: { args: {  }; result: Array<Organization> }
   app_organization_read: { args: { params: { "id": string } }; result: Organization }
   app_membership_read: { args: { params: { "id": string } }; result: Array<string> }
-  app_membership_add: { args: { params: { "id": string; "org": string } }; result: Ok }
-  app_membership_remove: { args: { params: { "id": string; "org": string } }; result: Ok }
   app_identity_type_read: { args: {  }; result: Array<IdentityType> }
   app_identity_read: { args: { params: { "id": string } }; result: Array<Identity> }
   app_identity_add: { args: { params: { "id": string; "type": string; "org": string } }; result: Ok }
@@ -91,24 +89,6 @@ export const routes = {
     "path": "/api/v1/persons/{id}/organizations",
     "params": [
       "id"
-    ],
-    "query": []
-  },
-  "app_membership_add": {
-    "method": "PUT",
-    "path": "/api/v1/persons/{id}/organizations/{org}",
-    "params": [
-      "id",
-      "org"
-    ],
-    "query": []
-  },
-  "app_membership_remove": {
-    "method": "DELETE",
-    "path": "/api/v1/persons/{id}/organizations/{org}",
-    "params": [
-      "id",
-      "org"
     ],
     "query": []
   },

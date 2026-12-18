@@ -28,7 +28,6 @@ model Person {
   administrator Administrator?
   fieldValues PersonFieldValue[]
   uniqueValues PersonUniqueValue[]
-  organizations PersonOrganization[]
   identities PersonIdentity[]
   outgoing PersonRelation[] @relation("RelationFrom")
   incoming PersonRelation[] @relation("RelationTo")
@@ -88,7 +87,6 @@ model Organization {
   updatedAt DateTime @map("updated_at")
   parent Organization? @relation("OrgTree", fields: [parentId], references: [id], onDelete: Restrict)
   children Organization[] @relation("OrgTree")
-  members PersonOrganization[]
   identities PersonIdentity[]
   appGrants ApplicationOrgGrant[]
   adminScopes AdministratorOrg[]
@@ -96,17 +94,6 @@ model Organization {
   @@index(expression: sql`(parent_id IS NULL)`, where: sql`parent_id IS NULL`, unique: true, name: "organization_single_root")
   @@check(expression: sql`parent_id IS NULL OR parent_id <> id`, name: "organization_not_self")
   @@map("organization")
-}
-
-model PersonOrganization {
-  personId BigInt @map("person_id")
-  organizationId BigInt @map("organization_id")
-  createdAt DateTime @map("created_at")
-  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  @@id([personId, organizationId])
-  @@index([organizationId, personId])
-  @@map("person_organization")
 }
 
 model IdentityType {
@@ -117,6 +104,7 @@ model IdentityType {
   createdAt DateTime @map("created_at")
   updatedAt DateTime @map("updated_at")
   identities PersonIdentity[]
+  @@check(expression: sql`code <> 'all'`, name: "identity_type_reserved_code")
   @@map("identity_type")
 }
 

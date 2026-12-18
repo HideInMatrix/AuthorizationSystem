@@ -452,7 +452,6 @@ export class PersonService implements OnModuleInit {
       await tx.execute(tx.raw.sql`DELETE FROM public.application_auto_grant WHERE person_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.application_person_grant WHERE person_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.person_identity WHERE person_id=${id}`.affectedCount().build())
-      await tx.execute(tx.raw.sql`DELETE FROM public.person_organization WHERE person_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.person_relation WHERE from_person_id=${id} OR to_person_id=${id}`.affectedCount().build())
       await tx.execute(tx.raw.sql`DELETE FROM public.person_unique_value WHERE person_id=${id}`.affectedCount().build())
       await tx.orm.public.Person.where({id}).delete()

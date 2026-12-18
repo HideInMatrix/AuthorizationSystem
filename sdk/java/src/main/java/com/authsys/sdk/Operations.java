@@ -5,7 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import java.util.List;
 import static com.authsys.sdk.Models.*;
 
-// Contract SHA-256: 5ebce1bebf3da11f2ec40e3bb7d819b03a1f0f5d1a302bf9dfc627dd7efaf113
+// Contract SHA-256: e6f59d9c5a0eab02c139cb7c26695c81921360d91d40aaf9735e0e571c437a0e
 final class Operations {
     private Operations() {}
 
@@ -25,10 +25,6 @@ final class Operations {
         new Operation<>("GET", "/api/v1/organizations/%s", new TypeReference<>() {});
     static final Operation<List<String>> APP_MEMBERSHIP_READ =
         new Operation<>("GET", "/api/v1/persons/%s/organizations", new TypeReference<>() {});
-    static final Operation<Ok> APP_MEMBERSHIP_ADD =
-        new Operation<>("PUT", "/api/v1/persons/%s/organizations/%s", new TypeReference<>() {});
-    static final Operation<Ok> APP_MEMBERSHIP_REMOVE =
-        new Operation<>("DELETE", "/api/v1/persons/%s/organizations/%s", new TypeReference<>() {});
     static final Operation<List<IdentityType>> APP_IDENTITY_TYPE_READ =
         new Operation<>("GET", "/api/v1/identity-types", new TypeReference<>() {});
     static final Operation<List<Identity>> APP_IDENTITY_READ =

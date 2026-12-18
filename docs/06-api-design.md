@@ -18,6 +18,8 @@
 
 ## 3. 认证与应用接入
 
+业务请求的组织和身份由[子应用身份选择规范](17-identity-context.md)约定。中心按应用配置通过 UserInfo 返回 identities。归属查询只读，按有效身份去重。应用端写入身份仅接受已授予 identity.add 或 identity.remove 的应用凭证。
+
 应用持久化 channelPolicy（login/registration/autoGrant），无历史策略回退。全局认证提供方和应用关联分离，Secret 不随普通配置返回；专用超级管理员查看操作审计并禁止缓存。机密客户端创建时生成 Secret，轮换需完整应用名称确认。应用停用后才删除，提供方停用且无关联才删除；人员停用后删除并保护本人和超级管理员。
 
 业务应用使用 OIDC Authorization Code + PKCE S256，验证 state、nonce、签名、iss、aud、exp，以 sub 建立自管会话。企业微信工作台由业务发起标准流程，增加 authsys_workbench=1、prompt=login；中心验证真实平台身份和准入后签发。独立工作台扩展 grant 及小程序 grant 的完整参数见 [工作台](09-wecom-workbench.md)、[多渠道](13-multi-channel-login.md)。中心不签发 Refresh Token。协议签发、会话边界见 [令牌生命周期](11-token-lifecycle.md)。
@@ -35,9 +37,7 @@
 | GET | `/api/v1/person-fields` | 字段配置 |
 | GET | `/api/v1/organizations` | 组织列表 |
 | GET | `/api/v1/organizations/{id}` | 组织详情 |
-| GET | `/api/v1/persons/{id}/organizations` | 组织归属 |
-| PUT | `/api/v1/persons/{id}/organizations/{org}` | 绑定归属 |
-| DELETE | `/api/v1/persons/{id}/organizations/{org}` | 解除归属 |
+| GET | `/api/v1/persons/{id}/organizations` | 有效身份推导的组织归属 |
 | GET | `/api/v1/identity-types` | 身份类型 |
 | GET | `/api/v1/persons/{id}/identities` | 人员身份 |
 | PUT | `/api/v1/persons/{id}/identities/{type}/{org}` | 绑定身份 |
@@ -58,9 +58,7 @@
 | PATCH | `/api/v1/admin/persons/{id}` | 修改人员 |
 | DELETE | `/api/v1/admin/persons/{id}` | 永久删除已停用人员及其登录、授权和关系 |
 | PUT | `/api/v1/admin/persons/{id}/status` | 人员状态 |
-| GET | `/api/v1/admin/persons/{id}/organizations` | 人员归属 |
-| PUT | `/api/v1/admin/persons/{id}/organizations/{org}` | 绑定归属 |
-| DELETE | `/api/v1/admin/persons/{id}/organizations/{org}` | 解除归属 |
+| GET | `/api/v1/admin/persons/{id}/organizations` | 有效身份推导的组织归属 |
 | GET | `/api/v1/admin/person-fields` | 人员字段 |
 | POST | `/api/v1/admin/person-fields` | 新建字段 |
 | PATCH | `/api/v1/admin/person-fields/{id}` | 修改字段 |

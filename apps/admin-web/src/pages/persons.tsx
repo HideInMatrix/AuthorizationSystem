@@ -2,13 +2,16 @@ import {ViewState} from '../components/view-state'
 import {fieldRevision} from '../lib/field-revision'
 import {TableRow,TableCell} from '../components/ui/table'
 import './persons.css'
-import {lazy,useState} from 'react'
+import {lazy,useId,useState} from 'react'
+import {FolderTree} from 'lucide-react'
+import {Label} from '../components/ui/label'
 import {TaskLayout,Inspector,FilterDisclosure} from '../components/task-layout'
 import {Button} from '../components/ui/button'
 import {DatePicker} from '../components/ui/date-picker'
 import {SourceDetails,SourceFilters,useRegistrationFilters,sourceName,methodLabel,grantLabel} from '../components/registration'
 import {LazyView} from '../components/lazy-view'
 const PersonLoginManagement=lazy(()=>import('../components/person-login-management').then(m=>({default:m.PersonLoginManagement})))
+const OrganizationTreePicker=lazy(()=>import('../components/organization-tree-picker').then(m=>({default:m.OrganizationTreePicker})))
 import {Tabs,TabsList,TabsTrigger,TabsContent} from '../components/ui/tabs'
 import {api,useData} from '../lib/api'
 import type {PersonApplication,Person,Field as FieldDef,Me,Organization,IdentityType,RelationType,Identity,Relation,Account} from '../lib/types'
@@ -79,23 +82,42 @@ function PersonDetails({id,me,close,onChange}:{id:string;me:Me;close:()=>void;on
     if(!confirmed)return
     void actions.run(async()=>{await api('/admin/persons/'+id,'DELETE',{confirmId:id});close();onChange()},'人员及账号已删除')
   }
-  const tabs=[['profile','基本资料'],['affiliation','归属'],['identity','身份'],['relations','人员关系'],...(me.kind==='super'?[['applications','应用授权']]:[]),...(can(me,'account.read')?[['account','登录管理']]:[])]
+  const tabs=[['profile','基本资料'],['identity','身份'],['relations','人员关系'],...(me.kind==='super'?[['applications','应用授权']]:[]),...(can(me,'account.read')?[['account','登录管理']]:[])]
   return <Inspector title={detail.data?.name||'人员详情'} description={id} close={close}><Tabs value={tab} onValueChange={setTab}><TabsList>{tabs.map(([key,label])=><TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}</TabsList><TabsContent value={tab}>
   <DataState load={detail}>{p=>tab==='profile'?<><div className="action-row mb-4"><div className="toolbar"><Status value={p.status}/><Refresh onClick={()=>{detail.reload()}}/><span className="note">创建于 {fmt(p.createdAt)}</span></div>{me.kind==='super'&&<ActionGroup ><InlineAction danger={p.status==='active'} disabled={actions.busy} onClick={async()=>{if(await actions.confirm('确认变更人员状态？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/status','PUT',{status:p.status==='active'?'disabled':'active'});detail.reload();onChange()})}}>{p.status==='active'?'停用人员':'启用人员'}</InlineAction>{id!==me.personId&&p.status==='disabled'&&<InlineAction danger disabled={actions.busy} onClick={remove}>删除人员</InlineAction>}</ActionGroup>}</div>
   {editable?<Form key={p.revision+fieldRevision(fields)} onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id,'PATCH',{...personBody(data,fields,p),expectedRevision:p.revision,expectedFields:fieldRevision(fields)});detail.reload();onChange()})}><div className="form-grid">{fields.filter(f=>f.enabled).sort((a,b)=>a.sort-b.sort).map(f=><DynamicInput key={f.id} field={f} person={p}/>)}</div><FormButtons busy={actions.busy}/></Form>:<dl className="kv">{fields.filter(f=>f.enabled).map(f=><div key={f.id} className="contents"><dt>{f.name}</dt><dd>{String(fieldValue(f,p)??'—')}</dd></div>)}</dl>}
   <details className="secondary-details mt-4"><summary>注册与创建来源</summary><SourceDetails data={p}/></details>{fields.some(f=>!f.enabled&&fieldValue(f,p)!==undefined&&fieldValue(f,p)!==null)&&<div className="note mt-3">停用字段的历史资料仍保留，不参与编辑。</div>}
-</>:tab==='affiliation'?<Affiliations id={id} me={me}/>:tab==='identity'?<Identities id={id} me={me}/>:tab==='relations'?<Relations id={id} me={me}/>:tab==='applications'?<PersonApplications id={id}/>:<PersonAccount id={id} me={me} email={p.email} onDelete={id!==me.personId?remove:undefined} onChange={()=>{detail.reload();onChange()}}/>}</DataState></TabsContent></Tabs></Inspector>
+</>:tab==='identity'?<Identities id={id} me={me} onChange={onChange}/>:tab==='relations'?<Relations id={id} me={me}/>:tab==='applications'?<PersonApplications id={id}/>:<PersonAccount id={id} me={me} email={p.email} onDelete={id!==me.personId?remove:undefined} onChange={()=>{detail.reload();onChange()}}/>}</DataState></TabsContent></Tabs></Inspector>
 }
-function Affiliations({id,me}:{id:string;me:Me}){
-  const organizations=useData<Organization[]>('/admin/organizations'),members=useData<string[]>('/admin/persons/'+id+'/organizations'),actions=useActions()
-  const name=(key:string)=>organizations.data?.find(r=>r.id===key)?.name??key
-  return <><h3 className="subheading">直接组织归属</h3><DataState load={members}>{rows=><Table headers={['组织节点','操作']}>{rows.map(org=><TableRow key={org}><TableCell>{name(org)}</TableCell><TableCell>{can(me,'membership.write')&&<InlineAction danger onClick={async()=>{if(await actions.confirm('解除组织归属？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/organizations/'+org,'DELETE');members.reload()})}}>解除</InlineAction>}</TableCell></TableRow>)}</Table>}</DataState>
-  {can(me,'membership.write')&&<Form className="mt-3" onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id+'/organizations/'+value(data,'org'),'PUT');members.reload()})}><Field label="添加归属"><Select name="org" required><SelectItem value="">选择组织</SelectItem>{organizations.data?.map(o=><SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}</Select></Field><FormButtons busy={actions.busy} label="绑定"/></Form>}</>
-}
-function Identities({id,me}:{id:string;me:Me}){
-  const organizations=useData<Organization[]>('/admin/organizations'),identities=useData<Identity[]>('/admin/persons/'+id+'/identities'),types=useData<IdentityType[]>('/admin/identity-types'),actions=useActions()
-  return <><h3 className="subheading">节点身份</h3><DataState load={identities}>{rows=><Table headers={['身份','组织','状态','操作']}>{rows.map(r=><TableRow key={r.identityTypeId+':'+r.organizationId}><TableCell>{r.name}</TableCell><TableCell>{r.organizationName}</TableCell><TableCell><Status value={r.enabled}/></TableCell><TableCell>{can(me,'identity.write')&&<InlineAction danger onClick={async()=>{if(await actions.confirm('删除该身份关联？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/identities/'+r.identityTypeId+'/'+r.organizationId,'DELETE');identities.reload()})}}>移除</InlineAction>}</TableCell></TableRow>)}</Table>}</DataState>
-  {can(me,'identity.write')&&<Form className="mt-3" onSubmit={data=>actions.run(async()=>{await api('/admin/persons/'+id+'/identities/'+value(data,'type')+'/'+value(data,'org'),'PUT');identities.reload()})}><div className="form-grid"><Field label="身份类型"><Select name="type" required><SelectItem value="">选择类型</SelectItem>{types.data?.filter(t=>t.enabled).map(t=><SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</Select></Field><Field label="所在组织"><Select name="org" required><SelectItem value="">选择组织</SelectItem>{organizations.data?.map(o=><SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}</Select></Field></div><FormButtons busy={actions.busy} label="添加身份"/></Form>}</>
+function Identities({id,me,onChange}:{id:string;me:Me;onChange:()=>void}){
+  const editable=can(me,'identity.write')
+  const organizations=useData<Organization[]>(editable?'/admin/organizations':null),identities=useData<Identity[]>('/admin/persons/'+id+'/identities'),types=useData<IdentityType[]>(editable?'/admin/identity-types':null),actions=useActions()
+  const [picking,setPicking]=useState(false),[organization,setOrganization]=useState<Organization|null>(null)
+  const triggerId=useId()
+  return <><h3 className="subheading">节点身份</h3><DataState load={identities}>{rows=><Table headers={['身份','组织','状态','操作']}>{rows.map(r=><TableRow key={r.identityTypeId+':'+r.organizationId}><TableCell>{r.name}</TableCell><TableCell>{r.organizationName}</TableCell><TableCell><Status value={r.enabled}/></TableCell><TableCell>{can(me,'identity.write')&&<InlineAction danger onClick={async()=>{if(await actions.confirm(r.enabled&&!rows.some(i=>i.enabled&&i.organizationId===r.organizationId&&i.identityTypeId!==r.identityTypeId)?'移除最后一个有效身份，将退出该组织。确认移除？':'移除该身份？'))void actions.run(async()=>{await api('/admin/persons/'+id+'/identities/'+r.identityTypeId+'/'+r.organizationId,'DELETE');identities.reload();onChange()})}}>移除</InlineAction>}</TableCell></TableRow>)}</Table>}</DataState>
+  {editable&&<Form className="mt-3" onSubmit={data=>actions.run(async()=>{
+    const type=value(data,'type')
+    if(!type||!organization)throw new Error('请选择身份类型和所在组织。')
+    await api('/admin/persons/'+id+'/identities/'+type+'/'+organization.id,'PUT')
+    identities.reload();onChange()
+  })}>
+    <div className="form-grid">
+      <Field label="身份类型"><Select name="type" required><SelectItem value="">选择类型</SelectItem>{types.data?.filter(t=>t.enabled).map(t=><SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</Select></Field>
+      <div className="field">
+        <Label htmlFor={triggerId} className="leading-5">所在组织</Label>
+        <Button id={triggerId} variant="outline" className="min-w-0 justify-between font-normal" aria-haspopup="dialog" aria-expanded={picking}
+          disabled={actions.busy||!organizations.data?.length} onClick={()=>setPicking(true)}>
+          <span className="truncate" title={organization?.name}>{organization?.name??(organizations.loading?'加载中…':organizations.error?'加载失败':organizations.data?.length?'选择组织':'暂无可选组织')}</span>
+          <FolderTree aria-hidden="true" className="text-muted-foreground"/>
+        </Button>
+        {organizations.error&&<InlineAction onClick={organizations.reload}>重新加载组织</InlineAction>}
+      </div>
+    </div>
+    <FormButtons busy={actions.busy} disabled={!organization} label="添加身份"/>
+  </Form>}
+  {editable&&picking&&organizations.data&&<LazyView label="组织树">
+    <OrganizationTreePicker single title="选择所在组织" organizations={organizations.data} selectedId={organization?.id??null} onConfirm={setOrganization} onClose={()=>setPicking(false)}/>
+  </LazyView>}</>
 }
 function Relations({id,me}:{id:string;me:Me}){
   const [page,setPage]=useState(1),relations=useData<{items:Relation[];total:number}>('/admin/persons/'+id+'/relations?page='+page+'&pageSize=20'),types=useData<RelationType[]>('/admin/relation-types'),actions=useActions()

@@ -43,7 +43,6 @@
 | 409 | ROOT_PROTECTED | 根组织不能删除或移动。 |
 | 409 | ORGANIZATION_CYCLE | 不能移动到自身或后代节点。 |
 | 409 | REFERENCE_CONFLICT | 记录仍被引用，不能删除。 |
-| 409 | IDENTITY_MEMBERSHIP_UNCONFIRMED | 该归属仍存在身份记录，请先处理身份。 |
 | 503 | TREE_INCONSISTENT | 组织树状态异常。 |
 | 409 | TYPE_CODE_EXISTS | 类型编码已存在。 |
 | 409 | TYPE_DISABLED | 类型已停用。 |

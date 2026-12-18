@@ -8,7 +8,7 @@ import { serializeId } from '#src/common/id'
 export type OrganizationErrorCode =
   | 'INVALID_NAME' | 'NOT_FOUND' | 'ROOT_EXISTS' | 'ROOT_REQUIRED'
   | 'ROOT_PROTECTED' | 'ORGANIZATION_CYCLE' | 'REFERENCE_CONFLICT'
-  | 'IDENTITY_MEMBERSHIP_UNCONFIRMED' | 'TREE_INCONSISTENT'
+  | 'TREE_INCONSISTENT'
 
 export class OrganizationError extends Error {
   constructor(readonly code: OrganizationErrorCode) {
@@ -45,7 +45,7 @@ function nameOf(input: string): string {
   return name
 }
 
-/** Transaction-scoped, shared by all organization topology and membership mutations.
+/** Transaction-scoped, shared by all organization topology and identity mutations.
  * Reserve this two-int key for this module. Never acquire it after taking entity row locks.
  */
 async function lockTree(tx: Transaction): Promise<void> {
@@ -140,7 +140,6 @@ export class OrganizationService {
       if (node.parentId === null) throw new OrganizationError('ROOT_PROTECTED')
       // Target row lock blocks concurrent new FK references until the delete commits.
       if (await tx.orm.public.Organization.where({ parentId: id }).select('id').first()
-        || await tx.orm.public.PersonOrganization.where({ organizationId: id }).select('personId').first()
         || await tx.orm.public.PersonIdentity.where({ organizationId: id }).select('personId').first()
         || await tx.orm.public.ApplicationOrgGrant.where({ organizationId: id }).select('appId').first()
         || await tx.orm.public.AdministratorOrg.where({ organizationId: id }).select('accountId').first()) {
@@ -193,43 +192,14 @@ export class OrganizationService {
     return rows.map(row => row.id)
   }
 
-  async bind(source: OperationSource, personId: bigint, organizationId: bigint): Promise<void> {
-    serializeId(personId)
-    serializeId(organizationId)
-    await this.audit.mutate(source, { action: 'membership.add', resourceType: 'person', resourceId: personId, relatedResourceId: organizationId }, async tx => {
-      await lockTree(tx)
-      await requirePerson(tx, personId)
-      await findNode(tx, organizationId)
-      await tx.execute(tx.raw.sql`
-        INSERT INTO public.person_organization (person_id,organization_id,created_at)
-        VALUES (${personId},${organizationId},now()) ON CONFLICT (person_id,organization_id) DO NOTHING
-      `.affectedCount().build())
-    })
-  }
-
-  async unbind(source: OperationSource, personId: bigint, organizationId: bigint): Promise<void> {
-    serializeId(personId)
-    serializeId(organizationId)
-    await this.audit.mutate(source, { action: 'membership.remove', resourceType: 'person', resourceId: personId, relatedResourceId: organizationId }, async tx => {
-      await lockTree(tx)
-      await requirePerson(tx, personId)
-      await findNode(tx, organizationId)
-      const existing = await tx.orm.public.PersonOrganization.where({ personId, organizationId }).first()
-      if (!existing) return
-      // The product rule is still unconfirmed. Do not silently remove or retain related identities on unbind.
-      if (await tx.orm.public.PersonIdentity.where({ personId, organizationId }).select('personId').first()) {
-        throw new OrganizationError('IDENTITY_MEMBERSHIP_UNCONFIRMED')
-      }
-      await tx.orm.public.PersonOrganization.where({ personId, organizationId }).delete()
-    })
-  }
-
   async memberships(personId: bigint): Promise<string[]> {
     serializeId(personId)
     return this.database.client.transaction(async tx => {
       await requirePerson(tx, personId)
-      const rows = await tx.orm.public.PersonOrganization.where({ personId }).select('organizationId').all()
-      return rows.map(row => serializeId(row.organizationId))
+      const rows = await tx.query(tx.raw.sql`SELECT organization_id::text AS id
+        FROM public.active_person_organization WHERE person_id=${personId} ORDER BY organization_id`
+        .returnsRow({id:'pg/text@1'}).build())
+      return rows.map(row => row.id)
     })
   }
 }

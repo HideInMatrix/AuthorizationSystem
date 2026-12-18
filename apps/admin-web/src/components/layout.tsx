@@ -49,7 +49,7 @@ export function Form({onSubmit,children,className=''}:{onSubmit:(data:FormData)=
   function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();void onSubmit(new FormData(e.currentTarget))}
   return <form className={'form '+className} onSubmit={submit}>{children}</form>
 }
-export function FormButtons({busy,label='保存',cancel}:{busy:boolean;label?:string;cancel?:()=>void}){return <div className="form-buttons">{cancel&&<Button type="button" variant="outline" onClick={cancel}>取消</Button>}<Button type="submit" disabled={busy}>{busy&&<LoaderCircle className="animate-spin" size={15}/>} {label}</Button></div>}
+export function FormButtons({busy,disabled=false,label='保存',cancel}:{busy:boolean;disabled?:boolean;label?:string;cancel?:()=>void}){return <div className="form-buttons">{cancel&&<Button type="button" variant="outline" onClick={cancel}>取消</Button>}<Button type="submit" disabled={busy||disabled}>{busy&&<LoaderCircle className="animate-spin" size={15}/>} {label}</Button></div>}
 export function CreateButton({onClick,label='新建',compact=false}:{onClick:()=>void;label?:string;compact?:boolean}){return compact?<InlineAction onClick={onClick}><Plus size={14} aria-hidden="true"/>{label}</InlineAction>:<Button onClick={onClick}><Plus size={16}/>{label}</Button>}
 export function Refresh({onClick}:{onClick:()=>void}){return <InlineAction onClick={onClick}><RefreshCw size={14} aria-hidden="true"/>刷新</InlineAction>}
 export const value=(data:FormData,key:string)=>String(data.get(key)??'')

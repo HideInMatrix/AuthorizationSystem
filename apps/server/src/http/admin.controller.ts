@@ -94,9 +94,9 @@ export class AdminController{
         UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id)
        , filtered AS (
       SELECT p.id FROM public.person p
-      WHERE (${superAdmin} OR EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=p.id))
+      WHERE (${superAdmin} OR EXISTS(SELECT 1 FROM public.active_person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=p.id))
       AND (${personId}='' OR p.id=NULLIF(${personId},'')::bigint)
-      AND (${directOrg}='' OR EXISTS(SELECT 1 FROM public.person_organization m WHERE m.person_id=p.id AND m.organization_id=NULLIF(${directOrg},'')::bigint))
+      AND (${directOrg}='' OR EXISTS(SELECT 1 FROM public.active_person_organization m WHERE m.person_id=p.id AND m.organization_id=NULLIF(${directOrg},'')::bigint))
       AND (${registeredApp}='' OR (p.creation_method='registration' AND p.created_app_id::text=${registeredApp}))
       AND (${createdApp}='' OR p.created_app_id::text=${createdApp})
       AND (${method}='' OR (p.creation_method='registration' AND p.registration_method=${method}))
@@ -158,16 +158,6 @@ export class AdminController{
     for(const organizationId of all)try{await this.access.requireAdministrator(c.principal.accountId,'organization.read',{organizationId:parseId(organizationId)});results.push(organizationId)}catch{/* Outside assigned scope */}
     return results
   }
-  @Put('persons/:id/organizations/:org')
-  async bind(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string){
-    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'membership.write',{personId,organizationId})
-    await this.org.bind(c.source,personId,organizationId);return {ok:true}
-  }
-  @Delete('persons/:id/organizations/:org')
-  async unbind(@Headers('authorization') h:string,@Param('id') id:string,@Param('org') org:string){
-    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'membership.write',{personId,organizationId})
-    await this.org.unbind(c.source,personId,organizationId);return {ok:true}
-  }
   @Get('person-fields')
   async fields(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.persons.listFields()}
   @Post('person-fields')
@@ -203,11 +193,17 @@ export class AdminController{
     return visible}
   @Put('persons/:id/identities/:type/:org')
   async addIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){
-    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'identity.write',{personId,organizationId});await this.affiliation.addIdentity(c.source,personId,parseId(type),organizationId);return {ok:true}
+    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'identity.write',{personId,organizationId})
+    await this.affiliation.addIdentity(c.source,personId,parseId(type),organizationId,
+      tx=>this.access.requireAdministrator(c.principal.accountId,'identity.write',{personId,organizationId},tx))
+    return {ok:true}
   }
   @Delete('persons/:id/identities/:type/:org')
   async removeIdentity(@Headers('authorization') h:string,@Param('id') id:string,@Param('type') type:string,@Param('org') org:string){
-    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'identity.write',{personId,organizationId});await this.affiliation.removeIdentity(c.source,personId,parseId(type),organizationId);return {ok:true}
+    const personId=parseId(id),organizationId=parseId(org),c=await this.auth.admin(h,'identity.write',{personId,organizationId})
+    await this.affiliation.removeIdentity(c.source,personId,parseId(type),organizationId,
+      tx=>this.access.requireAdministrator(c.principal.accountId,'identity.write',{personId,organizationId},tx))
+    return {ok:true}
   }
   @Get('relation-types')
   async relationTypes(@Headers('authorization') h:string){await this.auth.adminIdentity(h);return this.affiliation.listRelationTypes(true)}

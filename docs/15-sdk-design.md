@@ -12,7 +12,11 @@ Java 版使用 OkHttp 和 Jackson 访问业务 API，使用 Nimbus OAuth 2.0 SDK
 
 ## 目录与契约
 
-sdk/typescript/src/index.ts 为客户端、传输、令牌与资源接口；user-auth.ts 为用户认证、签名验证、UserInfo 和令牌撤销；nestjs.ts 为动态模块；contract.ts 由 scripts/generate.mjs 读取服务端编译后的 OpenAPI 生成（18 个业务操作、1 个工作台启动操作），check:contract 检测漂移。所有 ID 为字符串；人员投影中未授权字段可省略；动态新增要求字段版本，动态更新要求资料与字段版本。创建和匹配遵循服务端现有语义，不把匹配视为认证。业务 API 返回 data 或抛出结构化 AuthError，OAuth 标准错误不按 VO 解析。只使用当前公开业务路径，不提供管理员凭证功能。
+sdk/typescript/src/index.ts 为客户端、传输、令牌与资源接口；user-auth.ts 为用户认证、签名验证、UserInfo 和令牌撤销；nestjs.ts 为动态模块；contract.ts 由 scripts/generate.mjs 读取服务端编译后的 OpenAPI 生成（16 个业务操作、1 个工作台启动操作），check:contract 检测漂移。所有 ID 为字符串；人员投影中未授权字段可省略；动态新增要求字段版本，动态更新要求资料与字段版本。创建和匹配遵循服务端现有语义，不把匹配视为认证。业务 API 返回 data 或抛出结构化 AuthError，OAuth 标准错误不按 VO 解析。只使用当前公开业务路径，不提供管理员凭证功能。
+
+## 子应用请求身份
+
+两套 SDK 都可从当前会话刷新 UserInfo 并校验组织与身份。见[身份选择规范](17-identity-context.md)。组织接口保留 memberships 查询，写入统一通过 identities.bind 和 identities.unbind 完成。
 
 ## 令牌、传输与并发
 
@@ -24,7 +28,7 @@ sdk/typescript/src/index.ts 为客户端、传输、令牌与资源接口；user
 
 ## 验收
 
-契约生成及漂移检查、TS 编译、真实 HTTP mock 并发/过期/401/403/409/超时/重定向、NestJS register/registerAsync 注入测试；隔离数据库启动实际中心，使用未登记回调地址的机密客户端测试全部 18 个业务操作、动态字段版本冲突、无权限字段省略、权限即时撤销及密钥轮换失效。独立工作台启动和交换提供 SDK 方法；平台真实联调尚未进行。测试按项目约定存于本地 tests/sdk。未修改开发数据库。
+契约生成及漂移检查、TS 编译、真实 HTTP mock 并发/过期/401/403/409/超时/重定向、NestJS register/registerAsync 注入测试；隔离数据库启动实际中心，使用未登记回调地址的机密客户端测试全部 16 个业务操作、动态字段版本冲突、无权限字段省略、权限即时撤销及密钥轮换失效。独立工作台启动和交换提供 SDK 方法；平台真实联调尚未进行。测试按项目约定存于本地 tests/sdk。未修改开发数据库。
 
 本地独立 npm tarball 安装、CommonJS require、ESM 命名导入及 TypeScript 负向类型测试（数字 ID、缺少动态字段版本、非法关系方向）均通过。
 

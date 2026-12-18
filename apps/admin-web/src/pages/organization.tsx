@@ -40,7 +40,7 @@ export function OrganizationPage({me}:{me:Me}){
      <div className="min-w-0"><Button className="organization-back" variant="ghost" size="sm" onClick={()=>{setMobileDetail(false);requestAnimationFrame(()=>scrollRef.current?.querySelector<HTMLElement>('[role=tree]')?.focus({preventScroll:true}))}}><ArrowLeft size={15}/>返回组织树</Button><div className="organization-node-name"><Folder size={21} aria-hidden="true"/><h2>{active.name}</h2></div><p className="note mt-1">创建于 {fmt(active.createdAt)}</p></div>
      {editable&&<ActionGroup><Button variant="outline" size="default" onClick={()=>setEditor('edit')}>编辑节点</Button><CreateButton label="新建下级节点" onClick={()=>{revealParent(active.id);setEditor('create')}}/></ActionGroup>}
     </header><div className="organization-detail-scroll" ref={detailRef}>
-     <div className="organization-members"><div className="organization-members-heading"><Users size={17} aria-hidden="true"/><h3>直属成员</h3></div><p className="note mb-3">仅展示直接归属于当前节点的人员，不包含下级组织成员。</p>
+     <div className="organization-members"><div className="organization-members-heading"><Users size={17} aria-hidden="true"/><h3>直属成员</h3></div><p className="note mb-3">按本节点的有效身份去重，不含下级组织。</p>
       {readMembers?<OrganizationMembers key={active.id+':'+memberVersion} organizationId={active.id}/>:<ViewState kind="forbidden" message="无人员读取权限"/>}
      </div>
     </div></>:<ViewState kind="selection" message="请选择组织节点"/>}

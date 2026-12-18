@@ -584,7 +584,7 @@
     "execute": [
       {
         "description": "create table \"identity_type\"",
-        "sql": "CREATE TABLE \"public\".\"identity_type\" (\n  \"code\" text NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"enabled\" bool NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"name\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "sql": "CREATE TABLE \"public\".\"identity_type\" (\n  \"code\" text NOT NULL,\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"enabled\" bool NOT NULL,\n  \"id\" int8 NOT NULL,\n  \"name\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"identity_type_reserved_code_35d68cde\" CHECK (code <> 'all')\n)",
         "params": []
       }
     ],
@@ -992,55 +992,6 @@
         "expectation": {
           "expects": "present",
           "object": "table \"person_identity\""
-        }
-      }
-    ]
-  },
-  {
-    "id": "table.person_organization",
-    "label": "Create table \"person_organization\"",
-    "summary": "Creates table \"person_organization\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "table",
-        "name": "person_organization"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure table \"person_organization\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "table \"person_organization\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create table \"person_organization\"",
-        "sql": "CREATE TABLE \"public\".\"person_organization\" (\n  \"created_at\" timestamptz(3) NOT NULL,\n  \"organization_id\" int8 NOT NULL,\n  \"person_id\" int8 NOT NULL,\n  PRIMARY KEY (\"person_id\", \"organization_id\")\n)",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify table \"person_organization\" exists",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization\"",
-          "r",
-          "p"
-        ],
-        "expectation": {
-          "expects": "present",
-          "object": "table \"person_organization\""
         }
       }
     ]
@@ -3593,150 +3544,6 @@
     ]
   },
   {
-    "id": "index.person_organization.person_organization_organization_id_idx_1a5cd3f5",
-    "label": "Create index \"person_organization_organization_id_idx_1a5cd3f5\" on \"person_organization\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "person_organization_organization_id_idx_1a5cd3f5",
-        "table": "person_organization"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"person_organization_organization_id_idx_1a5cd3f5\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization_organization_id_idx_1a5cd3f5\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"person_organization_organization_id_idx_1a5cd3f5\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"person_organization_organization_id_idx_1a5cd3f5\"",
-        "sql": "CREATE INDEX \"person_organization_organization_id_idx_1a5cd3f5\" ON \"public\".\"person_organization\" (\"organization_id\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"person_organization_organization_id_idx_1a5cd3f5\" exists on \"person_organization\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization_organization_id_idx_1a5cd3f5\"",
-          "i",
-          "I",
-          "\"public\".\"person_organization\"",
-          "btree",
-          "[\"organization_id\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "index.person_organization.person_organization_organization_id_person_id_idx_d8193ada",
-    "label": "Create index \"person_organization_organization_id_person_id_idx_d8193ada\" on \"person_organization\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "person_organization_organization_id_person_id_idx_d8193ada",
-        "table": "person_organization"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"person_organization_organization_id_person_id_idx_d8193ada\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization_organization_id_person_id_idx_d8193ada\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"person_organization_organization_id_person_id_idx_d8193ada\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"person_organization_organization_id_person_id_idx_d8193ada\"",
-        "sql": "CREATE INDEX \"person_organization_organization_id_person_id_idx_d8193ada\" ON \"public\".\"person_organization\" (\"organization_id\", \"person_id\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"person_organization_organization_id_person_id_idx_d8193ada\" exists on \"person_organization\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization_organization_id_person_id_idx_d8193ada\"",
-          "i",
-          "I",
-          "\"public\".\"person_organization\"",
-          "btree",
-          "[\"organization_id\",\"person_id\"]"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "index.person_organization.person_organization_person_id_idx_a46b3a83",
-    "label": "Create index \"person_organization_person_id_idx_a46b3a83\" on \"person_organization\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "person_organization_person_id_idx_a46b3a83",
-        "table": "person_organization"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"person_organization_person_id_idx_a46b3a83\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization_person_id_idx_a46b3a83\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"person_organization_person_id_idx_a46b3a83\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"person_organization_person_id_idx_a46b3a83\"",
-        "sql": "CREATE INDEX \"person_organization_person_id_idx_a46b3a83\" ON \"public\".\"person_organization\" (\"person_id\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"person_organization_person_id_idx_a46b3a83\" exists on \"person_organization\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"person_organization_person_id_idx_a46b3a83\"",
-          "i",
-          "I",
-          "\"public\".\"person_organization\"",
-          "btree",
-          "[\"person_id\"]"
-        ]
-      }
-    ]
-  },
-  {
     "id": "index.person_relation.person_relation_from_person_id_idx_00553a32",
     "label": "Create index \"person_relation_from_person_id_idx_00553a32\" on \"person_relation\"",
     "operationClass": "additive",
@@ -5425,110 +5232,6 @@
     ]
   },
   {
-    "id": "foreignKey.person_organization.person_organization_person_id_fkey",
-    "label": "Add foreign key \"person_organization_person_id_fkey\" on \"person_organization\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "person_organization_person_id_fkey",
-        "table": "person_organization"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"person_organization_person_id_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "person_organization_person_id_fkey",
-          "public",
-          "\"public\".\"person_organization\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"person_organization_person_id_fkey\" on \"person_organization\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"person_organization_person_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"person_organization\"\nADD CONSTRAINT \"person_organization_person_id_fkey\"\nFOREIGN KEY (\"person_id\")\nREFERENCES \"public\".\"person\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"person_organization_person_id_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "person_organization_person_id_fkey",
-          "public",
-          "\"public\".\"person_organization\"",
-          "f",
-          "[\"person_id\"]",
-          "\"public\".\"person\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "foreignKey.person_organization.person_organization_organization_id_fkey",
-    "label": "Add foreign key \"person_organization_organization_id_fkey\" on \"person_organization\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "foreignKey",
-        "name": "person_organization_organization_id_fkey",
-        "table": "person_organization"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure FK \"person_organization_organization_id_fkey\" does not exist",
-        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
-        "params": [
-          "person_organization_organization_id_fkey",
-          "public",
-          "\"public\".\"person_organization\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "FK \"person_organization_organization_id_fkey\" on \"person_organization\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "add FK \"person_organization_organization_id_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"person_organization\"\nADD CONSTRAINT \"person_organization_organization_id_fkey\"\nFOREIGN KEY (\"organization_id\")\nREFERENCES \"public\".\"organization\" (\"id\")\nON DELETE RESTRICT"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify FK \"person_organization_organization_id_fkey\" exists with the planned columns, referenced table and actions",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
-        "params": [
-          "person_organization_organization_id_fkey",
-          "public",
-          "\"public\".\"person_organization\"",
-          "f",
-          "[\"organization_id\"]",
-          "\"public\".\"organization\"",
-          "[\"id\"]",
-          "r",
-          "a"
-        ]
-      }
-    ]
-  },
-  {
     "id": "foreignKey.person_relation.person_relation_relation_type_id_fkey",
     "label": "Add foreign key \"person_relation_relation_type_id_fkey\" on \"person_relation\"",
     "operationClass": "additive",
@@ -5787,5 +5490,21 @@
         ]
       }
     ]
+  },
+  {
+    "id": "activePersonOrganization",
+    "label": "Derive direct memberships from enabled identities",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "Create the read-only membership view",
+        "sql": "CREATE VIEW public.active_person_organization AS\n            SELECT DISTINCT i.person_id, i.organization_id\n            FROM public.person_identity i\n            JOIN public.identity_type t ON t.id = i.identity_type_id\n            WHERE t.enabled"
+      }
+    ],
+    "postcheck": []
   }
 ]

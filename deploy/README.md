@@ -1,6 +1,6 @@
 # 生产部署
 
-> v0.2.16 沿用 v0.2.14 的数据库契约，无需为本次服务端认证接入调整重新初始化。v0.2.14 采用人员即账号契约，登录名及个人密码哈希均非空，取消全局初始密码与独立账号开通接口。从 v0.2.13 或更早版本切换时，先备份并使用新的专用空数据库初始化；不支持旧库原地迁移，不自动清理业务数据。已经按 v0.2.14 当前契约初始化的数据库无需再次初始化。
+> v0.2.17 由有效节点身份推导组织归属。开发阶段请使用专用空数据库初始化，不支持旧库原地升级。
 
 > **第三方应用接入变更：** 本版仅允许机密客户端。原公开客户端及小程序直接向授权中心发起认证的方式不再受支持，不自动转换旧配置或清理数据。升级前须将相关第三方应用改为业务后端接入，保存机密客户端协议配置并安全获取 Client Secret；纯服务端及小程序无需回调地址。内置认证中心登录不受此限制。TypeScript SDK 仍以源码和本地 npm 安装包交付，尚未发布 npm registry。
 
@@ -20,7 +20,7 @@
 ```yaml
 services:
   authorization-system:
-    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.16
+    image: ghcr.io/hideinmatrix/authorizationsystem:v0.2.17
     container_name: authorization-system
     restart: unless-stopped
     env_file:
@@ -90,7 +90,7 @@ OIDC_SIGNING_JWK=实际Base64URL编码私有JWK
 使用独立生产环境文件 /srv/authsys/production.env，数据库和 Redis 预先配置。若使用 --network host，必须显式设置 HOST=127.0.0.1、OIDC_TRUST_PROXY=loopback。
 
 ```bash
-IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.16
+IMAGE=ghcr.io/hideinmatrix/authorizationsystem:v0.2.17
 docker pull "$IMAGE"
 docker run -d --name authorization-system-app --restart unless-stopped \
   --network host --env-file /srv/authsys/production.env -e HOST=127.0.0.1 "$IMAGE"

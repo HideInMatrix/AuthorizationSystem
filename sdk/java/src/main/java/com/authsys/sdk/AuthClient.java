@@ -128,8 +128,6 @@ public final class AuthClient {
         public List<Organization> list() { return call(APP_ORGANIZATION_LIST); }
         public Organization get(String id) { return call(APP_ORGANIZATION_READ, id); }
         public List<String> memberships(String id) { return call(APP_MEMBERSHIP_READ, id); }
-        public Ok bind(String id, String org) { return call(APP_MEMBERSHIP_ADD, id, org); }
-        public Ok unbind(String id, String org) { return call(APP_MEMBERSHIP_REMOVE, id, org); }
     }
 
     public final class Identities {

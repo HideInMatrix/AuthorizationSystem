@@ -1,8 +1,9 @@
 import {randomBytes} from 'node:crypto'
 import type * as OIDC from 'openid-client'
 import {AuthError,type AuthClientOptions,type PersonInput,type WorkbenchInput} from './index.js'
+import type {NodeIdentity} from './identity-context.js'
 
-export type UserProfile={sub:string;[key:string]:unknown}
+export type UserProfile={sub:string;identities?:readonly NodeIdentity[];[key:string]:unknown}
 export type UserSession={sub:string;accessToken:string;expiresAt:number;profile:UserProfile}
 export type LoginChallenge={authorizationUrl:string;redirectUri:string;state:string;nonce:string;verifier:string;expiresAt:number}
 export type WorkbenchChallenge={authorizationUrl:string;state:string;nonce:string;expiresAt:number}

@@ -133,7 +133,7 @@ class AuthClientTest {
         for (String state : List.of("401", "403", "409", "busy")) {
             mode = state;
             int before = requests.size();
-            var e = assertThrows(AuthError.class, () -> sdk.organizations().unbind(ID, "2"));
+            var e = assertThrows(AuthError.class, () -> sdk.identities().unbind(ID, "3", "2"));
             assertEquals(before + 1, requests.size());
             if (!state.equals("busy")) {
                 assertEquals(BUSINESS, e.kind());

@@ -18,8 +18,10 @@ import {AccessError} from '#src/common/errors'
 export {AccessError} from '#src/common/errors'
 import {authenticationRegistry} from '#src/authentication/registry'
 import {identityKey,type IdentityKey} from '#src/authentication/contracts'
-export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','membership.add','membership.remove','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove'] as const
-export const ADMIN_CAPABILITIES=['organization.read','organization.write','person.read','person.write','membership.write','identity.write','relation.write','account.read','account.write','audit.read','session.revoke'] as const
+export const OPERATIONS=['person.create','person.list','person.read','person.update','person.field.read','organization.list','organization.read','membership.read','identity.type.read','identity.read','identity.add','identity.remove','relation.type.read','relation.read','relation.create','relation.remove'] as const
+// Identity writes can change admission across applications. Only trusted backends may perform them.
+export const requiresServiceToken=(operation:string)=>operation==='identity.add'||operation==='identity.remove'
+export const ADMIN_CAPABILITIES=['organization.read','organization.write','person.read','person.write','identity.write','relation.write','account.read','account.write','audit.read','session.revoke'] as const
 function nameOf(value:string){if(typeof value!=='string'||!value.trim()||value.length>200||value.includes('\u0000'))throw new AccessError('INVALID_NAME');return value.trim()}
 function urlOf(value:unknown):string|null{
   if(value===undefined||value===null||value==='')return null
@@ -222,7 +224,7 @@ export class AccessService {
     await this.getApp(appId)
     const rows=await this.db.client.query(this.db.client.raw.sql`
       WITH RECURSIVE ancestors(person_id,org_id) AS (
-        SELECT person_id,organization_id FROM public.person_organization
+        SELECT person_id,organization_id FROM public.active_person_organization
         UNION SELECT n.person_id,o.parent_id FROM ancestors n JOIN public.organization o ON o.id=n.org_id WHERE o.parent_id IS NOT NULL
       ), members AS (
         SELECT p.id::text AS "personId", COALESCE(CASE WHEN p.creation_method='registration' THEN p.created_app_id::text END,'') AS "registeredAppId", COALESCE(CASE WHEN p.creation_method='registration' THEN p.registration_method END,'') AS "registrationMethod",
@@ -263,7 +265,7 @@ export class AccessService {
     const account=person
     const manual=await this.db.client.orm.public.ApplicationPersonGrant.where({personId}).all(),automatic=await this.db.client.orm.public.ApplicationAutoGrant.where({personId}).all()
     const rows=await this.db.client.query(this.db.client.raw.sql`
-      WITH RECURSIVE ancestors(id) AS (SELECT organization_id FROM public.person_organization WHERE person_id=${personId}
+      WITH RECURSIVE ancestors(id) AS (SELECT organization_id FROM public.active_person_organization WHERE person_id=${personId}
       UNION SELECT o.parent_id FROM ancestors n JOIN public.organization o ON o.id=n.id WHERE o.parent_id IS NOT NULL)
       SELECT g.app_id::text AS id,min(g.created_at)::text AS at FROM public.application_org_grant g JOIN ancestors n ON n.id=g.organization_id GROUP BY g.app_id
     `.returnsRow({id:'pg/text@1',at:'pg/text@1'}).build())
@@ -327,7 +329,7 @@ export class AccessService {
       `.returnsRow({status:'pg/text@1',deleted:'pg/bool@1',permitted:'pg/bool@1',admitted:'pg/bool@1'}).build())
       :await db.query(db.raw.sql`
         WITH RECURSIVE member_nodes(id) AS (
-          SELECT m.organization_id FROM public.person_organization m WHERE m.person_id=${accountId}
+          SELECT m.organization_id FROM public.active_person_organization m WHERE m.person_id=${accountId}
           UNION SELECT o.parent_id FROM public.organization o JOIN member_nodes n ON o.id=n.id WHERE o.parent_id IS NOT NULL
         )
         SELECT a.status,a.auth_config ? 'deletedAt' AS deleted,
@@ -346,7 +348,8 @@ export class AccessService {
     const row=rows[0]
     if(!row||row.deleted)throw new AccessError('NOT_FOUND')
     const app={id:serializeId(appId),status:row.status}
-    return {app,admitted:row.admitted,permitted:row.admitted&&row.permitted}
+    const tokenAllowed=accountId===undefined||!requiresServiceToken(operation)
+    return {app,admitted:row.admitted,permitted:tokenAllowed&&row.admitted&&row.permitted}
   }
   async requireOperation(appId:bigint,operation:string,accountId?:bigint,tx?:Transaction){
     const {app,permitted}=await this.operationDecision(appId,operation,accountId,tx)
@@ -460,7 +463,7 @@ export class AccessService {
         SELECT organization_id FROM public.administrator_org WHERE account_id=${accountId}
         UNION SELECT o.id FROM public.organization o JOIN scope s ON o.parent_id=s.id
       ) SELECT 1 AS allowed WHERE (${org}::bigint=0 OR EXISTS(SELECT 1 FROM scope WHERE id=${org}))
-        AND (${person}::bigint=0 OR EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=${person}))
+        AND (${person}::bigint=0 OR EXISTS(SELECT 1 FROM public.active_person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=${person}))
     `.returnsRow({allowed:'pg/int4@1'}).build())
     if(!rows.length)throw new AccessError('FORBIDDEN')
     return admin

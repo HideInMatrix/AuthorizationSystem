@@ -17,7 +17,7 @@ PostgreSQL + Prisma 8。单集团、单组织树、统一人员主体。实体 I
 | `person_field_value` | person_id, field_id, cipher | 非空自定义字段值，独立 AES-GCM 密文 |
 | `person_unique_value` | field_id, value_key, person_id | HMAC 唯一登记 |
 | `organization` | id, parent_id?, name, created_at, updated_at | 单根组织树 |
-| `person_organization` | person_id, organization_id, created_at | 直接组织归属 |
+| `active_person_organization`（只读视图） | person_id, organization_id | 按有效身份去重的直接归属 |
 | `identity_type` | id, code, name, enabled, created_at, updated_at | 动态身份类型 |
 | `person_identity` | person_id, identity_type_id, organization_id, created_at | 人员在具体节点的身份 |
 | `relation_type` | id, code, forward_name, reverse_name, enabled, created_at, updated_at | 有向关系类型 |
@@ -48,7 +48,7 @@ PostgreSQL + Prisma 8。单集团、单组织树、统一人员主体。实体 I
 
 ## 4. 组织、身份和关系
 
-组织为单根有向树，禁止自引用及环，移动和删除由服务端事务保护。person_organization 表示直接归属，person_identity 表示某一组织节点上的动态身份，两者独立，不自动同步。person_relation 为有向关系，类型及起终点唯一，支持双向投影，不引入专属关系权限。
+组织为单根有向树，禁止自引用及环，移动和删除由服务端事务保护。person_identity 记录节点身份。视图 active_person_organization 仅选择身份类型启用的人员与节点组合并去重。停用类型保留身份历史，重新启用后恢复归属。身份编码 all 保留给[子应用汇总查询](17-identity-context.md)。person_relation 为有向关系，类型及起终点唯一，支持双向投影，不引入专属关系权限。
 
 ## 5. 应用授权和认证
 

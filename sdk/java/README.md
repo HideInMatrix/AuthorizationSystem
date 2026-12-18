@@ -1,6 +1,6 @@
 # AuthorizationSystem Java SDK
 
-`com.authsys:authsys-sdk:0.1.0` 面向 Java 17+ 服务端，对应授权中心 v0.2.16。使用 JDK 21 及 `--release 17` 构建和测试。同步 API，可直接在普通 Java 或 Spring 中使用。仅用于持有机密客户端凭证的业务后端。
+`com.authsys:authsys-sdk:0.1.0` 面向 Java 17+ 服务端，对应授权中心 v0.2.17。使用 JDK 21 及 `--release 17` 构建和测试。同步 API，可直接在普通 Java 或 Spring 中使用。仅用于持有机密客户端凭证的业务后端。
 
 ## 安装
 
@@ -71,7 +71,7 @@ AuthClient authClient(org.springframework.core.env.Environment env) {
 | 入口 | 方法 |
 | --- | --- |
 | `auth.persons()` | `list()`、`list(page, pageSize)`、`get(id)`、`createOrMatch(input)`、`update(id, patch)`、`fields()` |
-| `auth.organizations()` | `list()`、`get(id)`、`memberships(id)`、`bind(id, org)`、`unbind(id, org)` |
+| `auth.organizations()` | `list()`、`get(id)`、`memberships(id)` |
 | `auth.identities()` | `types()`、`list(id)`、`bind(id, type, org)`、`unbind(id, type, org)` |
 | `auth.relations()` | `types()`、`list(id)`、`list(id, filter)`、`create(id, input)`、`remove(id, relation)` |
 | `auth.wecom()` | `startWorkbench(redirectUri, nonce)` |
@@ -154,3 +154,18 @@ pnpm test:sdk:java      # 构建服务端、检查契约、运行 Java 测试并
 ```
 
 独立构建可在 `sdk/java` 执行 `./gradlew clean bundleSdk`，Windows 使用 `gradlew.bat clean bundleSdk`。产物为 `build/distributions/authsys-sdk-0.1.0.zip`，包含 SDK JAR、源码 JAR、Maven POM、Gradle 元数据和接入说明。Gradle Wrapper 已固定发行包校验值。
+
+## 业务请求的组织与身份
+
+开启 UserInfo 返回身份后，在子应用的 Filter 或 Spring MVC 拦截器中调用以下代码。session 来自后端会话，headers 为保留重复值的 `Map<String, List<String>>`，例如 Spring HttpHeaders。前端传 `X-Organization-Id` 和 `X-Identity-Code`。
+
+```java
+var guard = new IdentityInterceptor(auth.user());
+var context = guard.intercept(session, method, headers);
+// 把 context 存入本次请求。按 sub()、organizationId()、identities() 执行业务授权。
+
+var noticeGuard = new IdentityInterceptor(auth.user(), true); // 仅挂在允许汇总的 GET 接口
+var choices = IdentityContext.identitiesForOrganization(auth.user().profile(session), "101");
+```
+
+拦截器每次按会话读取 UserInfo。校验失败抛出 AuthError，终止业务处理。手动集成可用 `IdentityContext.resolve(verifiedProfile, method, headers, allowAll)`。详见[子应用规范](../../docs/17-identity-context.md)。归属改为只读，维护身份使用 `auth.identities().bind(personId, typeId, orgId)` 和 `unbind`。

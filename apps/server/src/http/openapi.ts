@@ -4,7 +4,7 @@ import {dirname,join} from 'node:path'
 import type {IncomingMessage,ServerResponse} from 'node:http'
 import {authenticationRegistry} from '#src/authentication/registry'
 import {LOGIN_CHANNELS,REGISTRATION_METHODS,CREATION_METHODS} from '#src/access/channel-policy'
-import {OPERATIONS,ADMIN_CAPABILITIES} from '#src/access/access.service'
+import {OPERATIONS,ADMIN_CAPABILITIES,requiresServiceToken} from '#src/access/access.service'
 
 type Schema=Record<string,unknown>
 const str:Schema={type:'string'},bool:Schema={type:'boolean'},integer:Schema={type:'integer'},date:Schema={type:'string',format:'date-time'}
@@ -92,7 +92,8 @@ const input=ref('PersonInput'),match=ref('PersonMatch'),relationInput=ref('Relat
 const list=(s:Schema)=>obj({items:arr(s)})
 const totalList=(s:Schema)=>obj({items:arr(s),total:{type:'integer',minimum:0}})
 function app(method:Method,path:string,operation:string,summary:string,result:Schema,body?:Schema,query:unknown[]=[]){
- route(method,'/v1'+path,'app_'+operation.replaceAll('.','_'),summary,result,body,query,'应用操作授权：'+operation+'；用户令牌还须满足应用准入。人员字段按配置过滤。')
+ const rule=requiresServiceToken(operation)?'仅允许应用服务令牌。':'用户令牌还须满足应用准入。人员字段按配置过滤。'
+ route(method,'/v1'+path,'app_'+operation.replaceAll('.','_'),summary,result,body,query,'应用操作授权：'+operation+'。'+rule)
 }
 app('post','/persons','person.create','创建或匹配人员（新增必须提供个人密码）',match,{...optional({...personFields,expectedFields:str,password}),dependentRequired:{extraFields:['expectedFields']}})
 app('get','/persons','person.list','人员列表',list(project),undefined,paging)
@@ -101,13 +102,11 @@ app('patch','/persons/{id}','person.update','修改人员',project,ref('PersonPa
 app('get','/person-fields','person.field.read','字段配置',arr(ref('AppField')))
 app('get','/organizations','organization.list','组织列表',arr(org))
 app('get','/organizations/{id}','organization.read','组织详情',org)
-app('get','/persons/{id}/organizations','membership.read','组织归属',arr(id))
-app('put','/persons/{id}/organizations/{org}','membership.add','绑定归属',ok)
-app('delete','/persons/{id}/organizations/{org}','membership.remove','解除归属',ok)
+app('get','/persons/{id}/organizations','membership.read','有效身份推导的组织归属',arr(id))
 app('get','/identity-types','identity.type.read','身份类型',arr(ref('IdentityType')))
 app('get','/persons/{id}/identities','identity.read','人员身份',arr(identity))
-app('put','/persons/{id}/identities/{type}/{org}','identity.add','绑定身份',ok)
-app('delete','/persons/{id}/identities/{type}/{org}','identity.remove','移除身份',ok)
+app('put','/persons/{id}/identities/{type}/{org}','identity.add','绑定身份（仅应用凭证）',ok)
+app('delete','/persons/{id}/identities/{type}/{org}','identity.remove','移除身份（仅应用凭证）',ok)
 app('get','/relation-types','relation.type.read','关系类型',arr(ref('RelationType')))
 app('get','/persons/{id}/relations','relation.read','人员关系',arr(relation),undefined,relQuery)
 app('post','/persons/{id}/relations','relation.create','建立关系',ref('RelationMatch'),relationInput)
@@ -125,9 +124,7 @@ admin('get','/persons/{id}','person','人员详情',ref('AdminPersonDetail'))
 admin('patch','/persons/{id}','updatePerson','修改人员',person,obj({...personFields,expectedFields:str,expectedRevision:str},['expectedFields','expectedRevision']))
 admin('delete','/persons/{id}','deletePerson','永久删除已停用人员及其登录、授权和关系',ok,obj({confirmId:id}))
 admin('put','/persons/{id}/status','personStatus','人员状态',ok,obj({status}))
-admin('get','/persons/{id}/organizations','memberships','人员归属',arr(id))
-admin('put','/persons/{id}/organizations/{org}','bind','绑定归属',ok)
-admin('delete','/persons/{id}/organizations/{org}','unbind','解除归属',ok)
+admin('get','/persons/{id}/organizations','memberships','有效身份推导的组织归属',arr(id))
 admin('get','/person-fields','fields','人员字段',arr(ref('Field')))
 admin('post','/person-fields','createField','新建字段',ref('Field'),obj({code,...fieldMutable},['code','name','type']))
 admin('patch','/person-fields/{id}','updateField','修改字段',ref('Field'),obj({...fieldPatch,expectedUpdatedAt:date},['expectedUpdatedAt']))

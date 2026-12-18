@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee/contract';
-import endContract from '../../snapshots/87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/71af7101b0bab4b121d93ee94610d0078342af5b216c3c10d47166838f635c9f/contract';
+import endContract from '../../snapshots/71af7101b0bab4b121d93ee94610d0078342af5b216c3c10d47166838f635c9f/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -8,6 +8,7 @@ import {
   col,
   lit,
   primaryKey,
+  rawSql,
   sql,
 } from '@prisma/orm-postgres/migration';
 
@@ -235,7 +236,10 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
         ],
-        constraints: [primaryKey(['id'])],
+        constraints: [
+          primaryKey(['id']),
+          checkExpression('identity_type_reserved_code_35d68cde', sql`code <> 'all'`),
+        ],
       }),
       this.createTable({
         schema: 'public',
@@ -408,19 +412,6 @@ export default class M extends Migration<never, End> {
           col('person_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
         ],
         constraints: [primaryKey(['person_id', 'identity_type_id', 'organization_id'])],
-      }),
-      this.createTable({
-        schema: 'public',
-        table: 'person_organization',
-        columns: [
-          col('created_at', 'timestamptz(3)', {
-            notNull: true,
-            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
-          }),
-          col('organization_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
-          col('person_id', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8@1' } }),
-        ],
-        constraints: [primaryKey(['person_id', 'organization_id'])],
       }),
       this.createTable({
         schema: 'public',
@@ -787,24 +778,6 @@ export default class M extends Migration<never, End> {
       }),
       this.createIndex({
         schema: 'public',
-        table: 'person_organization',
-        index: 'person_organization_organization_id_idx_1a5cd3f5',
-        columns: ['organization_id'],
-      }),
-      this.createIndex({
-        schema: 'public',
-        table: 'person_organization',
-        index: 'person_organization_organization_id_person_id_idx_d8193ada',
-        columns: ['organization_id', 'person_id'],
-      }),
-      this.createIndex({
-        schema: 'public',
-        table: 'person_organization',
-        index: 'person_organization_person_id_idx_a46b3a83',
-        columns: ['person_id'],
-      }),
-      this.createIndex({
-        schema: 'public',
         table: 'person_relation',
         index: 'person_relation_from_person_id_idx_00553a32',
         columns: ['from_person_id'],
@@ -1107,26 +1080,6 @@ export default class M extends Migration<never, End> {
       }),
       this.addForeignKey({
         schema: 'public',
-        table: 'person_organization',
-        foreignKey: {
-          name: 'person_organization_person_id_fkey',
-          columns: ['person_id'],
-          references: { schema: 'public', table: 'person', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
-        table: 'person_organization',
-        foreignKey: {
-          name: 'person_organization_organization_id_fkey',
-          columns: ['organization_id'],
-          references: { schema: 'public', table: 'organization', columns: ['id'] },
-          onDelete: 'restrict',
-        },
-      }),
-      this.addForeignKey({
-        schema: 'public',
         table: 'person_relation',
         foreignKey: {
           name: 'person_relation_relation_type_id_fkey',
@@ -1174,6 +1127,22 @@ export default class M extends Migration<never, End> {
           references: { schema: 'public', table: 'person', columns: ['id'] },
           onDelete: 'restrict',
         },
+      }),
+      rawSql({
+        id: 'activePersonOrganization',
+        label: 'Derive direct memberships from enabled identities',
+        operationClass: 'additive',
+        target: { id: 'postgres' },
+        precheck: [],
+        execute: [{
+          description: 'Create the read-only membership view',
+          sql: `CREATE VIEW public.active_person_organization AS
+            SELECT DISTINCT i.person_id, i.organization_id
+            FROM public.person_identity i
+            JOIN public.identity_type t ON t.id = i.identity_type_id
+            WHERE t.enabled`,
+        }],
+        postcheck: [],
       }),
     ];
   }

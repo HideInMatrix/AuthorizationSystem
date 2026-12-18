@@ -149,8 +149,6 @@ export class AuthClient {
     list:()=>this.execute('app_organization_list',{}),
     get:(id:Id)=>this.execute('app_organization_read',{params:{id}}),
     memberships:(id:Id)=>this.execute('app_membership_read',{params:{id}}),
-    bind:(id:Id,org:Id)=>this.execute('app_membership_add',{params:{id,org}}),
-    unbind:(id:Id,org:Id)=>this.execute('app_membership_remove',{params:{id,org}}),
   }
   readonly identities={
     types:()=>this.execute('app_identity_type_read',{}),
@@ -168,3 +166,5 @@ export class AuthClient {
     startWorkbench:(body:WorkbenchInput)=>this.execute('wecom_workbench_start',{body}),
   }
 }
+
+export * from './identity-context.js'

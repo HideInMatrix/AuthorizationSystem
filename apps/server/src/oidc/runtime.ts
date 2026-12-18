@@ -114,10 +114,15 @@ export class OidcRuntime implements OnModuleInit,OnModuleDestroy{
             if(clientId===ADMIN_CLIENT)return {sub,name:(await this.persons.get(parseId(sub))).name}
             if(!await this.allowed(parseId(sub),clientId))throw new Error('Access denied')
             const appId=parseId(clientId)
-            const {personId: _personId,...projected}=await this.persons.snapshot(async tx=>{if(!await this.access.admission(parseId(sub),appId,tx))throw new Error('Access denied');return this.access.projectFields(await this.persons.get(parseId(sub),tx),await this.access.fieldCodes(appId,'read',tx))})
-            const app=await this.access.getApp(appId)
-            const identities=(app.authConfig as {returnIdentities?:boolean}).returnIdentities?await this.affiliation.loginIdentities(parseId(person.personId)):undefined
-            return {sub,...projected,...(identities===undefined?{}:{identities})}
+            return this.persons.snapshot(async tx=>{
+              const personId=parseId(sub)
+              if(!await this.access.admission(personId,appId,tx))throw new Error('Access denied')
+              const {personId:_id,...projected}=this.access.projectFields(await this.persons.get(personId,tx),await this.access.fieldCodes(appId,'read',tx))
+              const app=await this.access.getApp(appId,tx)
+              const identities=(app.authConfig as {returnIdentities?:boolean}).returnIdentities
+                ?await this.affiliation.loginIdentities(personId,tx):undefined
+              return {sub,...projected,...(identities===undefined?{}:{identities})}
+            })
           }}
         }catch(error){if(error instanceof errors.AccessDenied)throw error;return undefined}
       },

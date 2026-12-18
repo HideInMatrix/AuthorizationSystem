@@ -79,14 +79,6 @@ public final class Models {
         }
     }
 
-    public record Ok(
-        @JsonProperty(required = true) boolean ok
-    ) {
-        public Ok {
-            if (!ok) throw new IllegalArgumentException("Expected true");
-        }
-    }
-
     public record IdentityType(
         @JsonProperty(required = true) String id,
         @JsonProperty(required = true) String code,
@@ -118,6 +110,14 @@ public final class Models {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(organizationId, "organizationId");
             Objects.requireNonNull(organizationName, "organizationName");
+        }
+    }
+
+    public record Ok(
+        @JsonProperty(required = true) boolean ok
+    ) {
+        public Ok {
+            if (!ok) throw new IllegalArgumentException("Expected true");
         }
     }
 

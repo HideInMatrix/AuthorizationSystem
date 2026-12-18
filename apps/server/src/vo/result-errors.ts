@@ -38,7 +38,6 @@ export const RESULT_ERRORS={
   ROOT_PROTECTED:{code:409,msg:"根组织不能删除或移动。"},
   ORGANIZATION_CYCLE:{code:409,msg:"不能移动到自身或后代节点。"},
   REFERENCE_CONFLICT:{code:409,msg:"记录仍被引用，不能删除。"},
-  IDENTITY_MEMBERSHIP_UNCONFIRMED:{code:409,msg:"该归属仍存在身份记录，请先处理身份。"},
   TREE_INCONSISTENT:{code:503,msg:"组织树状态异常。"},
   TYPE_CODE_EXISTS:{code:409,msg:"类型编码已存在。"},
   TYPE_DISABLED:{code:409,msg:"类型已停用。"},

@@ -37,8 +37,8 @@ function checkPatch(value:object, allowed:string[]) {
 function typeDto<T extends {id:bigint;createdAt:Date;updatedAt:Date}>(row:T) {
   return {...row,id:serializeId(row.id),createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()}
 }
-// Same transaction lock as organization topology and membership. Identity and type
-// writes must not race node removal/unbinding. Relation writes share it for simplicity.
+// Same transaction lock as organization topology. Identity and type
+// writes must not race node removal. Relation writes share it for simplicity.
 async function lockAffiliations(tx:Transaction) {
   await tx.query(tx.raw.sql`SELECT 1 AS locked FROM pg_advisory_xact_lock(81012, 1)`.returnsRow({locked:'pg/int4@1'}).build())
 }
@@ -57,6 +57,7 @@ export class AffiliationService {
 
   async createIdentityType(source:OperationSource,input:IdentityTypeInput) {
     const code=codeOf(input.code),name=nameOf(input.name),enabled=enabledOf(input.enabled,true)
+    if(code==='all')throw new AffiliationError('INVALID_REQUEST')
     const id=await this.ids.next()
     return this.audit.mutate(source,{action:'identity.type.create',resourceType:'identity_type',resourceId:id},async tx=>{
       await lockAffiliations(tx)
@@ -80,10 +81,11 @@ export class AffiliationService {
     const rows=await this.database.client.orm.public.IdentityType.orderBy(r=>r.id.asc()).all()
     return rows.filter(r=>includeDisabled||r.enabled).map(typeDto)
   }
-  async addIdentity(source:OperationSource,personId:bigint,identityTypeId:bigint,organizationId:bigint) {
+  async addIdentity(source:OperationSource,personId:bigint,identityTypeId:bigint,organizationId:bigint,guard?:(tx:Transaction)=>Promise<unknown>) {
     for(const id of [personId,identityTypeId,organizationId]) serializeId(id)
     return this.audit.mutate(source,{action:'identity.add',resourceType:'person',resourceId:personId,relatedResourceId:organizationId,typeId:identityTypeId},async tx=>{
       await lockAffiliations(tx)
+      await guard?.(tx)
       await requirePerson(tx,personId)
       await requireNode(tx,organizationId)
       const type=await tx.orm.public.IdentityType.where({id:identityTypeId}).first()
@@ -92,22 +94,22 @@ export class AffiliationService {
       if(existing) return
       if(!type.enabled) throw new AffiliationError('TYPE_DISABLED')
       await tx.orm.public.PersonIdentity.create({personId,identityTypeId,organizationId,createdAt:new Date()})
-      // A node identity does not implicitly modify direct membership or access grants.
     })
   }
-  async removeIdentity(source:OperationSource,personId:bigint,identityTypeId:bigint,organizationId:bigint) {
+  async removeIdentity(source:OperationSource,personId:bigint,identityTypeId:bigint,organizationId:bigint,guard?:(tx:Transaction)=>Promise<unknown>) {
     for(const id of [personId,identityTypeId,organizationId]) serializeId(id)
     await this.audit.mutate(source,{action:'identity.remove',resourceType:'person',resourceId:personId,relatedResourceId:organizationId,typeId:identityTypeId},async tx=>{
       await lockAffiliations(tx)
+      await guard?.(tx)
       await requirePerson(tx,personId)
       await requireNode(tx,organizationId)
       if(!await tx.orm.public.IdentityType.where({id:identityTypeId}).first()) throw new AffiliationError('NOT_FOUND')
       await tx.execute(tx.raw.sql`DELETE FROM public.person_identity WHERE person_id=${personId} AND identity_type_id=${identityTypeId} AND organization_id=${organizationId}`.affectedCount().build())
     })
   }
-  async identities(personId:bigint,includeDisabled=false) {
+  async identities(personId:bigint,includeDisabled=false,snapshot?:Transaction) {
     serializeId(personId)
-    return this.database.client.transaction(async tx=>{
+    const read=async(tx:Transaction)=>{
       await requirePerson(tx,personId)
       const rows=await tx.query(tx.raw.sql`
         SELECT i.identity_type_id::text AS type_id, t.code, t.name, t.enabled::text AS enabled,
@@ -119,11 +121,12 @@ export class AffiliationService {
         ORDER BY i.organization_id,i.identity_type_id
       `.returnsRow({type_id:'pg/text@1',code:'pg/text@1',name:'pg/text@1',enabled:'pg/text@1',organization_id:'pg/text@1',organization_name:'pg/text@1'}).build())
       return rows.map(r=>({identityTypeId:r.type_id,code:r.code,name:r.name,enabled:r.enabled==='true',organizationId:r.organization_id,organizationName:r.organization_name}))
-    })
+    }
+    return snapshot?read(snapshot):this.database.client.transaction(read)
   }
   /** Login projection only; caller still needs application permission and claim filtering. */
-  async loginIdentities(personId:bigint) {
-    return (await this.identities(personId)).map(({code,name,organizationId,organizationName})=>({code,name,organizationId,organizationName}))
+  async loginIdentities(personId:bigint,tx?:Transaction) {
+    return (await this.identities(personId,false,tx)).map(({code,name,organizationId,organizationName})=>({code,name,organizationId,organizationName}))
   }
 
   async createRelationType(source:OperationSource,input:RelationTypeInput) {
@@ -216,7 +219,7 @@ export class AffiliationService {
           CASE WHEN d.direction='out' THEN t.forward_name ELSE t.reverse_name END AS relation_name
         FROM direct d JOIN public.relation_type t ON t.id=d.relation_type_id
         WHERE (t.enabled OR ${includeDisabled}::boolean)
-          AND (${scopeAdmin}::bigint=0 OR EXISTS(SELECT 1 FROM public.person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=d.related_person_id))
+          AND (${scopeAdmin}::bigint=0 OR EXISTS(SELECT 1 FROM public.active_person_organization m JOIN scope s ON s.id=m.organization_id WHERE m.person_id=d.related_person_id))
           AND (${direction}::text='both' OR d.direction=${direction})
           AND (${type}::bigint=0 OR d.relation_type_id=${type}::bigint)
           AND (${org}::bigint=0 OR EXISTS (

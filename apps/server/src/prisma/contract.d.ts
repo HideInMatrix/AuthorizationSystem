@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'87a48ecd1d30f43ad939a3d5aaf2d89adc14ec28c09213554ff4448f01c604ee'>;
+  StorageHashBase<'71af7101b0bab4b121d93ee94610d0078342af5b216c3c10d47166838f635c9f'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -485,10 +485,8 @@ export namespace Models {
     appGrants: public_ApplicationOrgGrant[];
     children: public_Organization[];
     identities: public_PersonIdentity[];
-    members: public_PersonOrganization[];
     parent: public_Organization | null;
-    readonly [RelationKeys]?:
-      'adminScopes' | 'appGrants' | 'children' | 'identities' | 'members' | 'parent';
+    readonly [RelationKeys]?: 'adminScopes' | 'appGrants' | 'children' | 'identities' | 'parent';
   };
   export type public_Person = {
     createdAppId: FieldOutputTypes['public']['Person']['createdAppId'];
@@ -518,7 +516,6 @@ export namespace Models {
     identities: public_PersonIdentity[];
     incoming: public_PersonRelation[];
     loginIdentities: public_LoginIdentity[];
-    organizations: public_PersonOrganization[];
     outgoing: public_PersonRelation[];
     uniqueValues: public_PersonUniqueValue[];
     updatedApp: public_Application | null;
@@ -535,7 +532,6 @@ export namespace Models {
       | 'identities'
       | 'incoming'
       | 'loginIdentities'
-      | 'organizations'
       | 'outgoing'
       | 'uniqueValues'
       | 'updatedApp'
@@ -576,14 +572,6 @@ export namespace Models {
     organization: public_Organization;
     person: public_Person;
     readonly [RelationKeys]?: 'identityType' | 'organization' | 'person';
-  };
-  export type public_PersonOrganization = {
-    createdAt: FieldOutputTypes['public']['PersonOrganization']['createdAt'];
-    organizationId: FieldOutputTypes['public']['PersonOrganization']['organizationId'];
-    personId: FieldOutputTypes['public']['PersonOrganization']['personId'];
-    organization: public_Organization;
-    person: public_Person;
-    readonly [RelationKeys]?: 'organization' | 'person';
   };
   export type public_PersonRelation = {
     createdAt: FieldOutputTypes['public']['PersonRelation']['createdAt'];
@@ -645,7 +633,6 @@ export declare const models: {
     PersonField: Models.public_PersonField;
     PersonFieldValue: Models.public_PersonFieldValue;
     PersonIdentity: Models.public_PersonIdentity;
-    PersonOrganization: Models.public_PersonOrganization;
     PersonRelation: Models.public_PersonRelation;
     PersonUniqueValue: Models.public_PersonUniqueValue;
     RelationType: Models.public_RelationType;
@@ -2241,77 +2228,6 @@ type ContractBase = Omit<
                 },
               ];
             };
-            readonly person_organization: {
-              columns: {
-                readonly created_at: {
-                  readonly dataType: 'pg/timestamptz';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly nullable: false;
-                  readonly typeParams: { readonly precision: 3 };
-                  readonly many: false;
-                };
-                readonly organization_id: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly person_id: {
-                  readonly dataType: 'pg/int8';
-                  readonly codecId: 'pg/int8@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-              };
-              primaryKey: { readonly columns: readonly ['person_id', 'organization_id'] };
-              uniques: readonly [];
-              indexes: readonly [
-                {
-                  readonly name: 'person_organization_organization_id_idx_1a5cd3f5';
-                  readonly prefix: 'person_organization_organization_id_idx';
-                  readonly columns: readonly ['organization_id'];
-                  readonly unique: false;
-                },
-                {
-                  readonly name: 'person_organization_organization_id_person_id_idx_d8193ada';
-                  readonly prefix: 'person_organization_organization_id_person_id_idx';
-                  readonly columns: readonly ['organization_id', 'person_id'];
-                  readonly unique: false;
-                },
-                {
-                  readonly name: 'person_organization_person_id_idx_a46b3a83';
-                  readonly prefix: 'person_organization_person_id_idx';
-                  readonly columns: readonly ['person_id'];
-                  readonly unique: false;
-                },
-              ];
-              foreignKeys: readonly [
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'person_organization';
-                    readonly columns: readonly ['person_id'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'person';
-                    readonly columns: readonly ['id'];
-                  };
-                },
-                {
-                  readonly source: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'person_organization';
-                    readonly columns: readonly ['organization_id'];
-                  };
-                  readonly target: {
-                    readonly namespaceId: 'public' & NamespaceId;
-                    readonly tableName: 'organization';
-                    readonly columns: readonly ['id'];
-                  };
-                },
-              ];
-            };
             readonly person_relation: {
               columns: {
                 readonly created_at: {
@@ -2650,10 +2566,6 @@ type ContractBase = Omit<
     readonly person_identity: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'PersonIdentity';
-    };
-    readonly person_organization: {
-      readonly namespace: 'public' & NamespaceId;
-      readonly model: 'PersonOrganization';
     };
     readonly person_relation: {
       readonly namespace: 'public' & NamespaceId;
@@ -3793,17 +3705,6 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['organizationId'];
                 };
               };
-              readonly members: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'PersonOrganization';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['id'];
-                  readonly targetFields: readonly ['organizationId'];
-                };
-              };
               readonly parent: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4020,17 +3921,6 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['accountId'];
-                };
-              };
-              readonly organizations: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'PersonOrganization';
-                };
-                readonly cardinality: '1:N';
-                readonly on: {
-                  readonly localFields: readonly ['id'];
-                  readonly targetFields: readonly ['personId'];
                 };
               };
               readonly outgoing: {
@@ -4341,61 +4231,6 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly identityTypeId: { readonly column: 'identity_type_id' };
-                readonly organizationId: { readonly column: 'organization_id' };
-                readonly personId: { readonly column: 'person_id' };
-              };
-            };
-          };
-          readonly PersonOrganization: {
-            readonly fields: {
-              readonly createdAt: {
-                readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'scalar';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly typeParams: { readonly precision: 3 };
-                };
-              };
-              readonly organizationId: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-              readonly personId: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8@1' };
-              };
-            };
-            readonly relations: {
-              readonly organization: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Organization';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: false;
-                readonly on: {
-                  readonly localFields: readonly ['organizationId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-              readonly person: {
-                readonly to: {
-                  readonly namespace: 'public' & NamespaceId;
-                  readonly model: 'Person';
-                };
-                readonly cardinality: 'N:1';
-                readonly nullable: false;
-                readonly on: {
-                  readonly localFields: readonly ['personId'];
-                  readonly targetFields: readonly ['id'];
-                };
-              };
-            };
-            readonly storage: {
-              readonly table: 'person_organization';
-              readonly namespaceId: 'public';
-              readonly fields: {
-                readonly createdAt: { readonly column: 'created_at' };
                 readonly organizationId: { readonly column: 'organization_id' };
                 readonly personId: { readonly column: 'person_id' };
               };

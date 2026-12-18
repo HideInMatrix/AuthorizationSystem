@@ -2,7 +2,7 @@
 
 **面向企业、集团和组织的私有化统一认证与授权中心。**
 
-[![Version](https://img.shields.io/badge/version-v0.2.16-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.16)
+[![Version](https://img.shields.io/badge/version-v0.2.17-blue)](https://github.com/HideInMatrix/AuthorizationSystem/tree/v0.2.17)
 [![Docker](https://img.shields.io/badge/Docker-GHCR-2496ED)](https://github.com/HideInMatrix/AuthorizationSystem/pkgs/container/authorizationsystem)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -39,4 +39,4 @@ AuthorizationSystem 为 CRM、OA、教务等业务系统提供统一的人员管
 - [ ] LDAP / Active Directory 认证
 - [ ] SAML 2.0 企业单点登录
 
-[部署说明](deploy/README.md) · [本地开发](docs/07-local-delivery.md) · [接口文档](docs/06-api-design.md) · [TypeScript SDK](sdk/typescript/README.md) · [Java SDK](sdk/java/README.md)
+[部署说明](deploy/README.md) · [本地开发](docs/07-local-delivery.md) · [接口文档](docs/06-api-design.md) · [子应用身份选择](docs/17-identity-context.md) · [TypeScript SDK](sdk/typescript/README.md) · [Java SDK](sdk/java/README.md)
